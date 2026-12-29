@@ -62,6 +62,9 @@ const MIN_DECODERS: usize = 12;
 const OPEN_AHEAD_SAMPLES: i64 = 2 * AUDIO_MIX_RATE as i64;
 const RAMP_SAMPLES: u32 = 240;
 const STRETCH_CHUNK_FRAMES: usize = 2048;
+/// Forward PCM chunk buffered per reversed clip so reversed playback/export seeks once per ~0.5 s
+/// instead of every 512-sample block.
+const REVERSE_BUFFER_FRAMES: usize = 24_576;
 /// How fast a live fader move is followed: a one-pole smoother with a 5 ms time constant.
 const LIVE_SMOOTHING: f64 = 1.0 / (0.005 * AUDIO_MIX_RATE as f64);
 /// How long a live fader takes to hand over to (or take over from) the plan: 10 ms.
@@ -174,6 +177,32 @@ struct Duck {
     triggers: Triggers,
 }
 
+#[derive(Clone, Copy)]
+struct ClipTransition {
+    start_sample: i64,
+    end_sample: i64,
+    dur_samples: f64,
+    is_left: bool,
+}
+
+struct ReverseReadCache {
+    start_sample: u64,
+    len_frames: usize,
+    decoded_frames: usize,
+    samples: Vec<f32>,
+}
+
+impl ReverseReadCache {
+    fn new() -> Self {
+        Self {
+            start_sample: 0,
+            len_frames: 0,
+            decoded_frames: 0,
+            samples: vec![0.0; REVERSE_BUFFER_FRAMES * 2],
+        }
+    }
+}
+
 /// Per-clip state, aligned with the plan's clips.
 struct ClipState {
     path: Option<usize>,
@@ -181,6 +210,8 @@ struct ClipState {
     eq: Option<(AudioEqSettings, EqProcessor)>,
     duck: Option<Duck>,
     stretch: Option<CachedStretch>,
+    transitions: Vec<ClipTransition>,
+    reverse_cache: Option<ReverseReadCache>,
     /// Request id of the in-flight open for this clip's current file and channel map.
     opening_req: Option<u64>,
     /// The opener failed to open this clip's current file and channel map; skip until changed.
@@ -753,7 +784,15 @@ impl AudioMixer {
             for (c, &path) in plan.clips.iter().zip(&self.scratch_path_of) {
                 let old_idx = old_clips_meta.iter().position(|old| old.id == c.id);
                 let old = old_idx.and_then(|idx| self.scratch_clips.get_mut(idx)?.take());
-                let (old_eq, old_duck, old_stretch, opening_req, open_failed) = match old {
+                let (
+                    old_eq,
+                    old_duck,
+                    old_stretch,
+                    old_transitions,
+                    old_rev,
+                    opening_req,
+                    open_failed,
+                ) = match old {
                     Some(o) => {
                         let same_source = match (old_idx, o.path, path) {
                             (Some(oi), Some(op), Some(np)) => {
@@ -762,14 +801,23 @@ impl AudioMixer {
                             }
                             _ => false,
                         };
-                        let (req, failed) = if same_source {
-                            (o.opening_req, o.open_failed)
+                        let (req, failed, rev) = if same_source {
+                            (o.opening_req, o.open_failed, o.reverse_cache)
                         } else {
-                            (None, false)
+                            let mut rev = o.reverse_cache;
+                            if let Some(rc) = &mut rev {
+                                rc.len_frames = 0;
+                            }
+                            (None, false, rev)
                         };
-                        (o.eq, o.duck, o.stretch, req, failed)
+                        (o.eq, o.duck, o.stretch, o.transitions, rev, req, failed)
                     }
-                    None => (None, None, None, None, false),
+                    None => (None, None, None, Vec::new(), None, None, false),
+                };
+                let reverse_cache = if c.is_reversed {
+                    Some(old_rev.unwrap_or_else(ReverseReadCache::new))
+                } else {
+                    None
                 };
                 let eq = c.eq.as_ref().map(|cfg| match old_eq {
                     Some((prev, proc_)) if &prev == cfg => (prev, proc_),
@@ -802,6 +850,8 @@ impl AudioMixer {
                     eq,
                     duck,
                     stretch: old_stretch,
+                    transitions: old_transitions,
+                    reverse_cache,
                     // A request in flight for the same source still arrives and clears it.
                     opening_req,
                     open_failed,
@@ -813,6 +863,48 @@ impl AudioMixer {
             self.track_slots = self.scratch_slot_reps.len();
             self.ducking = self.clips.iter().any(|c| c.duck.is_some());
             self.levels.resize(self.track_slots * MIX_CHUNK_FRAMES, 0.0);
+        }
+
+        let transitions_changed = !self.installed
+            || clips_changed
+            || plan.transitions != self.plan.transitions
+            || plan.fps.to_bits() != self.plan.fps.to_bits();
+        if transitions_changed {
+            for st in &mut self.clips {
+                st.transitions.clear();
+            }
+            if !plan.transitions.is_empty() && !plan.clips.is_empty() {
+                let clip_index: HashMap<&str, usize> = plan
+                    .clips
+                    .iter()
+                    .enumerate()
+                    .map(|(i, c)| (c.id.as_str(), i))
+                    .collect();
+                let spf = MIX_RATE as f64 / plan.fps;
+                for tr in &plan.transitions {
+                    let start_sample = (tr.start_frame * spf).round() as i64;
+                    let dur_samples = (tr.duration_frames * spf).max(1.0);
+                    let end_sample = (start_sample as f64 + dur_samples).ceil() as i64;
+                    if let Some(&l) = clip_index.get(tr.left_clip_id.as_str()) {
+                        self.clips[l].transitions.push(ClipTransition {
+                            start_sample,
+                            end_sample,
+                            dur_samples,
+                            is_left: true,
+                        });
+                    }
+                    if tr.right_clip_id != tr.left_clip_id
+                        && let Some(&r) = clip_index.get(tr.right_clip_id.as_str())
+                    {
+                        self.clips[r].transitions.push(ClipTransition {
+                            start_sample,
+                            end_sample,
+                            dur_samples,
+                            is_left: false,
+                        });
+                    }
+                }
+            }
         }
 
         // Strips keep their meters, buffers, and smoothing when their id stays; when strip ids and
@@ -1441,6 +1533,7 @@ impl AudioMixer {
             apply_clip_gain(
                 plan,
                 clip,
+                &self.clips[idx].transitions,
                 rel_in_clip,
                 ov_start,
                 clip_end - clip_start,
@@ -1541,10 +1634,6 @@ impl AudioMixer {
         }
 
         if clip.is_reversed && (speed - 1.0).abs() < 1e-4 && pitch.abs() < 1e-4 {
-            let Some(decoder) = self.acquire_decoder(idx, clip, path) else {
-                self.scratch_raw = raw;
-                return false;
-            };
             let total_src = ((src_window_len as f64) * speed).round() as i64;
             let start_rel = ((rel_out_sample as f64) * speed).round() as i64;
             let end_rel = (((rel_out_sample + out_len) as f64) * speed).round() as i64;
@@ -1555,14 +1644,23 @@ impl AudioMixer {
                 self.scratch_raw = raw;
                 return true;
             }
-            let raw_start = src_window_start.max(0) + src_start_off;
+            let min_src = src_window_start.max(0) as u64;
+            let raw_start = min_src.saturating_add(src_start_off as u64);
             raw.resize(exact_src * 2, 0.0);
-            raw.fill(0.0);
-            let got = match decoder
-                .seek_to_sample(raw_start.max(0) as u64)
-                .and_then(|()| decoder.read_stereo_into(&mut raw[..exact_src * 2]))
-            {
-                Ok(n) => n,
+            let got = match self.read_reversed_source(
+                idx,
+                clip,
+                path,
+                min_src,
+                raw_start,
+                exact_src,
+                &mut raw[..exact_src * 2],
+            ) {
+                Ok(Some(n)) => n,
+                Ok(None) => {
+                    self.scratch_raw = raw;
+                    return false;
+                }
                 Err(err) => {
                     let path_disp = self.paths[path].display().to_string();
                     self.record_strict_error(|| {
@@ -1627,65 +1725,74 @@ impl AudioMixer {
 
         let mut ok = true;
         let mut stretch_err: Option<String> = None;
-        if let Some(decoder) = self.acquire_decoder(idx, clip, path) {
+        if clip.is_reversed {
+            let min_src = src_window_start.max(0) as u64;
             while stretch.processor.available_frames() < out_len && !stretch.eof {
-                if clip.is_reversed {
-                    let rem = stretch
-                        .base_src_sample
-                        .saturating_sub(stretch.fed_src_frames);
-                    if rem == 0 {
-                        stretch.eof = true;
-                        stretch.processor.finish();
-                        break;
-                    }
-                    let take = (rem as usize).min(STRETCH_CHUNK_FRAMES);
-                    let chunk_start =
-                        (src_window_start.max(0) as u64).saturating_add(rem - take as u64);
-                    raw.resize(take * 2, 0.0);
-                    raw.fill(0.0);
-                    let got = match decoder
-                        .seek_to_sample(chunk_start)
-                        .and_then(|()| decoder.read_stereo_into(&mut raw[..take * 2]))
-                    {
-                        Ok(n) => n,
-                        Err(err) => {
-                            stretch_err = Some(err.to_string());
-                            ok = false;
-                            break;
-                        }
-                    };
-                    if got == 0 {
-                        stretch.eof = true;
-                        stretch.processor.finish();
-                        break;
-                    }
-                    reverse_stereo(&mut raw[..take * 2]);
-                    stretch.fed_src_frames += take as u64;
-                    stretch.processor.push_input(&raw[..take * 2]);
-                } else {
-                    let next_pos = stretch
-                        .base_src_sample
-                        .saturating_add(stretch.fed_src_frames);
-                    raw.resize(STRETCH_CHUNK_FRAMES * 2, 0.0);
-                    raw.fill(0.0);
-                    let got = match decoder.seek_to_sample(next_pos).and_then(|()| {
-                        decoder.read_stereo_into(&mut raw[..STRETCH_CHUNK_FRAMES * 2])
-                    }) {
-                        Ok(n) => n,
-                        Err(err) => {
-                            stretch_err = Some(err.to_string());
-                            ok = false;
-                            break;
-                        }
-                    };
-                    if got == 0 {
-                        stretch.eof = true;
-                        stretch.processor.finish();
-                        break;
-                    }
-                    stretch.fed_src_frames += got as u64;
-                    stretch.processor.push_input(&raw[..got * 2]);
+                let rem = stretch
+                    .base_src_sample
+                    .saturating_sub(stretch.fed_src_frames);
+                if rem == 0 {
+                    stretch.eof = true;
+                    stretch.processor.finish();
+                    break;
                 }
+                let take = (rem as usize).min(STRETCH_CHUNK_FRAMES);
+                let chunk_start = min_src.saturating_add(rem - take as u64);
+                raw.resize(take * 2, 0.0);
+                let got = match self.read_reversed_source(
+                    idx,
+                    clip,
+                    path,
+                    min_src,
+                    chunk_start,
+                    take,
+                    &mut raw[..take * 2],
+                ) {
+                    Ok(Some(n)) => n,
+                    Ok(None) => {
+                        ok = false;
+                        break;
+                    }
+                    Err(err) => {
+                        stretch_err = Some(err);
+                        ok = false;
+                        break;
+                    }
+                };
+                if got == 0 {
+                    stretch.eof = true;
+                    stretch.processor.finish();
+                    break;
+                }
+                reverse_stereo(&mut raw[..take * 2]);
+                stretch.fed_src_frames += take as u64;
+                stretch.processor.push_input(&raw[..take * 2]);
+            }
+        } else if let Some(decoder) = self.acquire_decoder(idx, clip, path) {
+            while stretch.processor.available_frames() < out_len && !stretch.eof {
+                let next_pos = stretch
+                    .base_src_sample
+                    .saturating_add(stretch.fed_src_frames);
+                raw.resize(STRETCH_CHUNK_FRAMES * 2, 0.0);
+                raw.fill(0.0);
+                let got = match decoder
+                    .seek_to_sample(next_pos)
+                    .and_then(|()| decoder.read_stereo_into(&mut raw[..STRETCH_CHUNK_FRAMES * 2]))
+                {
+                    Ok(n) => n,
+                    Err(err) => {
+                        stretch_err = Some(err.to_string());
+                        ok = false;
+                        break;
+                    }
+                };
+                if got == 0 {
+                    stretch.eof = true;
+                    stretch.processor.finish();
+                    break;
+                }
+                stretch.fed_src_frames += got as u64;
+                stretch.processor.push_input(&raw[..got * 2]);
             }
         } else {
             ok = false;
@@ -1709,6 +1816,67 @@ impl AudioMixer {
         }
         self.scratch_raw = raw;
         ok
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn read_reversed_source(
+        &mut self,
+        idx: usize,
+        clip: &AudioClip,
+        path: usize,
+        min_src: u64,
+        req_start: u64,
+        req_len: usize,
+        dst: &mut [f32],
+    ) -> Result<Option<usize>, String> {
+        let req_end = req_start.saturating_add(req_len as u64);
+        if let Some(cache) = self.clips[idx].reverse_cache.as_ref()
+            && cache.len_frames > 0
+            && req_start >= cache.start_sample
+            && req_end <= cache.start_sample.saturating_add(cache.len_frames as u64)
+        {
+            let off = (req_start - cache.start_sample) as usize;
+            dst[..req_len * 2].copy_from_slice(&cache.samples[off * 2..(off + req_len) * 2]);
+            return Ok(Some(cache.decoded_frames.saturating_sub(off).min(req_len)));
+        }
+        let target_len = req_len.max(REVERSE_BUFFER_FRAMES);
+        let chunk_start = req_end
+            .saturating_sub(target_len as u64)
+            .max(min_src)
+            .min(req_start);
+        let chunk_len = (req_end - chunk_start) as usize;
+        let mut cache = self.clips[idx]
+            .reverse_cache
+            .take()
+            .unwrap_or_else(ReverseReadCache::new);
+        if cache.samples.len() < chunk_len * 2 {
+            cache.samples.resize(chunk_len * 2, 0.0);
+        }
+        cache.len_frames = 0;
+        cache.decoded_frames = 0;
+        cache.samples[..chunk_len * 2].fill(0.0);
+        let res = match self.acquire_decoder(idx, clip, path) {
+            Some(decoder) => decoder
+                .seek_to_sample(chunk_start)
+                .and_then(|()| decoder.read_stereo_into(&mut cache.samples[..chunk_len * 2]))
+                .map(Some)
+                .map_err(|e| e.to_string()),
+            None => Ok(None),
+        };
+        let out = match res {
+            Ok(Some(got)) => {
+                cache.start_sample = chunk_start;
+                cache.len_frames = chunk_len;
+                cache.decoded_frames = got;
+                let off = (req_start - chunk_start) as usize;
+                dst[..req_len * 2].copy_from_slice(&cache.samples[off * 2..(off + req_len) * 2]);
+                Ok(Some(got.saturating_sub(off).min(req_len)))
+            }
+            Ok(None) => Ok(None),
+            Err(e) => Err(e),
+        };
+        self.clips[idx].reverse_cache = Some(cache);
+        out
     }
 
     fn acquire_decoder(
@@ -2066,6 +2234,7 @@ fn step_live(l: &mut Live) {
 fn apply_clip_gain(
     plan: &AudioPlan,
     clip: &AudioClip,
+    transitions: &[ClipTransition],
     rel_in_clip: usize,
     ov_start: i64,
     clip_len: i64,
@@ -2077,6 +2246,10 @@ fn apply_clip_gain(
     let fade_out_len = (clip.fade_out.frames > 0)
         .then(|| sample_at(clip.fade_out.frames, plan.rate, MIX_RATE).max(0))
         .filter(|&l| l > 0);
+    let ov_end = ov_start + (window.len() / 2) as i64;
+    let has_tr = transitions
+        .iter()
+        .any(|t| t.start_sample < ov_end && t.end_sample > ov_start);
     let static_gain = db_to_gain(clip.volume_db);
     for (i, frame) in window.as_chunks_mut::<2>().0.iter_mut().enumerate() {
         let sample_in_clip = rel_in_clip + i;
@@ -2106,18 +2279,13 @@ fn apply_clip_gain(
                 );
             }
         }
-        for tr in &plan.transitions {
-            if tr.left_clip_id == clip.id || tr.right_clip_id == clip.id {
-                let tr_start = (tr.start_frame * (MIX_RATE as f64 / plan.fps)).round() as i64;
-                let tr_dur = (tr.duration_frames * (MIX_RATE as f64 / plan.fps)).max(1.0);
-                if global_sample >= tr_start && (global_sample as f64) < tr_start as f64 + tr_dur {
-                    let t = ((global_sample - tr_start) as f64 / tr_dur).clamp(0.0, 1.0);
+        if has_tr {
+            for tr in transitions {
+                if global_sample >= tr.start_sample && global_sample < tr.end_sample {
+                    let t =
+                        ((global_sample - tr.start_sample) as f64 / tr.dur_samples).clamp(0.0, 1.0);
                     let (out_g, in_g) = equal_power_gains(t);
-                    gain *= if tr.left_clip_id == clip.id {
-                        out_g
-                    } else {
-                        in_g
-                    };
+                    gain *= if tr.is_left { out_g } else { in_g };
                 }
             }
         }
@@ -2129,34 +2297,100 @@ fn apply_clip_gain(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use editor_core::audio::mixer::{MixStrip, StripKind};
     use editor_core::audio::{AudioClip, AudioPlan, Fade};
+    use editor_core::audio_dsp::ChannelStripDsp;
     use editor_core::time::Rate;
     use std::fs;
     use std::path::Path;
 
-    fn write_ramp_wav_s16(path: &Path, sample_rate: u32, total_frames: usize) {
-        let data_bytes = (total_frames * 2 * 2) as u32;
-        let byte_rate = sample_rate * 4;
+    fn write_wav_s16(
+        path: &Path,
+        sr: u32,
+        frames: usize,
+        mut sample_at_i: impl FnMut(usize) -> i16,
+    ) {
+        let data_bytes = (frames * 4) as u32;
         let mut out = Vec::with_capacity(44 + data_bytes as usize);
         out.extend_from_slice(b"RIFF");
         out.extend_from_slice(&(36 + data_bytes).to_le_bytes());
-        out.extend_from_slice(b"WAVE");
-        out.extend_from_slice(b"fmt ");
+        out.extend_from_slice(b"WAVEfmt ");
         out.extend_from_slice(&16u32.to_le_bytes());
         out.extend_from_slice(&1u16.to_le_bytes());
         out.extend_from_slice(&2u16.to_le_bytes());
-        out.extend_from_slice(&sample_rate.to_le_bytes());
-        out.extend_from_slice(&byte_rate.to_le_bytes());
+        out.extend_from_slice(&sr.to_le_bytes());
+        out.extend_from_slice(&(sr * 4).to_le_bytes());
         out.extend_from_slice(&4u16.to_le_bytes());
         out.extend_from_slice(&16u16.to_le_bytes());
         out.extend_from_slice(b"data");
         out.extend_from_slice(&data_bytes.to_le_bytes());
-        for i in 0..total_frames {
-            let v = ((i + 1).min(30_000)) as i16;
-            out.extend_from_slice(&v.to_le_bytes());
-            out.extend_from_slice(&v.to_le_bytes());
+        for i in 0..frames {
+            let v = sample_at_i(i).to_le_bytes();
+            out.extend_from_slice(&v);
+            out.extend_from_slice(&v);
         }
-        fs::write(path, out).expect("write ramp wav");
+        fs::write(path, out).expect("write test wav");
+    }
+
+    fn test_clip(
+        id: &str,
+        track_id: &str,
+        media_id: &str,
+        duration_in_frames: i64,
+        rate: Rate,
+        strip: usize,
+    ) -> AudioClip {
+        let no_fade = Fade {
+            frames: 0,
+            curve: 0.0,
+            curve_x: 0.52,
+        };
+        AudioClip {
+            id: id.into(),
+            track_id: track_id.into(),
+            media_id: media_id.into(),
+            from: 0,
+            duration_in_frames,
+            source_start: 0,
+            source_start_exact: 0.0,
+            source_rate: rate,
+            volume_db: 0.0,
+            volume_keyframes: Vec::new(),
+            fade_in: no_fade,
+            fade_out: no_fade,
+            muted: false,
+            speed: 1.0,
+            is_reversed: false,
+            pitch_semitones: 0.0,
+            eq: None,
+            ducking: None,
+            strip,
+            channel_map: None,
+        }
+    }
+
+    fn test_strip(
+        id: &str,
+        kind: StripKind,
+        muted: bool,
+        output: Option<usize>,
+        dsp: ChannelStripDsp,
+        sidechain_source: Option<usize>,
+    ) -> MixStrip {
+        MixStrip {
+            id: id.into(),
+            kind,
+            volume_db: 0.0,
+            pan: 0.0,
+            muted,
+            output,
+            sends: Vec::new(),
+            volume_lane: Vec::new(),
+            pan_lane: Vec::new(),
+            dsp,
+            sidechain_source,
+            plugins: Vec::new(),
+        }
     }
 
     #[test]
@@ -2169,44 +2403,17 @@ mod tests {
                 .unwrap()
                 .as_nanos()
         ));
-        write_ramp_wav_s16(&wav_path, 48_000, 4_000);
+        write_wav_s16(&wav_path, 48_000, 4_000, |i| ((i + 1).min(30_000)) as i16);
 
+        let mut clip = test_clip("c0", "t0", "m0", 1, Rate::new(48, 1), 0);
+        clip.is_reversed = true;
         let plan = AudioPlan {
             fps: 48.0,
             rate: Rate::new(48, 1),
             duration_in_frames: 48,
             master_db: 0.0,
             bus_audio_eq: None,
-            clips: vec![AudioClip {
-                id: "c0".into(),
-                track_id: "t0".into(),
-                media_id: "m0".into(),
-                from: 0,
-                duration_in_frames: 1,
-                source_start: 0,
-                source_start_exact: 0.0,
-                source_rate: Rate::new(48, 1),
-                volume_db: 0.0,
-                volume_keyframes: Vec::new(),
-                fade_in: Fade {
-                    frames: 0,
-                    curve: 0.0,
-                    curve_x: 0.52,
-                },
-                fade_out: Fade {
-                    frames: 0,
-                    curve: 0.0,
-                    curve_x: 0.52,
-                },
-                muted: false,
-                speed: 1.0,
-                is_reversed: true,
-                pitch_semitones: 0.0,
-                eq: None,
-                ducking: None,
-                strip: 0,
-                channel_map: None,
-            }],
+            clips: vec![clip],
             transitions: Vec::new(),
             strips: Vec::new(),
         };
@@ -2242,44 +2449,17 @@ mod tests {
                 .unwrap()
                 .as_nanos()
         ));
-        write_ramp_wav_s16(&wav_path, 48_000, 96_000);
+        write_wav_s16(&wav_path, 48_000, 96_000, |i| ((i + 1).min(30_000)) as i16);
 
+        let mut clip = test_clip("c0", "t0", "m0", 48, Rate::new(24, 1), 0);
+        clip.speed = 0.5;
         let plan = AudioPlan {
             fps: 24.0,
             rate: Rate::new(24, 1),
             duration_in_frames: 48,
             master_db: 0.0,
             bus_audio_eq: None,
-            clips: vec![AudioClip {
-                id: "c0".into(),
-                track_id: "t0".into(),
-                media_id: "m0".into(),
-                from: 0,
-                duration_in_frames: 48,
-                source_start: 0,
-                source_start_exact: 0.0,
-                source_rate: Rate::new(24, 1),
-                volume_db: 0.0,
-                volume_keyframes: Vec::new(),
-                fade_in: Fade {
-                    frames: 0,
-                    curve: 0.0,
-                    curve_x: 0.52,
-                },
-                fade_out: Fade {
-                    frames: 0,
-                    curve: 0.0,
-                    curve_x: 0.52,
-                },
-                muted: false,
-                speed: 0.5,
-                is_reversed: false,
-                pitch_semitones: 0.0,
-                eq: None,
-                ducking: None,
-                strip: 0,
-                channel_map: None,
-            }],
+            clips: vec![clip],
             transitions: Vec::new(),
             strips: Vec::new(),
         };
@@ -2295,14 +2475,9 @@ mod tests {
             if b > 0 && pos < prev_pos {
                 backward_jumps += 1;
             }
-            // In the old stateless path, every block seeks back by ~64 samples and reads 320 samples,
-            // so `pos` advances by only ~256 per block while performing a backward container seek!
-            // Even better: check that we never seek backward (i.e. mixer.stretch_seeks <= 1).
             prev_pos = pos;
         }
         assert_eq!(backward_jumps, 0);
-        // Verify decoder didn't seek back on every block by checking that total samples read
-        // didn't exceed normal streaming lookahead and that we actually used streaming state:
         let first_block_pos = {
             mixer.seek(0);
             mixer.mix_block(0, &mut block, 1.0, false);
@@ -2310,10 +2485,6 @@ mod tests {
         };
         mixer.mix_block(BLOCK_FRAMES as u64, &mut block, 1.0, false);
         let second_block_pos = mixer.decoders[0].decoder.next_sample();
-        // If streaming buffered >= 1024 samples on block 0, block 1 either reads 0 more samples
-        // (pos == first_block_pos) or reads strictly forward from first_block_pos without seeking back!
-        // In the old broken code, block 0 read 320 samples (pos=320) and block 1 sought BACK to 256 and read 320 (pos=576).
-        // Let's assert exact seek count via `mixer.seek_count`? Even cleaner: check block[0] on block 1 is non-zero!
         assert!(
             block[0].abs() > 1e-4,
             "block 1 sample 0 dropped to zero ({}) from stateless WSOLA reset; pos {first_block_pos}->{second_block_pos}",
@@ -2325,9 +2496,6 @@ mod tests {
 
     #[test]
     fn builtin_channel_strip_dsp_latency_is_included_in_pdc_without_external_plugins() {
-        use editor_core::audio::mixer::{MixStrip, StripKind};
-        use editor_core::audio_dsp::ChannelStripDsp;
-
         let mut proc = ChannelStripProcessor::new(DSP_SAMPLE_RATE);
         assert_eq!(proc.latency_samples(), 0);
 
@@ -2348,7 +2516,6 @@ mod tests {
         proc.update_config(&dsp_all);
         assert_eq!(proc.latency_samples(), 0);
 
-        // Two parallel tracks: Track 0 has Voice Isolation (256 samples), Track 1 is dry.
         let make_plan = |vi_enabled: bool| {
             let mut dsp0 = ChannelStripDsp::default();
             dsp0.voice_isolation.enabled = vi_enabled;
@@ -2362,34 +2529,15 @@ mod tests {
                 clips: Vec::new(),
                 transitions: Vec::new(),
                 strips: vec![
-                    MixStrip {
-                        id: "track-vi".into(),
-                        kind: StripKind::Track,
-                        volume_db: 0.0,
-                        pan: 0.0,
-                        muted: false,
-                        output: None,
-                        sends: Vec::new(),
-                        volume_lane: Vec::new(),
-                        pan_lane: Vec::new(),
-                        dsp: dsp0,
-                        sidechain_source: None,
-                        plugins: Vec::new(),
-                    },
-                    MixStrip {
-                        id: "track-dry".into(),
-                        kind: StripKind::Track,
-                        volume_db: 0.0,
-                        pan: 0.0,
-                        muted: false,
-                        output: None,
-                        sends: Vec::new(),
-                        volume_lane: Vec::new(),
-                        pan_lane: Vec::new(),
-                        dsp: ChannelStripDsp::default(),
-                        sidechain_source: None,
-                        plugins: Vec::new(),
-                    },
+                    test_strip("track-vi", StripKind::Track, false, None, dsp0, None),
+                    test_strip(
+                        "track-dry",
+                        StripKind::Track,
+                        false,
+                        None,
+                        ChannelStripDsp::default(),
+                        None,
+                    ),
                 ],
             }
         };
@@ -2400,7 +2548,6 @@ mod tests {
         assert_eq!(mixer.pdc_plan().strips[0].output_delay_samples, 0);
         assert_eq!(mixer.pdc_plan().strips[1].output_delay_samples, 256);
 
-        // Disabling DSP updates PDC back to 0 immediately.
         mixer.update(Arc::new(make_plan(false)), HashMap::new());
         assert_eq!(mixer.strip_latency_samples("track-vi"), 0);
         assert_eq!(mixer.total_pdc_latency_samples(), 0);
@@ -2409,68 +2556,15 @@ mod tests {
 
     #[test]
     fn sidechain_topological_order_supports_bus_ducking_rejects_cycles_and_zeroes_muted_sources() {
-        use editor_core::audio::mixer::{MixStrip, StripKind};
-        use editor_core::audio_dsp::ChannelStripDsp;
-
         let wav_path = std::env::temp_dir().join(format!(
             "audio_mixer_sidechain_test_{}.wav",
             std::process::id()
         ));
         let sr = 48_000u32;
-        let frames_total = sr as usize / 2;
-        let data_bytes = (frames_total * 2 * 2) as u32;
-        let mut wav = Vec::with_capacity(44 + data_bytes as usize);
-        wav.extend_from_slice(b"RIFF");
-        wav.extend_from_slice(&(36 + data_bytes).to_le_bytes());
-        wav.extend_from_slice(b"WAVE");
-        wav.extend_from_slice(b"fmt ");
-        wav.extend_from_slice(&16u32.to_le_bytes());
-        wav.extend_from_slice(&1u16.to_le_bytes());
-        wav.extend_from_slice(&2u16.to_le_bytes());
-        wav.extend_from_slice(&sr.to_le_bytes());
-        wav.extend_from_slice(&(sr * 4).to_le_bytes());
-        wav.extend_from_slice(&4u16.to_le_bytes());
-        wav.extend_from_slice(&16u16.to_le_bytes());
-        wav.extend_from_slice(b"data");
-        wav.extend_from_slice(&data_bytes.to_le_bytes());
-        for i in 0..frames_total {
-            let v = (0.8 * (std::f32::consts::TAU * 440.0 * (i as f32 / sr as f32)).sin() * 32767.0)
-                .round() as i16;
-            wav.extend_from_slice(&v.to_le_bytes());
-            wav.extend_from_slice(&v.to_le_bytes());
-        }
-        fs::write(&wav_path, &wav).expect("write test wav");
-
-        let make_clip = |id: &str, track_id: &str, strip: usize| AudioClip {
-            id: id.into(),
-            track_id: track_id.into(),
-            media_id: "m0".into(),
-            from: 0,
-            duration_in_frames: 15,
-            source_start: 0,
-            source_start_exact: 0.0,
-            source_rate: Rate::new(30, 1),
-            volume_db: 0.0,
-            volume_keyframes: Vec::new(),
-            fade_in: Fade {
-                frames: 0,
-                curve: 0.0,
-                curve_x: 0.52,
-            },
-            fade_out: Fade {
-                frames: 0,
-                curve: 0.0,
-                curve_x: 0.52,
-            },
-            muted: false,
-            speed: 1.0,
-            is_reversed: false,
-            pitch_semitones: 0.0,
-            eq: None,
-            ducking: None,
-            strip,
-            channel_map: None,
-        };
+        write_wav_s16(&wav_path, sr, sr as usize / 2, |i| {
+            (0.8 * (std::f32::consts::TAU * 440.0 * (i as f32 / sr as f32)).sin() * 32767.0).round()
+                as i16
+        });
 
         let mut music_dsp = ChannelStripDsp::default();
         music_dsp.compressor.enabled = true;
@@ -2490,59 +2584,47 @@ mod tests {
             master_db: 0.0,
             bus_audio_eq: None,
             clips: vec![
-                make_clip("c-music", "track-music", 0),
-                make_clip("c-dialogue", "track-dialogue", 1),
+                test_clip("c-music", "track-music", "m0", 15, Rate::new(30, 1), 0),
+                test_clip(
+                    "c-dialogue",
+                    "track-dialogue",
+                    "m0",
+                    15,
+                    Rate::new(30, 1),
+                    1,
+                ),
             ],
             transitions: Vec::new(),
             strips: vec![
-                MixStrip {
-                    id: "track-music".into(),
-                    kind: StripKind::Track,
-                    volume_db: 0.0,
-                    pan: 0.0,
-                    muted: false,
-                    output: None,
-                    sends: Vec::new(),
-                    volume_lane: Vec::new(),
-                    pan_lane: Vec::new(),
-                    dsp: music_dsp.clone(),
-                    sidechain_source: Some(2),
-                    plugins: Vec::new(),
-                },
-                MixStrip {
-                    id: "track-dialogue".into(),
-                    kind: StripKind::Track,
-                    volume_db: 0.0,
-                    pan: 0.0,
-                    muted: false,
-                    output: Some(2),
-                    sends: Vec::new(),
-                    volume_lane: Vec::new(),
-                    pan_lane: Vec::new(),
-                    dsp: ChannelStripDsp::default(),
-                    sidechain_source: None,
-                    plugins: Vec::new(),
-                },
-                MixStrip {
-                    id: "bus-dialogue".into(),
-                    kind: StripKind::Bus,
-                    volume_db: 0.0,
-                    pan: 0.0,
-                    muted: dialogue_bus_muted,
-                    output: None,
-                    sends: Vec::new(),
-                    volume_lane: Vec::new(),
-                    pan_lane: Vec::new(),
-                    dsp: ChannelStripDsp::default(),
-                    sidechain_source: None,
-                    plugins: Vec::new(),
-                },
+                test_strip(
+                    "track-music",
+                    StripKind::Track,
+                    false,
+                    None,
+                    music_dsp.clone(),
+                    Some(2),
+                ),
+                test_strip(
+                    "track-dialogue",
+                    StripKind::Track,
+                    false,
+                    Some(2),
+                    ChannelStripDsp::default(),
+                    None,
+                ),
+                test_strip(
+                    "bus-dialogue",
+                    StripKind::Bus,
+                    dialogue_bus_muted,
+                    None,
+                    ChannelStripDsp::default(),
+                    None,
+                ),
             ],
         };
 
         let files = HashMap::from([("m0".into(), wav_path.clone())]);
         let mut mixer = AudioMixer::new(Arc::new(build_plan(false)), files.clone());
-        // Topological order must run track-dialogue (1) -> bus-dialogue (2) -> track-music (0).
         assert_eq!(mixer.strip_order, vec![1, 2, 0]);
         assert_eq!(mixer.effective_sidechain, vec![Some(2), None, None]);
 
@@ -2556,7 +2638,6 @@ mod tests {
             "music track sidechained from dialogue bus must duck (got {gr_active} dB GR)"
         );
 
-        // When bus-dialogue is muted, its buffer must be zeroed so zero muted audio leaks into sidechain.
         let mut muted_mixer = AudioMixer::new(Arc::new(build_plan(true)), files);
         for b in 0..4usize {
             muted_mixer.mix_block((b * BLOCK_FRAMES) as u64, &mut out, 1.0, false);
@@ -2567,36 +2648,23 @@ mod tests {
             "muted sidechain bus must not leak into compressor (got {gr_muted} dB GR)"
         );
 
-        // Cycle rejection: A sidechains B and B sidechains A -> second edge rejected cleanly.
         let cyclic = vec![
-            MixStrip {
-                id: "a".into(),
-                kind: StripKind::Track,
-                volume_db: 0.0,
-                pan: 0.0,
-                muted: false,
-                output: None,
-                sends: Vec::new(),
-                volume_lane: Vec::new(),
-                pan_lane: Vec::new(),
-                dsp: ChannelStripDsp::default(),
-                sidechain_source: Some(1),
-                plugins: Vec::new(),
-            },
-            MixStrip {
-                id: "b".into(),
-                kind: StripKind::Track,
-                volume_db: 0.0,
-                pan: 0.0,
-                muted: false,
-                output: None,
-                sends: Vec::new(),
-                volume_lane: Vec::new(),
-                pan_lane: Vec::new(),
-                dsp: ChannelStripDsp::default(),
-                sidechain_source: Some(0),
-                plugins: Vec::new(),
-            },
+            test_strip(
+                "a",
+                StripKind::Track,
+                false,
+                None,
+                ChannelStripDsp::default(),
+                Some(1),
+            ),
+            test_strip(
+                "b",
+                StripKind::Track,
+                false,
+                None,
+                ChannelStripDsp::default(),
+                Some(0),
+            ),
         ];
         let mut order = Vec::new();
         let mut eff = Vec::new();
@@ -2610,37 +2678,15 @@ mod tests {
 
     #[test]
     fn offline_export_disables_frame_zero_start_ramp() {
-        use editor_core::audio::Fade;
-        use editor_core::audio::mixer::StripKind;
-        use editor_core::audio_dsp::ChannelStripDsp;
-        use editor_core::time::Rate;
-        use std::fs;
-
         let wav_path =
             std::env::temp_dir().join(format!("editor-mixer-noramp-{}.wav", std::process::id()));
-        let sr = AUDIO_MIX_RATE;
-        let frames_total = sr as usize / 2;
-        let data_bytes = (frames_total * 2 * 2) as u32;
-        let mut wav = Vec::with_capacity(44 + data_bytes as usize);
-        wav.extend_from_slice(b"RIFF");
-        wav.extend_from_slice(&(36 + data_bytes).to_le_bytes());
-        wav.extend_from_slice(b"WAVE");
-        wav.extend_from_slice(b"fmt ");
-        wav.extend_from_slice(&16u32.to_le_bytes());
-        wav.extend_from_slice(&1u16.to_le_bytes());
-        wav.extend_from_slice(&2u16.to_le_bytes());
-        wav.extend_from_slice(&sr.to_le_bytes());
-        wav.extend_from_slice(&(sr * 4).to_le_bytes());
-        wav.extend_from_slice(&4u16.to_le_bytes());
-        wav.extend_from_slice(&16u16.to_le_bytes());
-        wav.extend_from_slice(b"data");
-        wav.extend_from_slice(&data_bytes.to_le_bytes());
         let sample = (0.5_f32 * 32767.0).round() as i16;
-        for _ in 0..frames_total {
-            wav.extend_from_slice(&sample.to_le_bytes());
-            wav.extend_from_slice(&sample.to_le_bytes());
-        }
-        fs::write(&wav_path, &wav).expect("write dc wav");
+        write_wav_s16(
+            &wav_path,
+            AUDIO_MIX_RATE,
+            AUDIO_MIX_RATE as usize / 2,
+            |_| sample,
+        );
 
         let plan = AudioPlan {
             fps: 30.0,
@@ -2648,51 +2694,16 @@ mod tests {
             duration_in_frames: 15,
             master_db: 0.0,
             bus_audio_eq: None,
-            clips: vec![AudioClip {
-                id: "c1".into(),
-                track_id: "a1".into(),
-                media_id: "m1".into(),
-                from: 0,
-                duration_in_frames: 15,
-                source_start: 0,
-                source_start_exact: 0.0,
-                source_rate: Rate::new(30, 1),
-                volume_db: 0.0,
-                volume_keyframes: Vec::new(),
-                fade_in: Fade {
-                    frames: 0,
-                    curve: 0.0,
-                    curve_x: 0.52,
-                },
-                fade_out: Fade {
-                    frames: 0,
-                    curve: 0.0,
-                    curve_x: 0.52,
-                },
-                muted: false,
-                speed: 1.0,
-                is_reversed: false,
-                pitch_semitones: 0.0,
-                eq: None,
-                ducking: None,
-                strip: 0,
-                channel_map: None,
-            }],
+            clips: vec![test_clip("c1", "a1", "m1", 15, Rate::new(30, 1), 0)],
             transitions: Vec::new(),
-            strips: vec![MixStrip {
-                id: "a1".into(),
-                kind: StripKind::Track,
-                volume_db: 0.0,
-                pan: 0.0,
-                muted: false,
-                output: None,
-                sends: Vec::new(),
-                volume_lane: Vec::new(),
-                pan_lane: Vec::new(),
-                dsp: ChannelStripDsp::default(),
-                sidechain_source: None,
-                plugins: Vec::new(),
-            }],
+            strips: vec![test_strip(
+                "a1",
+                StripKind::Track,
+                false,
+                None,
+                ChannelStripDsp::default(),
+                None,
+            )],
         };
         let files = HashMap::from([("m1".into(), wav_path.clone())]);
 
@@ -2717,5 +2728,62 @@ mod tests {
         );
 
         let _ = fs::remove_file(&wav_path);
+    }
+
+    #[test]
+    fn reversed_source_miss_with_unavailable_decoder_invalidates_stale_cache() {
+        let dir = std::env::temp_dir().join(format!("editor-mixer-rev-{}", std::process::id()));
+        let _ = fs::create_dir_all(&dir);
+        let wav = dir.join("tone.wav");
+        let amp = (0.5_f32 * 32767.0).round() as i16;
+        write_wav_s16(&wav, AUDIO_MIX_RATE, AUDIO_MIX_RATE as usize * 2, |_| amp);
+
+        let mut clip = test_clip("rev0", "a1", "m1", 60, Rate::new(30, 1), 0);
+        clip.is_reversed = true;
+        let strip = test_strip(
+            "a1",
+            StripKind::Track,
+            false,
+            None,
+            Default::default(),
+            None,
+        );
+        let plan = AudioPlan {
+            fps: 30.0,
+            rate: Rate::new(30, 1),
+            duration_in_frames: 60,
+            master_db: 0.0,
+            bus_audio_eq: None,
+            clips: vec![clip.clone()],
+            transitions: Vec::new(),
+            strips: vec![strip],
+        };
+        let mut mixer = AudioMixer::new(Arc::new(plan), HashMap::from([("m1".into(), wav)]));
+        let mut dst = vec![0.0_f32; BLOCK_FRAMES * 2];
+        let read = |m: &mut AudioMixer, start: u64, buf: &mut [f32]| {
+            buf.fill(0.0);
+            m.read_reversed_source(0, &clip, 0, 0, start, BLOCK_FRAMES, buf)
+                .unwrap()
+        };
+
+        // 1. Fill reverse cache and confirm a subsequent cache hit inside the cached range.
+        assert_eq!(read(&mut mixer, 72_000, &mut dst), Some(BLOCK_FRAMES));
+        assert!(dst[0] > 0.45);
+        assert_eq!(read(&mut mixer, 71_000, &mut dst), Some(BLOCK_FRAMES));
+        assert!(dst[0] > 0.45 && mixer.inline_opens == 1);
+
+        // 2. Evict decoder and miss cache with an unavailable decoder -> cache must be invalidated.
+        let saved = mixer.paths[0].clone();
+        mixer.decoders.clear();
+        mixer.paths[0] = dir.join("missing.wav");
+        assert_eq!(read(&mut mixer, 0, &mut dst), None);
+        let c = mixer.clips[0].reverse_cache.as_ref().expect("cache kept");
+        assert_eq!((c.len_frames, c.decoded_frames), (0, 0));
+
+        // 3. Restore path and re-read prior range: must decode real audio, not zeroed cached silence.
+        mixer.paths[0] = saved;
+        assert_eq!(read(&mut mixer, 71_000, &mut dst), Some(BLOCK_FRAMES));
+        assert!(dst[0] > 0.45, "got stale zeroed silence: {}", dst[0]);
+        let _ = fs::remove_dir_all(&dir);
     }
 }

@@ -18,6 +18,7 @@ pub(super) struct Pipeline {
 }
 
 pub(super) struct InFlight {
+    sub: wgpu::SubmissionIndex,
     fence: mpsc::Receiver<Vec<Box<dyn Any + Send>>>,
 }
 
@@ -69,7 +70,7 @@ impl Pipeline {
             .import_surface(&gpu.device, surface, self.info)
             .map_err(|e| e.to_string())?;
         write(&mut commands, &lease.planes);
-        gpu.queue.submit([commands.finish()]);
+        let sub = gpu.queue.submit([commands.finish()]);
         videos.retire(&gpu.queue);
         let (fence_tx, fence_rx) = mpsc::channel();
         lease.retire_with(&gpu.queue, move |kept| {
@@ -82,13 +83,19 @@ impl Pipeline {
         {
             self.writer.flush();
         }
-        Ok(InFlight { fence: fence_rx })
+        Ok(InFlight {
+            sub,
+            fence: fence_rx,
+        })
     }
 
-    pub(super) fn poll(&self, gpu: &Gpu, wait: bool) -> Result<(), String> {
-        if wait {
+    pub(super) fn poll(&self, gpu: &Gpu, wait_for: Option<&InFlight>) -> Result<(), String> {
+        if let Some(front) = wait_for {
             gpu.device
-                .poll(wgpu::PollType::wait_indefinitely())
+                .poll(wgpu::PollType::Wait {
+                    submission_index: Some(front.sub.clone()),
+                    timeout: None,
+                })
                 .map_err(|e| e.to_string())?;
         } else {
             let _ = gpu.device.poll(wgpu::PollType::Poll);

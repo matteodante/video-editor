@@ -1,5 +1,7 @@
+use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, mpsc};
 
 #[cfg(target_os = "macos")]
 #[path = "proxy_macos.rs"]
@@ -90,13 +92,13 @@ pub fn generate_proxy(
     cancel: &AtomicBool,
     mut on_progress: impl FnMut(f32),
 ) -> Result<ProxySummary, String> {
-    use crate::source::{Policy, import, open};
+    use crate::source::{Frame, Policy, import, open};
     use editor_gpu::color::{Conversion, LinearToYuv, YuvToLinear};
     use editor_gpu::compositing::{Compositor, Picture};
     use editor_gpu::device::Gpu;
     use editor_gpu::interop::Importer;
     use editor_gpu::working::WorkingFormat;
-    use editor_media::encode::{EncodeCodec, EncodeSettings, VideoEncoder};
+    use editor_media::encode::{EncodeCodec, EncodeSettings, EncoderSurface, VideoEncoder};
     use editor_media::probe::probe_media;
     use editor_types::compose::{LayerPlacement, MaskSet};
     use editor_types::{
@@ -104,7 +106,7 @@ pub fn generate_proxy(
     };
 
     platform::check_supported()?;
-    if cancel.load(Ordering::Relaxed) {
+    if cancel.load(Ordering::Acquire) {
         return Err("proxy generation cancelled".into());
     }
     let probe = probe_media(source).map_err(|e| format!("probe failed: {e}"))?;
@@ -138,7 +140,7 @@ pub fn generate_proxy(
     let tmp = temp_proxy_path(out);
     let mut tmp_cleanup = TempProxyCleanup(Some(tmp.clone()));
 
-    let gpu = Gpu::new(false)?;
+    let gpu = Gpu::shared(false)?;
     let importer = Importer::new(&gpu).map_err(|e| format!("importer: {e}"))?;
     let mut decoder = open(&importer, source, Policy::Fallback)?;
     // A proxy is an 8/10-bit display-referred file, so its transcode runs in half float whatever the project's
@@ -177,8 +179,6 @@ pub fn generate_proxy(
             (enc, "hevc".to_string(), PixelFormat::P010)
         }
     };
-    let mut writer =
-        platform::ProxyWriter::new(&gpu, &importer, out_pix_fmt, (target_w, target_h))?;
 
     let out_info = FrameInfo {
         pts: 0,
@@ -191,6 +191,7 @@ pub fn generate_proxy(
     };
     let out_conv =
         Conversion::display_referred(out_info.format, out_info.color).map_err(|e| e.to_string())?;
+    let mut pipeline = platform::ProxyPipeline::new(&gpu, &importer, out_info)?;
 
     let canvas = gpu.device.create_texture(&wgpu::TextureDescriptor {
         label: Some("proxy canvas"),
@@ -246,22 +247,241 @@ pub fn generate_proxy(
         masks: MaskSet::default(),
     };
 
+    const DECODE_CHANNEL_DEPTH: usize = 1;
+    const _: () =
+        assert!(DECODE_CHANNEL_DEPTH + 3 <= editor_media::decode::HELD_OUTSIDE_THE_DECODER);
+    let (decode_tx, decode_rx) = mpsc::sync_channel::<Result<Frame, String>>(DECODE_CHANNEL_DEPTH);
+    let stop_decode = Arc::new(AtomicBool::new(false));
+    let stop_decode_thread = Arc::clone(&stop_decode);
+    let decode_thread = std::thread::Builder::new()
+        .name("proxy-decode".into())
+        .spawn(move || {
+            while !stop_decode_thread.load(Ordering::Acquire) {
+                match decoder.next_frame() {
+                    Ok(Some(frame)) => {
+                        if decode_tx.send(Ok(frame)).is_err() {
+                            break;
+                        }
+                    }
+                    Ok(None) => break,
+                    Err(e) => {
+                        let _ = decode_tx.send(Err(e));
+                        break;
+                    }
+                }
+            }
+        })
+        .map_err(|e| format!("spawn proxy decoder thread: {e}"))?;
+
+    // Depth-3 encode thread recycling hardware encoder surfaces.
+    let (recycle_tx, recycle_rx) = mpsc::sync_channel::<EncoderSurface>(platform::DEPTH);
+    for _ in 0..platform::DEPTH {
+        match encoder.surface() {
+            Ok(s) => {
+                if recycle_tx.send(s).is_err() {
+                    stop_decode.store(true, Ordering::Release);
+                    drop(decode_rx);
+                    let _ = decode_thread.join();
+                    encoder.cancel();
+                    return Err("proxy surface queue closed".into());
+                }
+            }
+            Err(e) => {
+                stop_decode.store(true, Ordering::Release);
+                drop(decode_rx);
+                let _ = decode_thread.join();
+                encoder.cancel();
+                return Err(e.to_string());
+            }
+        }
+    }
+
+    struct EncodedProxyPayload {
+        surface: EncoderSurface,
+        index: i64,
+        ready: platform::Ready,
+    }
+    let (ready_tx, ready_rx) = mpsc::sync_channel::<Option<EncodedProxyPayload>>(platform::DEPTH);
+    let enc_cancel = Arc::new(AtomicBool::new(false));
+    let enc_cancel_thread = Arc::clone(&enc_cancel);
+    let enc_thread = std::thread::Builder::new()
+        .name("proxy-encode".into())
+        .spawn(move || {
+            loop {
+                if enc_cancel_thread.load(Ordering::Acquire) {
+                    encoder.cancel();
+                    return Err("proxy generation cancelled".to_string());
+                }
+                match ready_rx.recv() {
+                    Ok(Some(item)) => {
+                        if enc_cancel_thread.load(Ordering::Acquire) {
+                            drop(item);
+                            encoder.cancel();
+                            return Err("proxy generation cancelled".to_string());
+                        }
+                        if let Err(e) = item.ready.wait() {
+                            encoder.cancel();
+                            return Err(e);
+                        }
+                        if let Err(e) = encoder.send(item.surface, item.index) {
+                            encoder.cancel();
+                            return Err(e.to_string());
+                        }
+                        match encoder.surface() {
+                            Ok(next_s) => {
+                                if recycle_tx.send(next_s).is_err() {
+                                    encoder.cancel();
+                                    return Err("proxy generation cancelled".to_string());
+                                }
+                            }
+                            Err(e) => {
+                                encoder.cancel();
+                                return Err(e.to_string());
+                            }
+                        }
+                    }
+                    Ok(None) => return encoder.finish().map_err(|e| e.to_string()),
+                    Err(_) => {
+                        encoder.cancel();
+                        return Err("proxy generation cancelled".to_string());
+                    }
+                }
+            }
+        })
+        .map_err(|e| format!("spawn proxy encoder thread: {e}"))?;
+
+    struct InFlightProxy {
+        index: i64,
+        rel_pts: f64,
+        frame: platform::InFlight,
+    }
+
     let mut src_tex: Option<(u32, u32, wgpu::Texture)> = None;
     let mut out_index = 0i64;
     let frame_dur_sec = rate.den as f64 / rate.num.max(1) as f64;
     let duration = probe.duration.max(0.001);
+    let mut in_flight: VecDeque<InFlightProxy> = VecDeque::with_capacity(platform::DEPTH);
+    let mut submitted_frames = 0usize;
     on_progress(0.0);
 
-    let mut pending_next = decoder.next_frame()?;
+    struct ProxyAborter<'a> {
+        gpu: &'a Gpu,
+        importer: &'a Importer,
+        ready_tx: Option<mpsc::SyncSender<Option<EncodedProxyPayload>>>,
+        recycle_rx: Option<mpsc::Receiver<EncoderSurface>>,
+        decode_rx: Option<mpsc::Receiver<Result<Frame, String>>>,
+        stop_decode: Arc<AtomicBool>,
+        enc_cancel: Arc<AtomicBool>,
+        decode_thread: Option<std::thread::JoinHandle<()>>,
+        enc_thread:
+            Option<std::thread::JoinHandle<Result<editor_media::encode::EncodeSummary, String>>>,
+    }
+    impl ProxyAborter<'_> {
+        fn abort(mut self, in_flight: VecDeque<InFlightProxy>, err_msg: String) -> String {
+            self.stop_decode.store(true, Ordering::Release);
+            self.enc_cancel.store(true, Ordering::Release);
+            drop(self.ready_tx.take());
+            drop(self.recycle_rx.take());
+            drop(self.decode_rx.take());
+            let _ = self.gpu.device.poll(wgpu::PollType::wait_indefinitely());
+            for item in in_flight {
+                item.frame.abandon();
+            }
+            if let Some(h) = self.decode_thread.take() {
+                let _ = h.join();
+            }
+            self.importer.flush();
+            if let Some(h) = self.enc_thread.take()
+                && let Ok(Err(e)) = h.join()
+                && (err_msg == "proxy generation cancelled" || e != "proxy generation cancelled")
+            {
+                return e;
+            }
+            err_msg
+        }
+    }
+    let mut aborter = ProxyAborter {
+        gpu: &gpu,
+        importer: &importer,
+        ready_tx: Some(ready_tx),
+        recycle_rx: Some(recycle_rx),
+        decode_rx: Some(decode_rx),
+        stop_decode,
+        enc_cancel,
+        decode_thread: Some(decode_thread),
+        enc_thread: Some(enc_thread),
+    };
+
+    let flush_completed = |aborter: &ProxyAborter<'_>,
+                           pipeline: &mut platform::ProxyPipeline,
+                           in_flight: &mut VecDeque<InFlightProxy>,
+                           on_progress: &mut dyn FnMut(f32),
+                           wait_next: bool|
+     -> Result<(), String> {
+        let (Some(recycle_rx), Some(ready_tx)) = (&aborter.recycle_rx, &aborter.ready_tx) else {
+            return Err("proxy channels closed".into());
+        };
+        pipeline.poll(
+            &gpu,
+            wait_next
+                .then(|| in_flight.front().map(|f| &f.frame))
+                .flatten(),
+        )?;
+        while let Some(front) = in_flight.front() {
+            let Some((surface, ready)) =
+                pipeline.try_hand_over(&front.frame, recycle_rx, wait_next)?
+            else {
+                break;
+            };
+            let Some(item) = in_flight.pop_front() else {
+                continue;
+            };
+            if ready_tx
+                .send(Some(EncodedProxyPayload {
+                    surface,
+                    index: item.index,
+                    ready,
+                }))
+                .is_err()
+            {
+                return Err("proxy encoder thread terminated early".into());
+            }
+            if item.index % 5 == 0 {
+                on_progress((item.rel_pts / duration).clamp(0.01, 0.98) as f32);
+            }
+            if wait_next && in_flight.len() < platform::DEPTH {
+                break;
+            }
+        }
+        Ok(())
+    };
+
+    let recv_decoded = |rx: &Option<mpsc::Receiver<Result<Frame, String>>>| match rx {
+        Some(r) => match r.recv() {
+            Ok(Ok(f)) => Ok(Some(f)),
+            Ok(Err(e)) => Err(e),
+            Err(_) => Ok(None),
+        },
+        None => Ok(None),
+    };
+    let mut pending_next = match recv_decoded(&aborter.decode_rx) {
+        Ok(f) => f,
+        Err(e) => return Err(aborter.abort(in_flight, e)),
+    };
     let mut origin_pts: Option<f64> = None;
 
     while let Some(frame) = pending_next.take() {
-        if cancel.load(Ordering::Relaxed) {
-            encoder.cancel();
-            let _ = std::fs::remove_file(&tmp);
-            return Err("proxy generation cancelled".into());
+        if cancel.load(Ordering::Acquire) {
+            drop(frame);
+            return Err(aborter.abort(in_flight, "proxy generation cancelled".into()));
         }
-        pending_next = decoder.next_frame()?;
+        pending_next = match recv_decoded(&aborter.decode_rx) {
+            Ok(f) => f,
+            Err(e) => {
+                drop(frame);
+                return Err(aborter.abort(in_flight, e));
+            }
+        };
 
         let info = *frame.info();
         let pts_sec = info.pts as f64 * info.time_base.as_f64();
@@ -320,10 +540,21 @@ pub fn generate_proxy(
             continue;
         }
 
-        let in_conv =
-            Conversion::display_referred(info.format, info.color).map_err(|e| e.to_string())?;
-        let in_lease =
-            import(&importer, &gpu.device, &gpu.queue, frame).map_err(|e| e.to_string())?;
+        let in_conv = match Conversion::display_referred(info.format, info.color) {
+            Ok(c) => c,
+            Err(e) => {
+                drop(frame);
+                drop(pending_next);
+                return Err(aborter.abort(in_flight, e.to_string()));
+            }
+        };
+        let mut in_lease = match import(&importer, &gpu.device, &gpu.queue, frame) {
+            Ok(l) => Some(l),
+            Err(e) => {
+                drop(pending_next);
+                return Err(aborter.abort(in_flight, e.to_string()));
+            }
+        };
 
         if !matches!(&src_tex, Some((w, h, _)) if *w == info.width && *h == info.height) {
             let t = YuvToLinear::output_texture(
@@ -335,50 +566,144 @@ pub fn generate_proxy(
             src_tex = Some((info.width, info.height, t));
         }
         let Some((_, _, linear_tex)) = &src_tex else {
-            return Err("proxy source texture missing".to_string());
+            if let Some(l) = in_lease.take() {
+                l.retire(&gpu.queue);
+            }
+            drop(pending_next);
+            return Err(aborter.abort(in_flight, "proxy source texture missing".into()));
         };
         let src_pic = Picture::from_view(linear_tex.create_view(&Default::default()));
 
-        let mut prep_cmds = gpu.device.create_command_encoder(&Default::default());
-        yuv_to_linear.encode(
-            &gpu.device,
-            &mut prep_cmds,
-            &in_lease.planes,
-            &in_conv,
-            linear_tex,
-        );
-        compositor.encode_picture(
-            &gpu.device,
-            &mut prep_cmds,
-            &canvas,
-            &[(placement.clone(), &src_pic)],
-        );
-        gpu.queue.submit([prep_cmds.finish()]);
-        in_lease.retire(&gpu.queue);
-
-        for _ in 0..emit_count {
-            if cancel.load(Ordering::Relaxed) {
-                encoder.cancel();
-                let _ = std::fs::remove_file(&tmp);
-                return Err("proxy generation cancelled".into());
+        for emit_i in 0..emit_count {
+            if cancel.load(Ordering::Acquire) {
+                if let Some(l) = in_lease.take() {
+                    l.retire(&gpu.queue);
+                }
+                drop(pending_next);
+                return Err(aborter.abort(in_flight, "proxy generation cancelled".into()));
             }
-            let surface = encoder.surface().map_err(|e| e.to_string())?;
-            let returned_surface =
-                writer.encode_frame(&gpu, &linear_to_yuv, &canvas, out_info, &out_conv, surface)?;
-            encoder
-                .send(returned_surface, out_index)
-                .map_err(|e| e.to_string())?;
+            while in_flight.len() >= platform::DEPTH {
+                if let Err(e) = flush_completed(
+                    &aborter,
+                    &mut pipeline,
+                    &mut in_flight,
+                    &mut on_progress,
+                    true,
+                ) {
+                    if let Some(l) = in_lease.take() {
+                        l.retire(&gpu.queue);
+                    }
+                    drop(pending_next);
+                    return Err(aborter.abort(in_flight, e));
+                }
+            }
+
+            let mut cmds = gpu.device.create_command_encoder(&Default::default());
+            let lease_for_submit = if emit_i == 0 {
+                let Some(lease) = in_lease.take() else {
+                    drop(pending_next);
+                    return Err(aborter.abort(in_flight, "proxy input lease missing".into()));
+                };
+                yuv_to_linear.encode(&gpu.device, &mut cmds, &lease.planes, &in_conv, linear_tex);
+                compositor.encode_picture(
+                    &gpu.device,
+                    &mut cmds,
+                    &canvas,
+                    &[(placement.clone(), &src_pic)],
+                );
+                Some(lease)
+            } else {
+                None
+            };
+
+            let submitted = match &aborter.recycle_rx {
+                Some(rrx) => pipeline.submit(
+                    &gpu,
+                    cmds,
+                    |commands, planes| {
+                        linear_to_yuv.encode(
+                            &gpu.device,
+                            commands,
+                            &canvas,
+                            planes,
+                            out_info.format,
+                            &out_conv,
+                        );
+                    },
+                    lease_for_submit,
+                    rrx,
+                ),
+                None => Err("proxy recycle queue closed".into()),
+            };
+            let frame_flight = match submitted {
+                Ok(f) => f,
+                Err(e) => {
+                    drop(pending_next);
+                    return Err(aborter.abort(in_flight, e));
+                }
+            };
+            in_flight.push_back(InFlightProxy {
+                index: out_index,
+                rel_pts,
+                frame: frame_flight,
+            });
             out_index += 1;
-            if out_index % 5 == 0 {
-                on_progress((rel_pts / duration).clamp(0.01, 0.98) as f32);
+            submitted_frames += 1;
+
+            if let Err(e) = flush_completed(
+                &aborter,
+                &mut pipeline,
+                &mut in_flight,
+                &mut on_progress,
+                false,
+            ) {
+                drop(pending_next);
+                return Err(aborter.abort(in_flight, e));
+            }
+            if submitted_frames.is_multiple_of(32) {
+                importer.flush();
             }
         }
     }
 
-    let summary = encoder.finish().map_err(|e| e.to_string())?;
-    if cancel.load(Ordering::Relaxed) {
-        return Err("proxy generation cancelled".into());
+    while !in_flight.is_empty() {
+        if cancel.load(Ordering::Acquire) {
+            return Err(aborter.abort(in_flight, "proxy generation cancelled".into()));
+        }
+        if let Err(e) = flush_completed(
+            &aborter,
+            &mut pipeline,
+            &mut in_flight,
+            &mut on_progress,
+            true,
+        ) {
+            return Err(aborter.abort(in_flight, e));
+        }
     }
+
+    aborter.stop_decode.store(true, Ordering::Release);
+    drop(aborter.decode_rx.take());
+    if let Some(h) = aborter.decode_thread.take() {
+        let _ = h.join();
+    }
+
+    if cancel.load(Ordering::Acquire) {
+        return Err(aborter.abort(in_flight, "proxy generation cancelled".into()));
+    }
+
+    if let Some(tx) = aborter.ready_tx.take() {
+        let _ = tx.send(None);
+    }
+    let summary = match aborter.enc_thread.take() {
+        Some(h) => h
+            .join()
+            .map_err(|_| "proxy encoder thread panicked".to_string())??,
+        None => return Err("proxy encoder thread missing".into()),
+    };
+    drop(aborter.recycle_rx.take());
+    let _ = gpu.device.poll(wgpu::PollType::wait_indefinitely());
+    importer.flush();
+
     if out.exists() {
         let _ = std::fs::remove_file(out);
     }
@@ -453,9 +778,6 @@ mod tests {
             .expect("generate vfr proxy");
         let probed = editor_media::probe::probe_media(&out).expect("probe vfr proxy");
 
-        // Compare luma near the end of the clip (t = 1.4s, well past the 60fps burst).
-        // If VFR timestamps were dropped and frames encoded sequentially, t = 1.4s in the proxy
-        // either doesn't exist or shows a completely different frame than the original!
         let mut orig_dec =
             editor_media::decode::SoftwareDecoder::open(&fixture).expect("open orig");
         let mut proxy_dec = editor_media::decode::SoftwareDecoder::open(&out).expect("open proxy");
@@ -493,8 +815,6 @@ mod tests {
         let fixture = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("tests/fixtures/testsrc2-256x144-30fps.mp4");
         let mut bytes = std::fs::read(&fixture).expect("read fixture");
-        // Patch the MP4 tkhd 3x3 identity display matrix [1,0,0, 0,1,0, 0,0,0x40000000]
-        // to 90° CW portrait [0,1,0, -1,0,0, 0,0,0x40000000] (rotation_degrees == -90.0).
         let ident: [u8; 36] = [
             0x00, 0x01, 0x00, 0x00, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x00, 0x01, 0x00, 0x00, 0,
             0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x40, 0x00, 0x00, 0x00,
@@ -529,7 +849,6 @@ mod tests {
             .expect("generate rotated proxy");
         let probed_out = editor_media::probe::probe_media(&out).expect("probe rotated proxy");
 
-        // Compare decoded Y plane of proxy (144x256) against 90° CW rotated original (256x144).
         let mut src_dec =
             editor_media::decode::SoftwareDecoder::open(&rot_src).expect("open rot src");
         let mut out_dec =
@@ -546,7 +865,6 @@ mod tests {
         assert_eq!((sw, sh), (256, 144));
         assert_eq!((ow, oh), (144, 256));
 
-        // For 90° CW rotation: display (x, y) comes from coded (u = y, v = sh - 1 - x).
         let luma_u8 = |f: &editor_media::decode::MemoryFrame, idx: usize| -> f64 {
             if f.info.format.bytes_per_sample() == 2 {
                 let b = &f.planes[0];

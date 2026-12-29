@@ -394,6 +394,20 @@ pub fn extract_filmstrip(
     tile_height: u32,
     out_dir: Option<&Path>,
 ) -> Result<Vec<FilmstripTile>, DecodeError> {
+    extract_filmstrip_with_gop(path, timestamps, tile_width, tile_height, out_dir, None)
+}
+
+/// Extracts filmstrip tiles at `timestamps`, using `gop_interval` when the caller has already
+/// probed the media (or reading it directly from the open decoder's container index without
+/// rescanning `mdat`).
+pub fn extract_filmstrip_with_gop(
+    path: &Path,
+    timestamps: &[f64],
+    tile_width: u32,
+    tile_height: u32,
+    out_dir: Option<&Path>,
+    gop_interval: Option<f64>,
+) -> Result<Vec<FilmstripTile>, DecodeError> {
     if timestamps.is_empty() {
         return Ok(Vec::new());
     }
@@ -404,14 +418,22 @@ pub fn extract_filmstrip(
         .collect();
     indexed.sort_by(|a, b| a.1.total_cmp(&b.1));
 
-    let gop = probe_media(path).map(|p| p.gop_interval).unwrap_or(0.0);
     let min_gap = indexed
         .windows(2)
         .map(|w| (w[1].1 - w[0].1).max(0.0))
         .fold(f64::INFINITY, f64::min);
 
-    let keyframes_only = indexed.len() >= 2 && gop > 0.0 && min_gap >= gop * 1.5;
     read_with_fallback(path, |mut dec| {
+        let gop = if indexed.len() < 2 {
+            0.0
+        } else if let Some(g) = gop_interval {
+            g
+        } else if let Some(g) = dec.gop_interval_seconds() {
+            g
+        } else {
+            probe_media(path).map(|p| p.gop_interval).unwrap_or(0.0)
+        };
+        let keyframes_only = indexed.len() >= 2 && gop > 0.0 && min_gap >= gop * 1.5;
         // Always decode the first requested tile accurately (single-tile exact start
         // requests and the first tile of a trimmed strip must not snap back to a prior
         // keyframe in a black leader or previous shot). Sparse multi-tile strips can

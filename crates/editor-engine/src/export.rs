@@ -30,13 +30,15 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::Instant;
 
+#[cfg(any(target_os = "macos", windows))]
+mod rgba_pipeline;
+#[cfg(any(target_os = "macos", windows))]
+mod rgba_ring;
 #[path = "export_safety.rs"]
 pub(crate) mod safety;
 #[cfg(any(target_os = "macos", windows))]
 #[path = "export_sequence_io.rs"]
 mod sequence_io;
-#[cfg(any(target_os = "macos", windows))]
-use sequence_io::{write_exr_frame, write_png_frame, write_wav_sidecar};
 
 #[cfg(target_os = "macos")]
 mod pipeline_macos;
@@ -669,7 +671,7 @@ pub fn validate_destination_not_input_source(
 }
 
 #[cfg(any(target_os = "macos", windows))]
-fn project_has_retime(project: &RenderProject) -> bool {
+pub(super) fn project_has_retime(project: &RenderProject) -> bool {
     let timeline_has_retime = |tl: &editor_core::project::Timeline| {
         tl.layers().iter().any(|layer| {
             matches!(
@@ -693,7 +695,45 @@ fn project_has_retime(project: &RenderProject) -> bool {
 }
 
 #[cfg(any(target_os = "macos", windows))]
-fn check_gpu_device_lost(gpu: &Gpu) -> Result<(), String> {
+pub(super) fn project_has_reverse(project: &RenderProject) -> bool {
+    use editor_types::property::PropertyId;
+    let timeline_has_reverse = |tl: &editor_core::project::Timeline| {
+        tl.layers().iter().any(|layer| match &layer.content {
+            editor_core::project::Content::Video { clip, .. } => {
+                clip.timing.reversed
+                    || clip.timing.speed.is_some_and(|s| s < 0.0)
+                    || clip.timing.speed_curve.is_some()
+            }
+            editor_core::project::Content::Composition { speed, .. } => {
+                *speed < 0.0
+                    || tl.keyframes(&layer.id).is_some_and(|k| {
+                        let mut pts: Vec<(f64, f64)> = k
+                            .lane(&PropertyId::TimeRemap)
+                            .iter()
+                            .filter_map(|kf| kf.value.as_scalar().map(|v| (kf.frame, v)))
+                            .collect();
+                        pts.sort_by(|a, b| a.0.total_cmp(&b.0));
+                        pts.windows(2).any(|w| w[1].1 < w[0].1)
+                            || k.expressions
+                                .iter()
+                                .any(|e| e.enabled && e.target == PropertyId::TimeRemap)
+                            || k.links
+                                .iter()
+                                .any(|l| l.enabled && l.target == PropertyId::TimeRemap)
+                    })
+            }
+            _ => false,
+        })
+    };
+    timeline_has_reverse(&project.timeline)
+        || project
+            .compositions
+            .values()
+            .any(|comp| timeline_has_reverse(&comp.timeline))
+}
+
+#[cfg(any(target_os = "macos", windows))]
+pub(super) fn check_gpu_device_lost(gpu: &Gpu) -> Result<(), String> {
     if let Some(reason) = editor_gpu::interop::device_removed_reason(&gpu.device) {
         return Err(format!("the GPU device was removed: {reason}"));
     }
@@ -841,9 +881,9 @@ pub fn export_project_with_alpha_hooks(
             Some(ExportHdr::Hlg) | None => None,
         };
 
-        // Image sequences (OpenEXR 16f/32f, PNG 8/16-bit) run through the float RGBA readback pipeline.
+        // Image sequences (OpenEXR 16f/32f, PNG 8/16-bit) run through the ring readback pipeline.
         if options.codec.is_image_sequence() {
-            return export_rgba_pipeline(
+            return rgba_pipeline::export_rgba_pipeline(
                 gpu,
                 &importer,
                 project,
@@ -856,6 +896,7 @@ pub fn export_project_with_alpha_hooks(
                 budget,
                 color.as_ref(),
                 target,
+                out_color,
                 rate,
                 size,
                 None,
@@ -909,9 +950,9 @@ pub fn export_project_with_alpha_hooks(
         )
         .map_err(|e| e.to_string())?;
 
-        // Software and alpha-preserving video codecs (ProRes 4444, WebM VP9 alpha, DNxHR, SVT-AV1) read float RGBA directly.
+        // Software and non-surface video codecs (ProRes 4444, WebM VP9 alpha, DNxHR, SVT-AV1, MF) use GPU conversion + async ring readback.
         if !encoder.uses_hardware_surfaces() {
-            return export_rgba_pipeline(
+            return rgba_pipeline::export_rgba_pipeline(
                 gpu,
                 &importer,
                 project,
@@ -924,6 +965,7 @@ pub fn export_project_with_alpha_hooks(
                 budget,
                 color.as_ref(),
                 target,
+                out_color,
                 rate,
                 size,
                 Some(encoder),
@@ -1001,9 +1043,15 @@ pub fn export_project_with_alpha_hooks(
                 lotties.frame(&gpu.device, &gpu.queue, id, timing, local, fps, size)
             };
         let has_retime = project_has_retime(project);
+        let rev_cache_bytes = if project_has_reverse(project) {
+            budget.video_frame_cache_bytes.max(128 * 1024 * 1024)
+        } else {
+            0
+        };
         let videos = Videos::new(&gpu.device, &gpu.queue, &importer, video_files)
             .with_max_decoders(budget.export_max_decoders)
             .with_frame_cache_bytes(budget.export_frame_cache_bytes)
+            .with_reverse_gop_cache_bytes(rev_cache_bytes)
             .with_decoder_surface_cap(budget.decoder_surface_cap)
             .with_retain_previous(has_retime)
             .with_idle_close(budget.export_idle_decoder_frames)
@@ -1208,7 +1256,12 @@ pub fn export_project_with_alpha_hooks(
                                progress: &mut dyn FnMut(ExportProgress),
                                wait_next: bool|
          -> Result<(), String> {
-            pipeline.poll(gpu, wait_next && !in_flight.is_empty())?;
+            pipeline.poll(
+                gpu,
+                wait_next
+                    .then(|| in_flight.front().map(|f| &f.frame))
+                    .flatten(),
+            )?;
             while let Some(front) = in_flight.front() {
                 let Some((surface, ready)) =
                     pipeline.try_hand_over(&front.frame, recycle_rx, wait_next)?
@@ -1566,541 +1619,7 @@ pub fn export_project_with_alpha_hooks(
 
 #[cfg(any(target_os = "macos", windows))]
 #[allow(clippy::too_many_arguments)]
-fn export_rgba_pipeline(
-    gpu: &Gpu,
-    importer: &editor_gpu::interop::Importer,
-    project: &RenderProject,
-    files: HashMap<String, PathBuf>,
-    range: std::ops::Range<i64>,
-    out: &Path,
-    options: &ExportOptions,
-    alpha_mode: AlphaMode,
-    hooks: &ExportHooks,
-    budget: MemoryBudget,
-    color: Option<&ColorKit>,
-    target: OutputTarget,
-    rate: Rational,
-    size: (u32, u32),
-    video_encoder: Option<editor_media::encode::VideoEncoder>,
-    cancel: &AtomicBool,
-    progress: &mut dyn FnMut(ExportProgress),
-) -> Result<ExportSummary, String> {
-    let requested_working = if options.codec == ExportCodec::OpenExrSequence32f {
-        editor_gpu::working::WorkingFormat::Float32
-    } else {
-        project.working_format
-    };
-    let working = crate::kits::working_format_for(&gpu.device, requested_working);
-    let canvas_format = rgba_canvas_format(&gpu.device, working);
-    let (export_pool_budget, live_wait_ceiling) = budget.export_pool_budget_for_project(
-        project,
-        size,
-        canvas_format,
-        gpu.memory_budget_hint_bytes(),
-    );
-    let export_pool = TexturePool::with_budget_bytes(export_pool_budget);
-    export_pool.set_live_wait_ceiling(Some(live_wait_ceiling));
-    let compositor = Compositor::with_pool(&gpu.device, canvas_format, working, export_pool);
-
-    let mut all_media_paths = files.clone();
-    crate::color_kit::insert_color_config_path(project, &mut all_media_paths);
-    let audio_files = files.clone();
-    let mut video_files = HashMap::new();
-    let mut pictures = HashMap::new();
-    let svg_targets = crate::svg_targets::project_svg_target_sizes(project, Some(size));
-    for (id, file) in files {
-        if editor_media::picture::is_picture(&file) {
-            let (rgba, dim) = crate::svg_targets::read_project_picture(&svg_targets, &id, &file)?;
-            pictures.insert(
-                id,
-                (Picture::upload(&gpu.device, &gpu.queue, &rgba, dim), dim),
-            );
-        } else {
-            video_files.insert(id, file);
-        }
-    }
-
-    let mut audio_mixer = if options.audio_codec != ExportAudioCodec::None {
-        let plan = Arc::new(project.audio().map_err(|e| e.0)?);
-        let mut mixer = AudioMixer::new(plan, audio_files);
-        mixer.set_start_ramp_enabled(false);
-        mixer.set_strict_errors(true);
-        if let Some(err) = mixer.take_error() {
-            return Err(err);
-        }
-        Some(mixer)
-    } else {
-        None
-    };
-
-    let picture_of = |id: &str| pictures.get(id).map(|(p, d)| (p, *d));
-    let lotties = LottieKit::new(video_files.clone());
-    let lottie_frames =
-        |id: &str, timing: &LottieTiming, local: i64, fps: f64, size: (u32, u32)| {
-            lotties.frame(&gpu.device, &gpu.queue, id, timing, local, fps, size)
-        };
-    let has_retime = project_has_retime(project);
-    let videos = Videos::new(&gpu.device, &gpu.queue, importer, video_files)
-        .with_max_decoders(budget.export_max_decoders)
-        .with_frame_cache_bytes(budget.export_frame_cache_bytes)
-        .with_decoder_surface_cap(budget.decoder_surface_cap)
-        .with_retain_previous(has_retime)
-        .with_idle_close(budget.export_idle_decoder_frames)
-        .with_working_format(working);
-    if let Some(kit) = color {
-        videos.set_hdr_signals(kit.accepts(Signal::Pq), kit.accepts(Signal::Hlg));
-    }
-    let frames = |e: &mut wgpu::CommandEncoder, l: &str, m: &str, t: f64| videos.frame(e, l, m, t);
-    let frame_from_path = |e: &mut wgpu::CommandEncoder, l: &str, k: &str, p: &Path, t: f64| {
-        videos.frame_from_path(e, l, k, p, t)
-    };
-    let orig_path = |m: &str| videos.original_path(m);
-    let retime = crate::retime::RetimePasses::new(working);
-    let kit = VideoKit {
-        frames: &frames,
-        frame_from_path: Some(&frame_from_path),
-        original_path: Some(&orig_path),
-        resolved_path: None,
-        stages: hooks.stage_provider.as_deref(),
-        queue: Some(&gpu.queue),
-        retime: Some(&retime),
-        require_providers: false,
-    };
-    let pool = compositor.pool().clone();
-    let effects = crate::kits::Effects::with_pool_and_color_spaces(
-        &gpu.device,
-        canvas_format,
-        working,
-        pool.clone(),
-        hooks.color_spaces.clone(),
-    )?;
-    let effect_plan = |fx: &[editor_core::effects::Effect], w: f64, h: f64, t: f64| {
-        crate::kits::plan_effects_for_color(color, fx, w, h, t)
-    };
-    let effect_kit = effects.kit_with_plan(&effect_plan);
-    let texts = match hooks.font_book.clone() {
-        Some(book) => crate::kits::Texts::with_font_book(&gpu.device, canvas_format, book),
-        None => crate::kits::Texts::new(&gpu.device, canvas_format),
-    };
-    let text_kit = texts.kit(&gpu.queue);
-    let transitions =
-        crate::kits::Transitions::with_pool(&gpu.device, canvas_format, working, pool.clone())?;
-    let transition_kit = transitions.kit();
-    let scene_passes =
-        crate::render_graph::PersistentScenePasses::new(canvas_format, working, pool.clone());
-    let pin = editor_gpu::compositing::pin::PinWarper::with_pool(&gpu.device, canvas_format, pool);
-    let svg_cache = crate::svg_targets::SvgRasterCache::new();
-    let drawer = FrameDrawer {
-        device: &gpu.device,
-        queue: Some(&gpu.queue),
-        compositor: &compositor,
-        format: canvas_format,
-        project,
-        pictures: &picture_of,
-        place: &place,
-        text: Some(&text_kit),
-        lottie: Some(&lottie_frames),
-        transitions: Some(&transition_kit),
-        effects: Some(&effect_kit),
-        pin: Some(&pin),
-        video: Some(&kit),
-        media_paths: Some(&all_media_paths),
-        node_cache: None,
-        svg_cache: Some(&svg_cache),
-        color,
-    };
-
-    let canvas = gpu.device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("export rgba canvas"),
-        size: wgpu::Extent3d {
-            width: size.0,
-            height: size.1,
-            depth_or_array_layers: 1,
-        },
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        format: canvas_format,
-        usage: wgpu::TextureUsages::RENDER_ATTACHMENT
-            | wgpu::TextureUsages::TEXTURE_BINDING
-            | wgpu::TextureUsages::COPY_SRC,
-        view_formats: &[],
-    });
-    let bpp = readback_bytes_per_pixel(canvas_format);
-    let row_bytes = (size.0 * bpp).next_multiple_of(256);
-    let readback = gpu.device.create_buffer(&wgpu::BufferDescriptor {
-        label: Some("export rgba readback"),
-        size: u64::from(row_bytes) * u64::from(size.1),
-        usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
-        mapped_at_creation: false,
-    });
-
-    // Ensure sequence output directory exists up front.
-    if options.codec.is_image_sequence() {
-        let first_frame = sequence_frame_path(out, 0, options.codec.default_extension());
-        if let Some(parent) = first_frame.parent()
-            && !parent.as_os_str().is_empty()
-        {
-            std::fs::create_dir_all(parent).map_err(|e| format!("create sequence dir: {e}"))?;
-        }
-    }
-
-    struct SwVideoPayload {
-        rgba: Option<Vec<f32>>,
-        audio: Vec<f32>,
-        index: i64,
-    }
-    type SwEncoderChannel = (
-        mpsc::SyncSender<Option<SwVideoPayload>>,
-        Arc<AtomicBool>,
-        std::thread::JoinHandle<Result<editor_media::encode::EncodeSummary, String>>,
-    );
-    let mut enc_channel: Option<SwEncoderChannel> = if let Some(mut enc) = video_encoder {
-        let (tx, rx) = mpsc::sync_channel::<Option<SwVideoPayload>>(2);
-        let enc_cancel = Arc::new(AtomicBool::new(false));
-        let enc_cancel_thread = Arc::clone(&enc_cancel);
-        let handle = std::thread::Builder::new()
-            .name("export-sw-encode".into())
-            .spawn(move || {
-                loop {
-                    if enc_cancel_thread.load(Ordering::Acquire) {
-                        enc.cancel();
-                        return Err("export cancelled".to_string());
-                    }
-                    match rx.recv() {
-                        Ok(Some(item)) => {
-                            if enc_cancel_thread.load(Ordering::Acquire) {
-                                enc.cancel();
-                                return Err("export cancelled".to_string());
-                            }
-                            if let Some(ref rgba) = item.rgba
-                                && let Err(e) =
-                                    enc.send_rgba_f32(rgba, size.0, size.1, item.index, alpha_mode)
-                            {
-                                enc.cancel();
-                                return Err(e.to_string());
-                            }
-                            if !item.audio.is_empty()
-                                && let Err(e) = enc.send_audio(&item.audio)
-                            {
-                                enc.cancel();
-                                return Err(e.to_string());
-                            }
-                        }
-                        Ok(None) => return enc.finish().map_err(|e| e.to_string()),
-                        Err(_) => {
-                            enc.cancel();
-                            return Err("export cancelled".to_string());
-                        }
-                    }
-                }
-            })
-            .map_err(|e| format!("spawn software encoder thread: {e}"))?;
-        Some((tx, enc_cancel, handle))
-    } else {
-        None
-    };
-
-    let abort_sw = |enc_channel: &mut Option<SwEncoderChannel>, err_msg: String| -> String {
-        if let Some((tx, enc_cancel, handle)) = enc_channel.take() {
-            enc_cancel.store(true, Ordering::Release);
-            drop(tx);
-            match handle.join() {
-                Ok(Err(e)) if err_msg == "export cancelled" || e != "export cancelled" => e,
-                _ => err_msg,
-            }
-        } else {
-            err_msg
-        }
-    };
-
-    let started = Instant::now();
-    let total_frames = (range.end - range.start) as usize;
-    let mut done_frames = 0usize;
-    let mut seq_bytes = 0u64;
-    let mut seq_audio_samples = Vec::<f32>::new();
-    let mut pdc_audio = audio_mixer
-        .as_ref()
-        .map(|m| PdcAudioCompensator::new(m.total_pdc_latency_samples() as usize));
-    let mut last_sample_end = ((range.start as u128 * AUDIO_MIX_RATE as u128 * rate.den as u128)
-        / rate.num as u128) as u64;
-    let is_openexr = matches!(
-        options.codec,
-        ExportCodec::OpenExrSequence16f | ExportCodec::OpenExrSequence32f
-    );
-
-    for (index, n) in range.clone().enumerate() {
-        if cancel.load(Ordering::Acquire) {
-            videos.abandon();
-            return Err(abort_sw(&mut enc_channel, "export cancelled".into()));
-        }
-        if let Err(e) = check_gpu_device_lost(gpu) {
-            videos.abandon();
-            return Err(abort_sw(&mut enc_channel, e));
-        }
-        compositor.pool().advance_frame();
-        let mut commands = gpu.device.create_command_encoder(&Default::default());
-        let placed = match drawer.layers_with_passes(
-            &mut commands,
-            n,
-            size,
-            true,
-            Default::default(),
-            Some(&scene_passes),
-        ) {
-            Ok((p, _)) => p,
-            Err(e) => {
-                drop(commands);
-                videos.abandon();
-                return Err(abort_sw(&mut enc_channel, format!("frame {n}: {e}")));
-            }
-        };
-        let layers = match drawer.resolve(&placed) {
-            Ok(l) => l,
-            Err(e) => {
-                drop(commands);
-                videos.abandon();
-                return Err(abort_sw(&mut enc_channel, e));
-            }
-        };
-        let comp_res = if is_openexr && color.is_some() {
-            // Color-managed OpenEXR exports preserve scene-linear working-space values without
-            // baking an SDR display view transform or sRGB OETF.
-            if alpha_mode.preserves_alpha() {
-                compositor.encode_picture_layers(&gpu.device, &mut commands, &canvas, &layers);
-                Ok(())
-            } else {
-                drawer.composite_over_background(
-                    &mut commands,
-                    &canvas,
-                    project.background,
-                    &layers,
-                )
-            }
-        } else if alpha_mode.preserves_alpha() {
-            composite_transparent_frame(
-                &gpu.device,
-                &gpu.queue,
-                &compositor,
-                color,
-                &mut commands,
-                &canvas,
-                &layers,
-                target,
-            )
-        } else {
-            drawer.composite_frame(&mut commands, &canvas, &layers, target)
-        };
-        drop(layers);
-        if let Err(e) = comp_res {
-            drop(commands);
-            videos.abandon();
-            return Err(abort_sw(&mut enc_channel, format!("frame {n}: {e}")));
-        }
-        compositor.pool().trim_stale(2);
-
-        commands.copy_texture_to_buffer(
-            canvas.as_image_copy(),
-            wgpu::TexelCopyBufferInfo {
-                buffer: &readback,
-                layout: wgpu::TexelCopyBufferLayout {
-                    offset: 0,
-                    bytes_per_row: Some(row_bytes),
-                    rows_per_image: Some(size.1),
-                },
-            },
-            canvas.size(),
-        );
-        gpu.queue.submit([commands.finish()]);
-        texts.after_submit();
-        videos.retire(&gpu.queue);
-        if (index + 1).is_multiple_of(32) {
-            importer.flush();
-        }
-
-        let rgba = match readback_rgba_f32(
-            &gpu.device,
-            &readback,
-            size.0,
-            size.1,
-            row_bytes,
-            canvas_format,
-        ) {
-            Ok(buf) => buf,
-            Err(e) => {
-                videos.abandon();
-                return Err(abort_sw(&mut enc_channel, e));
-            }
-        };
-
-        let sample_start =
-            ((n as u128 * AUDIO_MIX_RATE as u128 * rate.den as u128) / rate.num as u128) as u64;
-        let sample_end = (((n + 1) as u128 * AUDIO_MIX_RATE as u128 * rate.den as u128)
-            / rate.num as u128) as u64;
-        last_sample_end = sample_end;
-        let n_samples = sample_end.saturating_sub(sample_start) as usize;
-        let audio_chunk = if let (Some(mixer), Some(pdc)) =
-            (audio_mixer.as_mut(), pdc_audio.as_mut())
-            && n_samples > 0
-        {
-            match pdc.mix_compensated(mixer, sample_start, n_samples) {
-                Ok(buf) => buf,
-                Err(e) => {
-                    videos.abandon();
-                    return Err(abort_sw(&mut enc_channel, e));
-                }
-            }
-        } else {
-            Vec::new()
-        };
-
-        if let Some((ref tx, _, _)) = enc_channel {
-            if tx
-                .send(Some(SwVideoPayload {
-                    rgba: Some(rgba),
-                    audio: audio_chunk,
-                    index: index as i64,
-                }))
-                .is_err()
-            {
-                videos.abandon();
-                return Err(abort_sw(
-                    &mut enc_channel,
-                    "encoder thread terminated early".into(),
-                ));
-            }
-        } else {
-            let ext = options.codec.default_extension();
-            let frame_path = sequence_frame_path(out, index, ext);
-            let written = match options.codec {
-                ExportCodec::OpenExrSequence16f => {
-                    write_exr_frame(&frame_path, size.0, size.1, &rgba, alpha_mode, false)?
-                }
-                ExportCodec::OpenExrSequence32f => {
-                    write_exr_frame(&frame_path, size.0, size.1, &rgba, alpha_mode, true)?
-                }
-                ExportCodec::PngSequence8 => {
-                    write_png_frame(&frame_path, size.0, size.1, &rgba, alpha_mode, false)?
-                }
-                ExportCodec::PngSequence16 => {
-                    write_png_frame(&frame_path, size.0, size.1, &rgba, alpha_mode, true)?
-                }
-                _ => return Err("unexpected non-sequence codec without video encoder".into()),
-            };
-            seq_bytes = seq_bytes.saturating_add(written);
-            if !audio_chunk.is_empty() {
-                seq_audio_samples.extend_from_slice(&audio_chunk);
-            }
-        }
-
-        done_frames += 1;
-        let elapsed = started.elapsed();
-        let elapsed_secs = elapsed.as_secs_f64();
-        let fps = if elapsed_secs > 0.0 {
-            done_frames as f64 / elapsed_secs
-        } else {
-            0.0
-        };
-        let eta_ms = if done_frames > 0 && done_frames < total_frames && fps > 0.0 {
-            Some((((total_frames - done_frames) as f64 / fps) * 1000.0).round() as u64)
-        } else {
-            None
-        };
-        progress(ExportProgress {
-            done_frames,
-            total_frames,
-            fps,
-            elapsed_ms: elapsed.as_millis() as u64,
-            eta_ms,
-        });
-    }
-
-    drop(videos);
-    importer.flush();
-
-    if cancel.load(Ordering::Acquire) {
-        return Err(abort_sw(&mut enc_channel, "export cancelled".into()));
-    }
-
-    let trailing_audio =
-        if let (Some(mixer), Some(pdc)) = (audio_mixer.as_mut(), pdc_audio.as_mut()) {
-            match pdc.flush_tail(mixer, last_sample_end) {
-                Ok(buf) => buf,
-                Err(e) => return Err(abort_sw(&mut enc_channel, e)),
-            }
-        } else {
-            Vec::new()
-        };
-
-    if let Some((tx, _, handle)) = enc_channel.take() {
-        if !trailing_audio.is_empty() {
-            let _ = tx.send(Some(SwVideoPayload {
-                rgba: None,
-                audio: trailing_audio,
-                index: total_frames as i64,
-            }));
-        }
-        let _ = tx.send(None);
-        drop(tx);
-        let encode_summary = handle
-            .join()
-            .map_err(|_| "software encoder thread panicked".to_string())??;
-        let elapsed_ms = started.elapsed().as_millis() as u64;
-        return Ok(ExportSummary {
-            path: encode_summary.path,
-            frames: done_frames,
-            size,
-            bytes: encode_summary.bytes,
-            audio_samples: encode_summary.audio_samples,
-            elapsed_ms,
-            codec: options.codec,
-            audio_codec: options.audio_codec,
-            loudness: audio_mixer.as_ref().map(AudioMixer::loudness),
-            working_format: working,
-        });
-    }
-
-    if !trailing_audio.is_empty() {
-        seq_audio_samples.extend_from_slice(&trailing_audio);
-    }
-
-    // Write optional WAV audio sidecar for image sequences.
-    let mut audio_samples = 0i64;
-    if !seq_audio_samples.is_empty() {
-        let wav_path = sequence_audio_sidecar_path(out, options.codec.default_extension());
-        let bits_per_sample = match options.audio_codec {
-            ExportAudioCodec::PcmS16Le => 16u16,
-            _ => 24u16,
-        };
-        let wav_bytes = write_wav_sidecar(
-            &wav_path,
-            &seq_audio_samples,
-            AUDIO_MIX_RATE,
-            2,
-            bits_per_sample,
-        )?;
-        seq_bytes = seq_bytes.saturating_add(wav_bytes);
-        audio_samples = (seq_audio_samples.len() / 2) as i64;
-    }
-
-    let elapsed_ms = started.elapsed().as_millis() as u64;
-    Ok(ExportSummary {
-        path: out.to_path_buf(),
-        frames: done_frames,
-        size,
-        bytes: seq_bytes,
-        audio_samples,
-        elapsed_ms,
-        codec: options.codec,
-        audio_codec: options.audio_codec,
-        loudness: audio_mixer.as_ref().map(AudioMixer::loudness),
-        working_format: working,
-    })
-}
-
-#[cfg(any(target_os = "macos", windows))]
-#[allow(clippy::too_many_arguments)]
-fn composite_transparent_frame(
+pub(super) fn composite_transparent_frame(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
     compositor: &Compositor,
@@ -2282,35 +1801,6 @@ impl PdcAudioCompensator {
     }
 }
 
-#[cfg(any(target_os = "macos", windows))]
-fn readback_rgba_f32(
-    device: &wgpu::Device,
-    buffer: &wgpu::Buffer,
-    width: u32,
-    height: u32,
-    row_bytes: u32,
-    format: wgpu::TextureFormat,
-) -> Result<Vec<f32>, String> {
-    let slice = buffer.slice(..);
-    let (tx, rx) = mpsc::channel();
-    slice.map_async(wgpu::MapMode::Read, move |res| {
-        let _ = tx.send(res);
-    });
-    device
-        .poll(wgpu::PollType::wait_indefinitely())
-        .map_err(|e| format!("gpu poll readback: {e}"))?;
-    rx.recv()
-        .map_err(|_| "gpu readback map channel closed".to_string())?
-        .map_err(|e| format!("gpu readback map failed: {e}"))?;
-    let mapped = slice
-        .get_mapped_range()
-        .map_err(|e| format!("gpu readback range failed: {e}"))?;
-    let out = decode_rgba_readback_to_f32(format, &mapped, width, height, row_bytes);
-    drop(mapped);
-    buffer.unmap();
-    Ok(out)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2436,5 +1926,50 @@ mod tests {
         let dec32 =
             decode_rgba_readback_to_f32(wgpu::TextureFormat::Rgba32Float, &buf32, w, h, row32);
         assert_eq!(dec32, expected);
+    }
+
+    #[cfg(any(target_os = "macos", windows))]
+    #[test]
+    fn project_has_reverse_detects_negative_precomp_speed_and_reverse_time_remap() {
+        let ver = editor_core::project::SCHEMA_VERSION;
+        let parse_proj = |speed: f64, kf_json: &str| {
+            let doc = format!(
+                r#"{{
+                    "schemaVersion": "{ver}", "id": "p", "name": "p",
+                    "metadata": {{ "width": 320, "height": 180, "fps": 30 }},
+                    "timeline": {{
+                        "tracks": [{{ "id": "t0", "name": "V1", "order": 0 }}],
+                        "items": [{{
+                            "id": "c1", "type": "composition", "compositionId": "sub",
+                            "trackId": "t0", "from": 0, "durationInFrames": 60,
+                            "compositionWidth": 320, "compositionHeight": 180,
+                            "speed": {speed}
+                        }}],
+                        "compositions": [{{
+                            "id": "sub", "name": "Sub", "fps": 30, "width": 320, "height": 180,
+                            "durationInFrames": 60,
+                            "tracks": [{{ "id": "st0", "name": "V1", "order": 0 }}],
+                            "items": [],
+                            "keyframes": []
+                        }}],
+                        "keyframes": {kf_json}
+                    }}
+                }}"#
+            );
+            let p = editor_core::project::Project::parse(&doc).expect("parse project");
+            RenderProject::from_project(p)
+        };
+
+        assert!(!project_has_reverse(&parse_proj(1.0, "[]")));
+        assert!(project_has_reverse(&parse_proj(-1.0, "[]")));
+
+        let fwd_kf = r#"[{"itemId":"c1","lanes":[{"property":"timeRemap","keyframes":[{"id":"k0","frame":0,"value":0.0,"easing":"linear"},{"id":"k1","frame":60,"value":2.0,"easing":"linear"}]}]}]"#;
+        assert!(!project_has_reverse(&parse_proj(1.0, fwd_kf)));
+
+        let rev_kf = r#"[{"itemId":"c1","lanes":[{"property":"timeRemap","keyframes":[{"id":"k0","frame":0,"value":2.0,"easing":"linear"},{"id":"k1","frame":60,"value":0.0,"easing":"linear"}]}]}]"#;
+        assert!(project_has_reverse(&parse_proj(1.0, rev_kf)));
+
+        let pingpong_kf = r#"[{"itemId":"c1","lanes":[{"property":"timeRemap","keyframes":[{"id":"k0","frame":0,"value":0.0,"easing":"linear"},{"id":"k1","frame":30,"value":2.0,"easing":"linear"},{"id":"k2","frame":60,"value":0.5,"easing":"linear"}]}]}]"#;
+        assert!(project_has_reverse(&parse_proj(1.0, pingpong_kf)));
     }
 }

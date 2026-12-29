@@ -123,6 +123,7 @@ pub struct Videos<'a> {
     allocated_textures: Cell<usize>,
     retain_previous: bool,
     frame_cache: RefCell<Vec<CachedFrame>>,
+    reverse_gop: RefCell<prefetch::ReverseGopCache>,
     cache_bytes: Cell<usize>,
     max_cache_bytes: usize,
     cache_hits: Cell<usize>,
@@ -176,6 +177,7 @@ impl<'a> Videos<'a> {
             allocated_textures: Cell::new(0),
             retain_previous: true,
             frame_cache: RefCell::new(Vec::new()),
+            reverse_gop: RefCell::new(prefetch::ReverseGopCache::default()),
             cache_bytes: Cell::new(0),
             max_cache_bytes: DEFAULT_FRAME_CACHE_BYTES,
             cache_hits: Cell::new(0),
@@ -266,6 +268,7 @@ impl<'a> Videos<'a> {
                 i += 1;
             }
         }
+        self.evict_reverse_gop_media(media_id, &shadow_prefix);
     }
 
     pub fn with_max_decoders(mut self, max: usize) -> Self {
@@ -443,7 +446,11 @@ impl<'a> Videos<'a> {
         self
     }
 
-    /// Decodes frames into pictures of `working` (`Float16` unless set).
+    pub fn with_reverse_gop_cache_bytes(self, bytes: usize) -> Self {
+        self.reverse_gop.borrow_mut().max_bytes = bytes;
+        self
+    }
+
     pub fn with_working_format(self, working: WorkingFormat) -> Self {
         self.set_working_format(working);
         self
@@ -461,6 +468,7 @@ impl<'a> Videos<'a> {
             stream.before = None;
         }
         self.frame_cache.borrow_mut().clear();
+        self.clear_reverse_gop_held();
         self.cache_bytes.set(0);
         self.pool.borrow_mut().clear();
         self.returning.borrow_mut().clear();
@@ -480,6 +488,7 @@ impl<'a> Videos<'a> {
         self.hdr_signals.set((pq, hlg));
         self.decoders.borrow_mut().clear();
         self.frame_cache.borrow_mut().clear();
+        self.clear_reverse_gop_held();
         self.cache_bytes.set(0);
     }
 
@@ -872,7 +881,7 @@ impl<'a> Videos<'a> {
         }
 
         let key = format!("{cache_key}\u{0}{layer}");
-        if let Some(cached) = self.cache_lookup(cache_key, seconds) {
+        if let Some(cached) = self.cache_lookup_or_reverse(encoder, cache_key, &key, seconds)? {
             self.record_requested_seconds(&key, seconds);
             self.close_idle_decoders_on_hit();
             return Ok(Some(cached));
@@ -967,12 +976,13 @@ impl<'a> Videos<'a> {
             return Err(format!("the media `{cache_key}` stream was not inserted"));
         };
         stream.last_used = tick;
-        let is_backward = self.max_cache_bytes > 0
+        let is_backward = self.reverse_gop_budget() > 0
             && (stream.forward.is_backward_step(seconds)
                 || prev_req.is_some_and(|p| seconds + 1e-4 < p && p - seconds <= 5.0));
         if initial_decoded.is_none()
             && is_backward
-            && let Some(frame) = self.decode_backward_gop(stream, cache_key, seconds)?
+            && let prefetch::BackwardGopOutcome::Frame(frame) =
+                self.decode_backward_gop_cancelable(encoder, stream, cache_key, seconds, &|| false)?
         {
             return Ok(Some(frame));
         }
@@ -1134,6 +1144,7 @@ impl<'a> Videos<'a> {
         for cached in self.frame_cache.borrow_mut().iter_mut() {
             cached.fresh = false;
         }
+        self.retire_reverse_gop();
         self.close_idle_decoders();
     }
 
@@ -1168,6 +1179,7 @@ impl<'a> Videos<'a> {
                 }
             }
         }
+        self.abandon_reverse_gop();
         for lease in pending.drain(..) {
             lease.retire(self.queue);
         }
@@ -1215,11 +1227,13 @@ impl Drop for Videos<'_> {
     fn drop(&mut self) {
         drop(self.lookahead.borrow_mut().take());
         let mut pending = std::mem::take(&mut *self.pending.borrow_mut());
+        self.abandon_reverse_gop();
         for lease in pending.drain(..) {
             lease.retire(self.queue);
         }
         self.decoders.borrow_mut().clear();
         self.frame_cache.borrow_mut().clear();
+        self.reverse_gop.borrow_mut().clear();
     }
 }
 

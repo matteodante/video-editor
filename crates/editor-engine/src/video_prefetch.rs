@@ -1,3 +1,8 @@
+#[path = "video_reverse_gop.rs"]
+mod reverse_gop;
+
+pub(super) use reverse_gop::{BackwardGopOutcome, ReverseGopCache};
+
 use super::{
     CacheEntry, Held, PrewarmedStream, Stream, VideoFrame, Videos, preview_reduction_factor,
 };
@@ -9,7 +14,8 @@ use editor_gpu::color::Conversion;
 use editor_gpu::compositing::Picture;
 use editor_gpu::interop::FrameLease;
 use editor_media::decode::Backend;
-use std::collections::{HashMap, HashSet, VecDeque};
+use editor_types::FrameInfo;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::rc::Rc;
 
@@ -57,6 +63,7 @@ struct FinishedJob {
     stream_key: String,
     cache_key: String,
     path: PathBuf,
+    seconds: f64,
     forward: Option<Forward>,
     held: Option<Held>,
     before: Option<Held>,
@@ -173,21 +180,18 @@ pub(super) struct ImportedFrame {
     pub texture: Rc<wgpu::Texture>,
 }
 
-struct ConvertedFrame {
-    frame: VideoFrame,
-    texture: Rc<wgpu::Texture>,
-    lease: FrameLease,
-    from: f64,
-    source_size: (u32, u32),
-    reduction: u32,
+pub(super) struct ConvertedFrame {
+    pub(super) frame: VideoFrame,
+    pub(super) texture: Rc<wgpu::Texture>,
+    pub(super) lease: FrameLease,
+    pub(super) from: f64,
+    pub(super) source_size: (u32, u32),
+    pub(super) reduction: u32,
 }
 
-struct DecodedGopFrame {
-    from: f64,
-    frame: VideoFrame,
-    texture: Rc<wgpu::Texture>,
-    source_size: (u32, u32),
-    reduction: u32,
+pub(super) enum DecodeSource<'b> {
+    Frame(Frame),
+    Planes(FrameInfo, &'b [Vec<u8>; 2]),
 }
 
 impl Videos<'_> {
@@ -275,30 +279,31 @@ impl Videos<'_> {
     }
 
     pub fn has_cached(&self, media_id: &str, seconds: f64) -> bool {
-        if self.max_cache_bytes == 0 {
-            return false;
+        if self.max_cache_bytes > 0 {
+            let mut cache = self.frame_cache.borrow_mut();
+            if let Some(entry) = cache.iter_mut().find(|e| {
+                e.media_id == media_id
+                    && seconds + 1e-4 >= e.from
+                    && seconds + 1e-4 < e.until
+                    && e.reduction <= self.effective_reduction(e.source_size, media_id)
+            }) {
+                entry.last_used = self.next_tick();
+                return true;
+            }
         }
-        let mut cache = self.frame_cache.borrow_mut();
-        if let Some(entry) = cache.iter_mut().find(|e| {
-            e.media_id == media_id
-                && seconds + 1e-4 >= e.from
-                && seconds + 1e-4 < e.until
-                && e.reduction <= self.effective_reduction(e.source_size, media_id)
-        }) {
-            entry.last_used = self.next_tick();
-            true
-        } else {
-            false
-        }
+        self.reverse_gop_has(media_id, seconds)
     }
 
-    fn convert_frame_to_texture(
+    pub(super) fn convert_to_texture(
         &self,
         encoder: &mut wgpu::CommandEncoder,
         cache_key: &str,
-        decoded: Frame,
+        source: DecodeSource<'_>,
     ) -> Result<ConvertedFrame, String> {
-        let info = *decoded.info();
+        let info = match &source {
+            DecodeSource::Frame(f) => *f.info(),
+            DecodeSource::Planes(info, _) => *info,
+        };
         let from = info.pts as f64 * info.time_base.as_f64();
         let signal = self.signal_of(info.color.transfer);
         let mut conversion = match signal {
@@ -310,8 +315,14 @@ impl Videos<'_> {
         .map_err(|e| format!("the media `{cache_key}`: {e}"))?;
         conversion.stacked_alpha =
             cache_key.starts_with("shadow:") && cache_key.ends_with(":stacked-alpha");
-        let lease = import(self.importer, self.device, self.queue, decoded)
-            .map_err(|e| format!("the media `{cache_key}`: {e}"))?;
+        let lease = match source {
+            DecodeSource::Frame(decoded) => import(self.importer, self.device, self.queue, decoded),
+            DecodeSource::Planes(info, planes) => self
+                .importer
+                .upload(self.device, self.queue, planes, info)
+                .map_err(|e| e.to_string()),
+        }
+        .map_err(|e| format!("the media `{cache_key}`: {e}"))?;
         let source_size = (info.width, info.height);
         let factor = if conversion.stacked_alpha {
             1
@@ -386,7 +397,7 @@ impl Videos<'_> {
         decoded: Frame,
     ) -> Result<ImportedFrame, String> {
         let next_pts = stream.forward.ahead_pts_seconds();
-        let conv = self.convert_frame_to_texture(encoder, cache_key, decoded)?;
+        let conv = self.convert_to_texture(encoder, cache_key, DecodeSource::Frame(decoded))?;
         self.pending.borrow_mut().push(conv.lease);
         let until = match next_pts {
             Some(pts) if pts > conv.from => pts,
@@ -422,139 +433,21 @@ impl Videos<'_> {
         })
     }
 
-    /// Populates `frame_cache` with trailing frames in the GOP ending at `seconds` (capped to the
-    /// cache byte budget so long 4K GOPs never allocate unbounded VRAM) so reverse playback serves
-    /// cached GOP frames in O(1) without per-frame keyframe reseeks.
-    pub(super) fn decode_backward_gop(
-        &self,
-        stream: &mut Stream,
-        cache_key: &str,
-        seconds: f64,
-    ) -> Result<Option<VideoFrame>, String> {
-        let mut decoded_gop: VecDeque<DecodedGopFrame> = VecDeque::new();
-        let mut in_flight: VecDeque<wgpu::SubmissionIndex> = VecDeque::new();
-        let max_in_flight = self.decoder_surface_cap.max(1);
-        let bpp = self.working.get().bytes_per_pixel() as usize;
-        let stacked_alpha =
-            cache_key.starts_with("shadow:") && cache_key.ends_with(":stacked-alpha");
-        let (next_pts, eof) = stream.forward.decode_gop_through(seconds, |event| {
-            let Some(frame) = event else {
-                if let Some(last) = in_flight.pop_back() {
-                    let _ = self.device.poll(wgpu::PollType::Wait {
-                        submission_index: Some(last),
-                        timeout: None,
-                    });
-                }
-                in_flight.clear();
-                while let Some(old) = decoded_gop.pop_front() {
-                    drop(old.frame);
-                    self.recycle_texture(old.texture);
-                }
-                self.give_back();
-                return Ok(());
-            };
-            let info = *frame.info();
-            let factor = if stacked_alpha {
-                1
-            } else {
-                self.effective_reduction((info.width, info.height), cache_key)
-            };
-            let est_bytes = ((info.width / factor).max(1) as usize)
-                .saturating_mul((info.height / factor).max(1) as usize)
-                .saturating_mul(bpp)
-                .max(1);
-            let max_frames = (self.max_cache_bytes / est_bytes).max(1);
-            while decoded_gop.len() >= max_frames
-                && let Some(old) = decoded_gop.pop_front()
-            {
-                drop(old.frame);
-                if let Ok(unique) = Rc::try_unwrap(old.texture) {
-                    self.pool.borrow_mut().push(unique);
-                }
-            }
-            let mut local_enc = self.device.create_command_encoder(&Default::default());
-            let conv = self.convert_frame_to_texture(&mut local_enc, cache_key, frame)?;
-            let sub = self.queue.submit([local_enc.finish()]);
-            conv.lease.retire(self.queue);
-            in_flight.push_back(sub);
-            if in_flight.len() >= max_in_flight
-                && let Some(oldest) = in_flight.pop_front()
-            {
-                let _ = self.device.poll(wgpu::PollType::Wait {
-                    submission_index: Some(oldest),
-                    timeout: None,
-                });
-            }
-            decoded_gop.push_back(DecodedGopFrame {
-                from: conv.from,
-                frame: conv.frame,
-                texture: conv.texture,
-                source_size: conv.source_size,
-                reduction: conv.reduction,
-            });
-            Ok(())
-        })?;
-        if let Some(last) = in_flight.pop_back() {
-            let _ = self.device.poll(wgpu::PollType::Wait {
-                submission_index: Some(last),
-                timeout: None,
-            });
+    fn is_backward_prefetch_layer(&self, stream_key: &str, seconds: f64) -> bool {
+        if self.reverse_gop_budget() == 0 {
+            return false;
         }
-        let frame_dur = stream
-            .forward
-            .frame_duration()
-            .unwrap_or(1.0 / 30.0)
-            .max(2e-4);
-        let mut last_held: Option<(DecodedGopFrame, f64)> = None;
-        while let Some(item) = decoded_gop.pop_front() {
-            let is_last = decoded_gop.is_empty();
-            let until = decoded_gop
-                .front()
-                .map(|next| next.from)
-                .or(next_pts)
-                .unwrap_or(if eof {
-                    item.from + frame_dur
-                } else {
-                    item.from + 2e-4
-                });
-            self.cache_insert_entry(
-                cache_key,
-                CacheEntry {
-                    from: item.from,
-                    until,
-                    source_size: item.source_size,
-                    reduction: item.reduction,
-                    fresh: is_last,
-                    frame: &item.frame,
-                    texture: &item.texture,
-                },
-            );
-            if is_last {
-                last_held = Some((item, until));
-            }
-        }
-        let Some((last, last_until)) = last_held else {
-            return Ok(None);
-        };
-        let vf = last.frame.clone();
-        for old in [
-            stream.held.replace(Held {
-                frame: last.frame,
-                from: last.from,
-                until: last_until,
-                source_size: last.source_size,
-                reduction: last.reduction,
-                fresh: true,
-                texture: last.texture,
-            }),
-            stream.before.take(),
-        ]
-        .into_iter()
-        .flatten()
-        {
-            self.recycle_held(old);
-        }
-        Ok(Some(vf))
+        let prev_req = self
+            .last_requested_seconds
+            .borrow()
+            .get(stream_key)
+            .copied();
+        let stream_back = self
+            .decoders
+            .borrow()
+            .get(stream_key)
+            .is_some_and(|s| s.forward.is_backward_step(seconds));
+        stream_back || prev_req.is_some_and(|p| seconds + 1e-4 < p && p - seconds <= 5.0)
     }
 
     /// Decodes active uncached video layers for one frame (in parallel when 2+ layers need decoding)
@@ -577,16 +470,38 @@ impl Videos<'_> {
         let mut seen_samples = HashSet::new();
         let mut filtered: Vec<&PrefetchLayer> = Vec::new();
         for layer in layers {
-            if self.is_offline(&layer.cache_key) || self.has_cached(&layer.cache_key, layer.seconds)
-            {
-                continue;
-            }
-            let sample_key = (&layer.cache_key, layer.seconds.to_bits());
-            if !seen_samples.insert(sample_key) {
+            if self.is_offline(&layer.cache_key) {
                 continue;
             }
             let stream_key = format!("{}\u{0}{}", layer.cache_key, layer.layer_id);
-            if !seen_streams.insert(stream_key) {
+            if self.has_cached(&layer.cache_key, layer.seconds) {
+                self.record_requested_seconds(&stream_key, layer.seconds);
+                continue;
+            }
+            let sample_key = (&layer.cache_key, layer.seconds.to_bits());
+            if !seen_samples.insert(sample_key) || !seen_streams.insert(stream_key.clone()) {
+                continue;
+            }
+            if self.is_backward_prefetch_layer(&stream_key, layer.seconds)
+                && self.decoders.borrow().contains_key(&stream_key)
+            {
+                let tick = self.next_tick();
+                self.record_requested_seconds(&stream_key, layer.seconds);
+                let mut streams = self.decoders.borrow_mut();
+                if let Some(stream) = streams.get_mut(&stream_key) {
+                    stream.last_used = tick;
+                    match self.decode_backward_gop_cancelable(
+                        encoder,
+                        stream,
+                        &layer.cache_key,
+                        layer.seconds,
+                        is_cancelled,
+                    ) {
+                        Ok(BackwardGopOutcome::Cancelled) => return PrefetchOutcome::Cancelled,
+                        Ok(_) => continue,
+                        Err(_) => stream.forward.forget(),
+                    }
+                }
                 continue;
             }
             filtered.push(layer);
@@ -663,6 +578,7 @@ impl Videos<'_> {
                     job.stream_key,
                     job.cache_key,
                     job.path.clone(),
+                    job.seconds,
                     job.held,
                     job.before,
                 ));
@@ -728,12 +644,13 @@ impl Videos<'_> {
                 .zip(raw_results)
                 .map(
                     |(
-                        (stream_key, cache_key, path, held, before),
+                        (stream_key, cache_key, path, seconds, held, before),
                         (forward, result, opened_or_prewarmed),
                     )| FinishedJob {
                         stream_key,
                         cache_key,
                         path,
+                        seconds,
                         forward,
                         held,
                         before,
@@ -799,34 +716,39 @@ impl Videos<'_> {
                         last_used: tick,
                         slot_weight,
                     };
-                    if let DecodeResult::Decoded(decoded) = job.result {
-                        match self.import_and_store_frame(
-                            encoder,
-                            &mut stream,
-                            &job.cache_key,
-                            decoded,
-                        ) {
-                            Ok(imported) => {
-                                if let Some(h) = imported.drop_prev {
-                                    to_recycle.push(h);
+                    match job.result {
+                        DecodeResult::Decoded(decoded) => {
+                            match self.import_and_store_frame(
+                                encoder,
+                                &mut stream,
+                                &job.cache_key,
+                                decoded,
+                            ) {
+                                Ok(imported) => {
+                                    self.record_requested_seconds(&job.stream_key, job.seconds);
+                                    if let Some(h) = imported.drop_prev {
+                                        to_recycle.push(h);
+                                    }
+                                    if let Some(h) = imported.drop_before {
+                                        to_recycle.push(h);
+                                    }
+                                    to_cache.push((
+                                        job.cache_key,
+                                        imported.from,
+                                        imported.until,
+                                        imported.source_size,
+                                        imported.reduction,
+                                        imported.frame,
+                                        imported.texture,
+                                    ));
                                 }
-                                if let Some(h) = imported.drop_before {
-                                    to_recycle.push(h);
-                                }
-                                to_cache.push((
-                                    job.cache_key,
-                                    imported.from,
-                                    imported.until,
-                                    imported.source_size,
-                                    imported.reduction,
-                                    imported.frame,
-                                    imported.texture,
-                                ));
-                            }
-                            Err(_) => {
-                                stream.forward.forget();
+                                Err(_) => stream.forward.forget(),
                             }
                         }
+                        DecodeResult::Same => {
+                            self.record_requested_seconds(&job.stream_key, job.seconds);
+                        }
+                        _ => {}
                     }
                     streams.insert(job.stream_key, stream);
                 }

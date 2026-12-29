@@ -9,8 +9,11 @@ use std::ptr;
 mod io;
 #[path = "encode_plan.rs"]
 mod plan;
+#[path = "encode_sw.rs"]
+mod sw;
 pub use io::{replace_file_atomically, temp_export_path};
 pub use plan::GpuVendor;
+pub use sw::{SwInputFormat, SwVideoFrame};
 
 #[cfg(target_os = "macos")]
 #[path = "encode_macos.rs"]
@@ -859,6 +862,23 @@ impl VideoEncoder {
         self.alpha_mode
     }
 
+    pub fn sw_input_format(&self) -> SwInputFormat {
+        sw::sw_input_format_for(self.sw_pix_fmt)
+    }
+
+    /// Encodes a GPU-converted [`SwVideoFrame`] through a software or non-surface hardware encoder.
+    pub fn send_sw_frame(
+        &mut self,
+        sw_frame: &SwVideoFrame,
+        width: u32,
+        height: u32,
+        index: i64,
+    ) -> Result<(), Error> {
+        self.send_sw_with(width, height, index, |f, pix_fmt| unsafe {
+            sw::pack_sw_frame_into_avframe(f, pix_fmt, sw_frame, width as usize, height as usize)
+        })
+    }
+
     pub fn surface(&mut self) -> Result<EncoderSurface, Error> {
         if self.frames_ctx.is_null() {
             return Err(plain(
@@ -895,12 +915,6 @@ impl VideoEncoder {
         index: i64,
         alpha_mode: AlphaMode,
     ) -> Result<(), Error> {
-        if self.sw_frame.is_null() {
-            return Err(plain(
-                "send_rgba_f32",
-                "hardware surface encoder requires surface()/send()",
-            ));
-        }
         let expected = (width as usize)
             .checked_mul(height as usize)
             .and_then(|n| n.checked_mul(4))
@@ -911,12 +925,37 @@ impl VideoEncoder {
                 format!("expected at least {expected} floats, got {}", rgba.len()),
             ));
         }
+        self.send_sw_with(width, height, index, |f, pix_fmt| unsafe {
+            sw::pack_rgba_f32_into_frame(
+                f,
+                pix_fmt,
+                rgba,
+                width as usize,
+                height as usize,
+                alpha_mode,
+            )
+        })
+    }
+
+    fn send_sw_with(
+        &mut self,
+        width: u32,
+        height: u32,
+        index: i64,
+        fill: impl FnOnce(*mut ff::AVFrame, ff::AVPixelFormat::Type) -> Result<(), Error>,
+    ) -> Result<(), Error> {
+        if self.sw_frame.is_null() {
+            return Err(plain(
+                "send_sw_frame",
+                "hardware surface encoder requires surface()/send()",
+            ));
+        }
         // SAFETY: `self.sw_frame` is owned by `self` and allocated for `self.sw_pix_fmt` at `width x height`.
         unsafe {
             let f = self.sw_frame;
             if (*f).width != width as i32 || (*f).height != height as i32 {
                 return Err(plain(
-                    "send_rgba_f32",
+                    "send_sw_frame",
                     format!(
                         "frame size {}x{} does not match encoder {}x{}",
                         width,
@@ -930,19 +969,12 @@ impl VideoEncoder {
             if r < 0 {
                 return Err(err("av_frame_make_writable(sw)", r));
             }
-            pack_rgba_f32_into_frame(
-                f,
-                self.sw_pix_fmt,
-                rgba,
-                width as usize,
-                height as usize,
-                alpha_mode,
-            )?;
-            (*f).pts = index;
             (*f).color_primaries = (*self.codec).color_primaries;
             (*f).color_trc = (*self.codec).color_trc;
             (*f).colorspace = (*self.codec).colorspace;
             (*f).color_range = (*self.codec).color_range;
+            fill(f, self.sw_pix_fmt)?;
+            (*f).pts = index;
             let r = ff::avcodec_send_frame(self.codec, f);
             if r < 0 {
                 return Err(err("avcodec_send_frame(sw)", r));
@@ -1343,31 +1375,6 @@ impl Drop for VideoEncoder {
 }
 
 #[inline]
-fn rgba_at(rgba: &[f32], width: usize, x: usize, y: usize, alpha_mode: AlphaMode) -> [f32; 4] {
-    let idx = (y * width + x) * 4;
-    let r = rgba[idx].clamp(0.0, 1.0);
-    let g = rgba[idx + 1].clamp(0.0, 1.0);
-    let b = rgba[idx + 2].clamp(0.0, 1.0);
-    let a = rgba[idx + 3].clamp(0.0, 1.0);
-    match alpha_mode {
-        AlphaMode::None => [r, g, b, 1.0],
-        AlphaMode::Straight => [r, g, b, a],
-        AlphaMode::Premultiplied => [r * a, g * a, b * a, a],
-    }
-}
-
-#[inline]
-fn rgb_to_ycbcr_bt709(r: f32, g: f32, b: f32) -> (f32, f32, f32) {
-    const KR: f32 = 0.2126;
-    const KG: f32 = 0.7152;
-    const KB: f32 = 0.0722;
-    let y = KR * r + KG * g + KB * b;
-    let cb = (b - y) / (2.0 * (1.0 - KB));
-    let cr = (r - y) / (2.0 * (1.0 - KR));
-    (y, cb, cr)
-}
-
-#[inline]
 fn ycbcr_bt709_to_rgb(y: f32, cb: f32, cr: f32) -> [f32; 3] {
     const KR: f32 = 0.2126;
     const KG: f32 = 0.7152;
@@ -1387,230 +1394,6 @@ fn ycbcr_bt601_to_rgb(y: f32, cb: f32, cr: f32) -> [f32; 3] {
     let b = y + 2.0 * (1.0 - KB) * cb;
     let g = (y - KR * r - KB * b) / KG;
     [r.clamp(0.0, 1.0), g.clamp(0.0, 1.0), b.clamp(0.0, 1.0)]
-}
-
-#[inline]
-fn y8_limited(y: f32) -> u8 {
-    (16.0 + 219.0 * y).round().clamp(16.0, 235.0) as u8
-}
-
-#[inline]
-fn c8_limited(c: f32) -> u8 {
-    (128.0 + 224.0 * c).round().clamp(16.0, 240.0) as u8
-}
-
-#[inline]
-fn y10_limited(y: f32) -> u16 {
-    (64.0 + 876.0 * y).round().clamp(64.0, 940.0) as u16
-}
-
-#[inline]
-fn c10_limited(c: f32) -> u16 {
-    (512.0 + 896.0 * c).round().clamp(64.0, 960.0) as u16
-}
-
-/// Packs straight-alpha float RGBA into an allocated software `AVFrame` with BT.709 limited-range YCbCr.
-/// For subsampled alpha formats (`YUVA420P`), chroma averaging weights samples by alpha so transparent pixels
-/// never bleed black chroma into semi-transparent edges.
-unsafe fn pack_rgba_f32_into_frame(
-    frame: *mut ff::AVFrame,
-    pix_fmt: ff::AVPixelFormat::Type,
-    rgba: &[f32],
-    width: usize,
-    height: usize,
-    alpha_mode: AlphaMode,
-) -> Result<(), Error> {
-    use ff::AVPixelFormat as F;
-    // SAFETY: caller verified `frame` has allocated planes matching `pix_fmt` and `width x height`.
-    unsafe {
-        match pix_fmt {
-            F::AV_PIX_FMT_YUVA444P10LE | F::AV_PIX_FMT_YUV444P10LE => {
-                let has_alpha = pix_fmt == F::AV_PIX_FMT_YUVA444P10LE;
-                let y_stride = (*frame).linesize[0] as usize;
-                let u_stride = (*frame).linesize[1] as usize;
-                let v_stride = (*frame).linesize[2] as usize;
-                let a_stride = (*frame).linesize[3] as usize;
-                for row in 0..height {
-                    let y_row = std::slice::from_raw_parts_mut(
-                        (*frame).data[0].add(row * y_stride) as *mut u16,
-                        width,
-                    );
-                    let u_row = std::slice::from_raw_parts_mut(
-                        (*frame).data[1].add(row * u_stride) as *mut u16,
-                        width,
-                    );
-                    let v_row = std::slice::from_raw_parts_mut(
-                        (*frame).data[2].add(row * v_stride) as *mut u16,
-                        width,
-                    );
-                    for col in 0..width {
-                        let [r, g, b, a] = rgba_at(rgba, width, col, row, alpha_mode);
-                        let (y, cb, cr) = rgb_to_ycbcr_bt709(r, g, b);
-                        y_row[col] = y10_limited(y);
-                        u_row[col] = c10_limited(cb);
-                        v_row[col] = c10_limited(cr);
-                        if has_alpha && !(*frame).data[3].is_null() {
-                            let a_ptr = (*frame).data[3].add(row * a_stride) as *mut u16;
-                            *a_ptr.add(col) = (a * 1023.0).round().clamp(0.0, 1023.0) as u16;
-                        }
-                    }
-                }
-            }
-            F::AV_PIX_FMT_YUVA420P | F::AV_PIX_FMT_YUV420P => {
-                let has_alpha = pix_fmt == F::AV_PIX_FMT_YUVA420P;
-                let y_stride = (*frame).linesize[0] as usize;
-                let u_stride = (*frame).linesize[1] as usize;
-                let v_stride = (*frame).linesize[2] as usize;
-                let a_stride = (*frame).linesize[3] as usize;
-                for row in 0..height {
-                    let y_row =
-                        std::slice::from_raw_parts_mut((*frame).data[0].add(row * y_stride), width);
-                    for (col, y_out) in y_row.iter_mut().enumerate() {
-                        let [r, g, b, a] = rgba_at(rgba, width, col, row, alpha_mode);
-                        let (y, _, _) = rgb_to_ycbcr_bt709(r, g, b);
-                        *y_out = y8_limited(y);
-                        if has_alpha && !(*frame).data[3].is_null() {
-                            let a_ptr = (*frame).data[3].add(row * a_stride);
-                            *a_ptr.add(col) = (a * 255.0).round().clamp(0.0, 255.0) as u8;
-                        }
-                    }
-                }
-                let cw = width.div_ceil(2);
-                let ch = height.div_ceil(2);
-                for cy in 0..ch {
-                    let u_row =
-                        std::slice::from_raw_parts_mut((*frame).data[1].add(cy * u_stride), cw);
-                    let v_row =
-                        std::slice::from_raw_parts_mut((*frame).data[2].add(cy * v_stride), cw);
-                    for cx in 0..cw {
-                        let mut sum_cb = 0.0f32;
-                        let mut sum_cr = 0.0f32;
-                        let mut sum_w = 0.0f32;
-                        let mut plain_cb = 0.0f32;
-                        let mut plain_cr = 0.0f32;
-                        let mut count = 0.0f32;
-                        for dy in 0..2 {
-                            let py = (cy * 2 + dy).min(height - 1);
-                            for dx in 0..2 {
-                                let px = (cx * 2 + dx).min(width - 1);
-                                let [r, g, b, a] = rgba_at(rgba, width, px, py, alpha_mode);
-                                let (_, cb, cr) = rgb_to_ycbcr_bt709(r, g, b);
-                                plain_cb += cb;
-                                plain_cr += cr;
-                                count += 1.0;
-                                if has_alpha && a > 1.0e-5 {
-                                    sum_cb += cb * a;
-                                    sum_cr += cr * a;
-                                    sum_w += a;
-                                }
-                            }
-                        }
-                        let (cb, cr) = if has_alpha {
-                            if sum_w > 1.0e-5 {
-                                (sum_cb / sum_w, sum_cr / sum_w)
-                            } else {
-                                (0.0, 0.0)
-                            }
-                        } else {
-                            (plain_cb / count.max(1.0), plain_cr / count.max(1.0))
-                        };
-                        u_row[cx] = c8_limited(cb);
-                        v_row[cx] = c8_limited(cr);
-                    }
-                }
-            }
-            F::AV_PIX_FMT_YUV422P => {
-                let y_stride = (*frame).linesize[0] as usize;
-                let u_stride = (*frame).linesize[1] as usize;
-                let v_stride = (*frame).linesize[2] as usize;
-                let cw = width.div_ceil(2);
-                for row in 0..height {
-                    let y_row =
-                        std::slice::from_raw_parts_mut((*frame).data[0].add(row * y_stride), width);
-                    let u_row =
-                        std::slice::from_raw_parts_mut((*frame).data[1].add(row * u_stride), cw);
-                    let v_row =
-                        std::slice::from_raw_parts_mut((*frame).data[2].add(row * v_stride), cw);
-                    for (col, y_out) in y_row.iter_mut().enumerate() {
-                        let [r, g, b, _] = rgba_at(rgba, width, col, row, alpha_mode);
-                        let (y, _, _) = rgb_to_ycbcr_bt709(r, g, b);
-                        *y_out = y8_limited(y);
-                    }
-                    for cx in 0..cw {
-                        let x0 = cx * 2;
-                        let x1 = (x0 + 1).min(width - 1);
-                        let [r0, g0, b0, _] = rgba_at(rgba, width, x0, row, alpha_mode);
-                        let [r1, g1, b1, _] = rgba_at(rgba, width, x1, row, alpha_mode);
-                        let (_, cb0, cr0) = rgb_to_ycbcr_bt709(r0, g0, b0);
-                        let (_, cb1, cr1) = rgb_to_ycbcr_bt709(r1, g1, b1);
-                        u_row[cx] = c8_limited(0.5 * (cb0 + cb1));
-                        v_row[cx] = c8_limited(0.5 * (cr0 + cr1));
-                    }
-                }
-            }
-            F::AV_PIX_FMT_YUV422P10LE => {
-                let y_stride = (*frame).linesize[0] as usize;
-                let u_stride = (*frame).linesize[1] as usize;
-                let v_stride = (*frame).linesize[2] as usize;
-                let cw = width.div_ceil(2);
-                for row in 0..height {
-                    let y_row = std::slice::from_raw_parts_mut(
-                        (*frame).data[0].add(row * y_stride) as *mut u16,
-                        width,
-                    );
-                    let u_row = std::slice::from_raw_parts_mut(
-                        (*frame).data[1].add(row * u_stride) as *mut u16,
-                        cw,
-                    );
-                    let v_row = std::slice::from_raw_parts_mut(
-                        (*frame).data[2].add(row * v_stride) as *mut u16,
-                        cw,
-                    );
-                    for (col, y_out) in y_row.iter_mut().enumerate() {
-                        let [r, g, b, _] = rgba_at(rgba, width, col, row, alpha_mode);
-                        let (y, _, _) = rgb_to_ycbcr_bt709(r, g, b);
-                        *y_out = y10_limited(y);
-                    }
-                    for cx in 0..cw {
-                        let x0 = cx * 2;
-                        let x1 = (x0 + 1).min(width - 1);
-                        let [r0, g0, b0, _] = rgba_at(rgba, width, x0, row, alpha_mode);
-                        let [r1, g1, b1, _] = rgba_at(rgba, width, x1, row, alpha_mode);
-                        let (_, cb0, cr0) = rgb_to_ycbcr_bt709(r0, g0, b0);
-                        let (_, cb1, cr1) = rgb_to_ycbcr_bt709(r1, g1, b1);
-                        u_row[cx] = c10_limited(0.5 * (cb0 + cb1));
-                        v_row[cx] = c10_limited(0.5 * (cr0 + cr1));
-                    }
-                }
-            }
-            F::AV_PIX_FMT_NV12 => {
-                plan::pack_nv12_into_avframe(frame, rgba, width, height, alpha_mode);
-            }
-            F::AV_PIX_FMT_BGRA => {
-                let stride = (*frame).linesize[0] as usize;
-                for row in 0..height {
-                    let dst = std::slice::from_raw_parts_mut(
-                        (*frame).data[0].add(row * stride),
-                        width * 4,
-                    );
-                    for col in 0..width {
-                        let [r, g, b, a] = rgba_at(rgba, width, col, row, alpha_mode);
-                        dst[col * 4] = (b * 255.0).round().clamp(0.0, 255.0) as u8;
-                        dst[col * 4 + 1] = (g * 255.0).round().clamp(0.0, 255.0) as u8;
-                        dst[col * 4 + 2] = (r * 255.0).round().clamp(0.0, 255.0) as u8;
-                        dst[col * 4 + 3] = (a * 255.0).round().clamp(0.0, 255.0) as u8;
-                    }
-                }
-            }
-            other => {
-                return Err(plain(
-                    "pack_rgba_f32_into_frame",
-                    format!("unsupported software pixel format {other}"),
-                ));
-            }
-        }
-    }
-    Ok(())
 }
 
 /// Decoded RGBA float frame returned by [`decode_video_frame_rgba`] for round-trip verification.

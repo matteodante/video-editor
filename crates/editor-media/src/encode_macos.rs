@@ -110,6 +110,15 @@ pub(super) unsafe fn configure_codec_context(
     candidate: EncoderCandidate,
 ) -> PlatformCodecSetup {
     let mut setup = PlatformCodecSetup::default();
+    if candidate.name == "prores_videotoolbox"
+        && candidate.sw_pix_fmt == ff::AVPixelFormat::AV_PIX_FMT_BGRA
+    {
+        // BGRA is full-range RGB; VideoToolbox rejects `bgra` tagged with MPEG/'tv' range.
+        // SAFETY: `codec` is an unopened `AVCodecContext` owned by the caller.
+        unsafe {
+            (*codec).color_range = ff::AVColorRange::AVCOL_RANGE_JPEG;
+        }
+    }
     if settings.codec == EncodeCodec::H264Nv12 && candidate.name == "h264_videotoolbox" {
         // SAFETY: `codec` is an unopened `AVCodecContext` owned by the caller.
         unsafe {

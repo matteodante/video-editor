@@ -56,6 +56,14 @@ impl CpuDecoder {
         }
     }
 
+    pub fn gop_interval_seconds(&self) -> Option<f64> {
+        match &self.0 {
+            #[cfg(target_os = "macos")]
+            Inner::Hardware(d) => d.gop_interval_seconds(),
+            Inner::Software(d) => d.gop_interval_seconds(),
+        }
+    }
+
     pub fn next_frame(&mut self) -> Result<Option<CpuFrame>, DecodeError> {
         Ok(match &mut self.0 {
             #[cfg(target_os = "macos")]

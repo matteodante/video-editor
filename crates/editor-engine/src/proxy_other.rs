@@ -1,8 +1,10 @@
-use editor_gpu::color::{Conversion, LinearToYuv};
 use editor_gpu::device::Gpu;
-use editor_gpu::interop::Importer;
+use editor_gpu::interop::{FrameLease, Importer, Planes};
 use editor_media::encode::{EncodeBackend, EncoderSurface};
-use editor_types::{FrameInfo, PixelFormat};
+use editor_types::FrameInfo;
+use std::sync::mpsc;
+
+pub(super) const DEPTH: usize = 3;
 
 const UNSUPPORTED: &str = "proxy transcoding runs on macOS (VideoToolbox) and Windows (NVENC)";
 
@@ -14,27 +16,46 @@ pub(super) fn make_backend(_importer: &Importer) -> Result<EncodeBackend, String
     Err(UNSUPPORTED.into())
 }
 
-pub(super) struct ProxyWriter;
+pub(super) struct ProxyPipeline;
+pub(super) struct InFlight;
+pub(super) struct Ready;
 
-impl ProxyWriter {
-    pub(super) fn new(
-        _gpu: &Gpu,
-        _importer: &Importer,
-        _out_pix_fmt: PixelFormat,
-        _target_size: (u32, u32),
-    ) -> Result<Self, String> {
+impl Ready {
+    pub(super) fn wait(self) -> Result<(), String> {
+        Ok(())
+    }
+}
+
+impl InFlight {
+    pub(super) fn abandon(self) {}
+}
+
+impl ProxyPipeline {
+    pub(super) fn new(_gpu: &Gpu, _importer: &Importer, _info: FrameInfo) -> Result<Self, String> {
         Err(UNSUPPORTED.into())
     }
 
-    pub(super) fn encode_frame(
+    pub(super) fn submit(
         &mut self,
         _gpu: &Gpu,
-        _linear_to_yuv: &LinearToYuv,
-        _canvas: &wgpu::Texture,
-        _out_info: FrameInfo,
-        _out_conv: &Conversion,
-        _surface: EncoderSurface,
-    ) -> Result<EncoderSurface, String> {
+        _commands: wgpu::CommandEncoder,
+        _write_yuv: impl FnOnce(&mut wgpu::CommandEncoder, &Planes),
+        _in_lease: Option<FrameLease>,
+        _recycle: &mpsc::Receiver<EncoderSurface>,
+    ) -> Result<InFlight, String> {
+        Err(UNSUPPORTED.into())
+    }
+
+    pub(super) fn poll(&self, _gpu: &Gpu, _wait_for: Option<&InFlight>) -> Result<(), String> {
+        Err(UNSUPPORTED.into())
+    }
+
+    pub(super) fn try_hand_over(
+        &mut self,
+        _front: &InFlight,
+        _recycle: &mpsc::Receiver<EncoderSurface>,
+        _wait: bool,
+    ) -> Result<Option<(EncoderSurface, Ready)>, String> {
         Err(UNSUPPORTED.into())
     }
 }

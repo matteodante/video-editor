@@ -297,6 +297,43 @@ fn standard_rates() -> impl Iterator<Item = (u32, u32)> {
 
 const SNAP: f64 = 5e-4;
 
+/// Snaps a measured frame rate derived from sorted presentation/decode timestamps to the nearest
+/// standard rate within [`SNAP`].
+fn frame_rate_from_timestamps(
+    times: &mut Vec<i64>,
+    tb: ff::AVRational,
+    avg: ff::AVRational,
+) -> (u32, u32) {
+    times.sort_unstable();
+    times.dedup();
+    let mut steps: Vec<i64> = times.windows(2).map(|w| w[1] - w[0]).collect();
+    let measured = if steps.is_empty() {
+        if avg.num > 0 && avg.den > 0 {
+            f64::from(avg.num) / f64::from(avg.den)
+        } else {
+            30.0
+        }
+    } else {
+        steps.sort_unstable();
+        let step = steps[steps.len() / 2] as f64;
+        f64::from(tb.den) / (step * f64::from(tb.num))
+    };
+    if let Some(near) = standard_rates()
+        .map(|(n, d)| {
+            (
+                n,
+                d,
+                (f64::from(n) / f64::from(d) - measured).abs() / measured,
+            )
+        })
+        .min_by(|a, b| a.2.total_cmp(&b.2))
+        && near.2 <= SNAP
+    {
+        return (near.0, near.1);
+    }
+    ((measured * 1000.0).round().max(1.0) as u32, 1000)
+}
+
 /// A video's frame rate, read v2's own way (D20, 27 Nov 2026; not mediabunny's estimate, whose code is MPL-2.0): the
 /// presentation times of its first packets (up to 240), sorted, their median step in the stream's time base, the rate
 /// that step gives, taken to the nearest standard rate within [`SNAP`] (a constant-rate clip's own fraction, exactly;
@@ -333,36 +370,11 @@ unsafe fn frame_rate(
             ff::av_packet_unref(packet);
         }
         ff::av_packet_free(&mut packet);
-        times.sort_unstable();
-        times.dedup();
-        let mut steps: Vec<i64> = times.windows(2).map(|w| w[1] - w[0]).collect();
-        let tb = (*video).time_base;
-        let measured = if steps.is_empty() {
-            let avg = (*video).avg_frame_rate;
-            if avg.num > 0 && avg.den > 0 {
-                f64::from(avg.num) / f64::from(avg.den)
-            } else {
-                30.0
-            }
-        } else {
-            steps.sort_unstable();
-            let step = steps[steps.len() / 2] as f64;
-            f64::from(tb.den) / (step * f64::from(tb.num))
-        };
-        if let Some(near) = standard_rates()
-            .map(|(n, d)| {
-                (
-                    n,
-                    d,
-                    (f64::from(n) / f64::from(d) - measured).abs() / measured,
-                )
-            })
-            .min_by(|a, b| a.2.total_cmp(&b.2))
-            && near.2 <= SNAP
-        {
-            return Ok((near.0, near.1));
-        }
-        Ok(((measured * 1000.0).round().max(1.0) as u32, 1000))
+        Ok(frame_rate_from_timestamps(
+            &mut times,
+            (*video).time_base,
+            (*video).avg_frame_rate,
+        ))
     }
 }
 
@@ -517,6 +529,7 @@ pub fn probe_media(path: &Path) -> Result<MediaProbe, DecodeError> {
             return Err(av_error("avformat_open_input", r));
         }
         let result = (|| {
+            VideoIndex::maybe_enable_noparse(format);
             let r = ff::avformat_find_stream_info(format, ptr::null_mut());
             if r < 0 {
                 return Err(av_error("avformat_find_stream_info", r));
@@ -543,6 +556,9 @@ pub fn probe_media(path: &Path) -> Result<MediaProbe, DecodeError> {
                 "audio".to_string()
             };
 
+            let video_index =
+                video.and_then(|v| VideoIndex::from_open_format(format, (*v).index).ok());
+
             let (width, height, codec, bit_depth, rotation_degrees, fps_fraction, fps) =
                 if let Some(v) = video {
                     let params = (*v).codecpar;
@@ -567,7 +583,13 @@ pub fn probe_media(path: &Path) -> Result<MediaProbe, DecodeError> {
                     } else {
                         Some(8)
                     };
-                    let fps_frac = frame_rate(format, v).unwrap_or((30, 1));
+                    let fps_frac = if let Some(ref idx) = video_index {
+                        let mut times: Vec<i64> =
+                            idx.entries.iter().take(240).map(|e| e.pts).collect();
+                        frame_rate_from_timestamps(&mut times, (*v).time_base, (*v).avg_frame_rate)
+                    } else {
+                        frame_rate(format, v).unwrap_or((30, 1))
+                    };
                     let fps_val = f64::from(fps_frac.0) / f64::from(fps_frac.1.max(1));
                     (w, h, Some(codec_name), depth, rot, fps_frac, fps_val)
                 } else {
@@ -613,23 +635,21 @@ pub fn probe_media(path: &Path) -> Result<MediaProbe, DecodeError> {
                 max_fps,
                 gop_interval,
                 keyframe_timestamps,
-            ) = if video.is_some() {
-                if let Ok(index) = VideoIndex::build(path) {
-                    if let Some(last) = index.entries.last() {
-                        duration = duration.max(last.pts_seconds);
-                    }
-                    let m = index.metrics;
-                    (
-                        m.is_vfr,
-                        m.frame_rate_is_constant,
-                        m.min_fps,
-                        m.max_fps,
-                        m.gop_interval_seconds,
-                        m.keyframe_timestamps,
-                    )
-                } else {
-                    (false, true, fps, fps, 0.0, Vec::new())
+            ) = if let Some(index) = video_index {
+                if let Some(last) = index.entries.last() {
+                    duration = duration.max(last.pts_seconds);
                 }
+                let m = index.metrics;
+                (
+                    m.is_vfr,
+                    m.frame_rate_is_constant,
+                    m.min_fps,
+                    m.max_fps,
+                    m.gop_interval_seconds,
+                    m.keyframe_timestamps,
+                )
+            } else if video.is_some() {
+                (false, true, fps, fps, 0.0, Vec::new())
             } else {
                 (false, true, 0.0, 0.0, 0.0, Vec::new())
             };

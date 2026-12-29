@@ -28,6 +28,12 @@ impl SoftwareDecoder {
         self.0.keyframe_seconds_at_or_before(seconds)
     }
 
+    /// Returns the median keyframe-to-keyframe GOP interval (seconds) from the already-loaded
+    /// container index without reading packets or altering decoder state.
+    pub fn gop_interval_seconds(&self) -> Option<f64> {
+        self.0.gop_interval_seconds()
+    }
+
     pub fn sample_and_ahead_cancelable(
         &mut self,
         seconds: f64,
@@ -72,6 +78,19 @@ impl VideoDecoder {
                 return None;
             }
             Some((*entry).timestamp as f64 * tb.as_f64())
+        }
+    }
+
+    /// Returns the median keyframe-to-keyframe GOP interval (seconds) from the already-loaded
+    /// container index without reading packets or mutating decoder state.
+    pub fn gop_interval_seconds(&self) -> Option<f64> {
+        if self.format.is_null() || self.stream_index < 0 {
+            return None;
+        }
+        // SAFETY: `self.format` and `self.stream_index` are valid for the lifetime of `self`.
+        unsafe {
+            let stream = *(*self.format).streams.add(self.stream_index as usize);
+            crate::index::VideoIndex::gop_interval_from_stream_index(stream)
         }
     }
 
