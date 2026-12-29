@@ -34,8 +34,8 @@ function provenance(repoRoot) {
   return { commit: 'unknown', dirty: true }
 }
 
-export function writeBuildInfo(repoRoot, appDir, version) {
-  const info = { version, ...provenance(repoRoot) }
+export function writeBuildInfo(repoRoot, appDir, version, extra = {}) {
+  const info = { ...extra, version, ...provenance(repoRoot) }
   if (info.dirty) {
     console.warn('build-info: the commit is unknown or the working tree has uncommitted changes; the release upload will refuse this build')
   }
@@ -43,8 +43,9 @@ export function writeBuildInfo(repoRoot, appDir, version) {
   return info
 }
 
-export function writeInstallerManifest(installerPath, appBuildInfoPath) {
+export function writeInstallerManifest(installerPath, appBuildInfoPath, validate) {
   const info = JSON.parse(readFileSync(appBuildInfoPath, 'utf8'))
+  if (typeof validate === 'function') validate(info)
   const sha256 = createHash('sha256').update(readFileSync(installerPath)).digest('hex')
   const manifest = { file: path.basename(installerPath), sha256, ...info }
   writeFileSync(`${installerPath}.build.json`, `${JSON.stringify(manifest, null, 2)}\n`)

@@ -57,11 +57,14 @@ function buildNeedles(repoRoot, extra = []) {
   return [...needles.values()]
 }
 
-function walkFiles(dir, out = []) {
+function walkFiles(dir, { excludedFileNamePattern = null, excludedErrorLabel = 'bundle-scan: excluded payload' } = {}, out = []) {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    if (excludedFileNamePattern && excludedFileNamePattern.test(entry.name)) {
+      throw new Error(`${excludedErrorLabel}: ${path.join(dir, entry.name)}`)
+    }
     if (entry.isSymbolicLink()) continue
     const full = path.join(dir, entry.name)
-    if (entry.isDirectory()) walkFiles(full, out)
+    if (entry.isDirectory()) walkFiles(full, { excludedFileNamePattern, excludedErrorLabel }, out)
     else if (entry.isFile()) out.push(full)
   }
   return out
@@ -94,20 +97,39 @@ function findHits(buf, asciiLower, needle) {
   return hits
 }
 
-export function scanPackagedBundle(appRoot, { repoRoot, extraNeedles = [] } = {}) {
-  if (process.env.SKIP_BUNDLE_SCAN === '1') {
+export function scanPackagedBundle(
+  appRoot,
+  {
+    repoRoot,
+    extraNeedles = [],
+    ownBinaries = OWN_BINARIES,
+    excludedFileNamePattern = null,
+    excludedContentNeedles = [],
+    isExcludedTextTarget = null,
+    excludedErrorLabel = 'bundle-scan: excluded payload',
+  } = {},
+) {
+  const hasExcludedChecks = Boolean(excludedFileNamePattern || excludedContentNeedles.length > 0)
+  const skipPrivate = process.env.SKIP_BUNDLE_SCAN === '1'
+  if (skipPrivate && !hasExcludedChecks) {
     console.log('bundle-scan: skipped (SKIP_BUNDLE_SCAN=1)')
     return
   }
-  const needles = buildNeedles(repoRoot, extraNeedles)
-  const files = walkFiles(appRoot)
-  let ownBinaries = 0
+  const files = walkFiles(appRoot, { excludedFileNamePattern, excludedErrorLabel })
+  if (skipPrivate) console.log('bundle-scan: private path scan skipped (SKIP_BUNDLE_SCAN=1)')
+  const needles = skipPrivate ? [] : buildNeedles(repoRoot, extraNeedles)
+  let ownBinariesCount = 0
   let unexpected = 0
 
   for (const file of files) {
     const name = path.basename(file)
-    const isOwnBinary = OWN_BINARIES.test(name)
-    if (isOwnBinary) ownBinaries++
+    const rel = path.relative(appRoot, file)
+    const isOwnBinary = ownBinaries.test(name)
+    const scanExcluded =
+      excludedContentNeedles.length > 0 &&
+      (isOwnBinary || (typeof isExcludedTextTarget === 'function' && isExcludedTextTarget(rel, name)))
+    if (isOwnBinary) ownBinariesCount++
+    if (skipPrivate && !scanExcluded) continue
     const size = statSync(file).size
     if (!isOwnBinary && size > 40 * 1024 * 1024) continue
     const buf = readFileSync(file)
@@ -116,23 +138,27 @@ export function scanPackagedBundle(appRoot, { repoRoot, extraNeedles = [] } = {}
       const b = buf[i]
       asciiLower[i] = b >= 65 && b <= 90 ? b + 32 : b
     }
+    for (const needle of scanExcluded ? excludedContentNeedles : []) {
+      if (findHits(buf, asciiLower, needle).length) {
+        throw new Error(`${excludedErrorLabel}: ${needle} in ${rel}`)
+      }
+    }
     for (const needle of needles) {
       const hits = findHits(buf, asciiLower, needle)
       if (hits.length) {
         unexpected += hits.length
-        const rel = path.relative(appRoot, file)
         console.error(`bundle-scan HIT [${needle}] in ${rel}: ${JSON.stringify(hits[0])}`)
       }
     }
   }
 
-  if (ownBinaries === 0) {
+  if (ownBinariesCount === 0) {
     throw new Error(`bundle-scan: no native binaries of ours found under ${appRoot}`)
   }
   if (unexpected > 0) {
     throw new Error(`bundle-scan: FAILED (${unexpected} unexpected host/private path hits in ${appRoot})`)
   }
-  console.log(`bundle-scan: OK (${files.length} files, ${ownBinaries} native binaries, 0 leaks)`)
+  console.log(`bundle-scan: OK (${files.length} files, ${ownBinariesCount} native binaries, 0 leaks)`)
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
