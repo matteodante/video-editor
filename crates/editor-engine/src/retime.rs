@@ -1,43 +1,23 @@
+#[path = "retime_state.rs"]
+mod state;
+
 use crate::scene::{FrameDrawer, VideoKit, VideoStageRequest, fetch_video_source_frame};
 use editor_core::project::{MotionBlurSpec, ShadowPiece, ShadowRange, StabilizationSettings};
 use editor_core::time::{Rate, to_rate};
 use editor_core::timeline::motion_blur::{MotionBlurSample, SampleCompactor, plan_retime_frames};
 use editor_core::timeline::video::{VideoClip, frame_seconds};
 use editor_gpu::compositing::Picture;
-use editor_gpu::effects::blur::{FlowPair, GatherStep, VectorBlur, VectorSample};
-use editor_gpu::effects::flow::{FlowDetail, FlowEdges, FlowSize, GapFlow, OpticalFlow};
+use editor_gpu::effects::blur::{FlowPair, GatherStep, VectorSample};
+use editor_gpu::effects::flow::{FlowEdges, GapFlow};
 use editor_gpu::working::{self, WorkingFormat};
+use state::{GapCacheKey, RetimeState, StagedCacheKey, StagedSource};
 use std::cell::RefCell;
-use std::collections::{HashMap, hash_map::DefaultHasher};
+use std::collections::{BTreeSet, HashMap, hash_map::DefaultHasher};
 use std::hash::{Hash, Hasher};
 use std::path::Path;
 use std::rc::Rc;
 
-const MAX_PASS_ENTRIES: usize = 4;
-const MAX_GAP_ENTRIES: usize = 8;
-const MAX_STAGED_ENTRIES: usize = 8;
 const MAX_PREVIEW_RAMP_SAMPLES: usize = 2;
-
-type RetimeKey = (u32, u32, bool);
-
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
-struct GapCacheKey {
-    media_id: String,
-    layer_id: String,
-    gap_first: i64,
-    size: (u32, u32),
-    high_detail: bool,
-    stage_tag: u64,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
-struct StagedCacheKey {
-    media_id: String,
-    layer_id: String,
-    src_idx: i64,
-    project_size: (u32, u32),
-    stage_tag: u64,
-}
 
 pub(crate) struct RetimedFrame {
     pub picture: Rc<Picture>,
@@ -50,136 +30,11 @@ pub(crate) struct RetimedFrame {
     pub signal: Option<crate::color_kit::Signal>,
 }
 
-#[derive(Default)]
-struct RetimeState {
-    passes: Vec<(RetimeKey, (OpticalFlow, VectorBlur))>,
-    gaps: Vec<(GapCacheKey, Rc<GapFlow>)>,
-    spare_gaps: HashMap<RetimeKey, Vec<GapFlow>>,
-    staged: Vec<(StagedCacheKey, StagedSource)>,
-}
-
-impl RetimeState {
-    fn pass_pair(
-        &mut self,
-        device: &wgpu::Device,
-        working: WorkingFormat,
-        size: (u32, u32),
-        high_detail: bool,
-    ) -> &(OpticalFlow, VectorBlur) {
-        let key = (size.0.max(1), size.1.max(1), high_detail);
-        if let Some(pos) = self.passes.iter().position(|(k, _)| *k == key) {
-            let entry = self.passes.remove(pos);
-            self.passes.push(entry);
-        } else {
-            if self.passes.len() >= MAX_PASS_ENTRIES {
-                self.passes.remove(0);
-            }
-            let frame_size = FlowSize {
-                width: key.0,
-                height: key.1,
-            };
-            let detail = if high_detail {
-                FlowDetail::High
-            } else {
-                FlowDetail::Normal
-            };
-            let flow = OpticalFlow::new(device, working, frame_size, detail);
-            let blur = VectorBlur::new(device, working, frame_size, flow.flow_size);
-            self.passes.push((key, (flow, blur)));
-        }
-        &self.passes[self.passes.len().saturating_sub(1)].1
-    }
-
-    fn get_or_measure_gap(
-        &mut self,
-        device: &wgpu::Device,
-        encoder: &mut wgpu::CommandEncoder,
-        working: WorkingFormat,
-        key: GapCacheKey,
-        first: &wgpu::Texture,
-        second: &wgpu::Texture,
-    ) -> Rc<GapFlow> {
-        if let Some(pos) = self.gaps.iter().position(|(k, _)| *k == key) {
-            let entry = self.gaps.remove(pos);
-            let hit = entry.1.clone();
-            self.gaps.push(entry);
-            return hit;
-        }
-        let pass_key = (key.size.0.max(1), key.size.1.max(1), key.high_detail);
-        let reuse = self.spare_gaps.get_mut(&pass_key).and_then(Vec::pop);
-        let gap = {
-            let (flow, _) = self.pass_pair(device, working, key.size, key.high_detail);
-            Rc::new(flow.measure_into(device, encoder, first, second, reuse))
-        };
-        if self.gaps.len() >= MAX_GAP_ENTRIES {
-            let (evicted_key, evicted_val) = self.gaps.remove(0);
-            if let Ok(owned) = Rc::try_unwrap(evicted_val) {
-                let evicted_pass_key = (
-                    evicted_key.size.0.max(1),
-                    evicted_key.size.1.max(1),
-                    evicted_key.high_detail,
-                );
-                let bucket = self.spare_gaps.entry(evicted_pass_key).or_default();
-                if bucket.len() < 2 {
-                    bucket.push(owned);
-                }
-            }
-        }
-        self.gaps.push((key, gap.clone()));
-        gap
-    }
-
-    fn get_staged(&mut self, key: &StagedCacheKey) -> Option<StagedSource> {
-        let pos = self.staged.iter().position(|(k, _)| k == key)?;
-        let entry = self.staged.remove(pos);
-        let hit = entry.1.clone();
-        self.staged.push(entry);
-        Some(hit)
-    }
-
-    fn insert_staged(&mut self, key: StagedCacheKey, val: StagedSource) {
-        if let Some(pos) = self.staged.iter().position(|(k, _)| k == &key) {
-            self.staged.remove(pos);
-        } else if self.staged.len() >= MAX_STAGED_ENTRIES {
-            self.staged.remove(0);
-        }
-        self.staged.push((key, val));
-    }
-}
-
 pub struct RetimePasses {
     working: WorkingFormat,
     format: wgpu::TextureFormat,
     preview_fast_ramp: bool,
     state: RefCell<RetimeState>,
-}
-
-#[derive(Clone)]
-struct StagedSource {
-    picture: Rc<Picture>,
-    texture: Option<Rc<wgpu::Texture>>,
-    size: (u32, u32),
-    offline: bool,
-    staged: bool,
-    input_color_applied: bool,
-    signal: Option<crate::color_kit::Signal>,
-}
-
-impl StagedSource {
-    fn tex(&self) -> Option<&wgpu::Texture> {
-        self.picture.texture().or(self.texture.as_deref())
-    }
-
-    fn into_retimed(self) -> RetimedFrame {
-        RetimedFrame {
-            picture: self.picture,
-            size: self.size,
-            offline: self.offline,
-            staged: self.staged,
-            input_color_applied: self.input_color_applied,
-            signal: self.signal,
-        }
-    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -293,6 +148,15 @@ impl RetimePasses {
             preview_fast_ramp: true,
             ..Self::new(working)
         }
+    }
+
+    /// Drops cached staged frames, measured gaps, and GPU pass instances (called on idle sweep).
+    pub fn clear_caches(&self) {
+        let mut state = self.state.borrow_mut();
+        state.staged.clear();
+        state.gaps.clear();
+        state.spare_gaps.clear();
+        state.passes.clear();
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -493,10 +357,40 @@ impl RetimePasses {
         let flow_phase = planned.flow_phase;
         let max_source_frames = planned.max_source_frames;
         let fast_ramp_preview = planned.fast_ramp_preview;
+        let is_forward_monotonic =
+            !clip.timing.reversed && clip.timing.speed.is_none_or(|s| s >= 0.0);
+        if strict_export
+            && is_forward_monotonic
+            && let Some(min_needed) = planned.needed.iter().copied().min()
+        {
+            self.state
+                .borrow_mut()
+                .evict_older_than(media_id, layer_id, stage_tag, min_needed);
+        }
+        let next_export_needed = || -> BTreeSet<i64> {
+            if !strict_export {
+                return BTreeSet::new();
+            }
+            let next_frame = timeline_frame + 1;
+            if next_frame >= layer.from.saturating_add(layer.duration_in_frames) {
+                return BTreeSet::new();
+            }
+            plan_retime_frames(clip, mb, project_fps, next_frame, compact)
+                .map_or_else(|_| BTreeSet::new(), |p| p.needed)
+        };
+        let finish_export_evict = || {
+            if strict_export {
+                let keep = next_export_needed();
+                self.state
+                    .borrow_mut()
+                    .evict_export_not_in(media_id, layer_id, stage_tag, &keep);
+            }
+        };
         if samples.len() == 1 && flow_phase.is_none() && (samples[0].extent as f32) <= 0.0 {
-            return Ok(
-                decode_and_stage(encoder, samples[0].source_frame)?.map(StagedSource::into_retimed)
-            );
+            let frame =
+                decode_and_stage(encoder, samples[0].source_frame)?.map(StagedSource::into_retimed);
+            finish_export_evict();
+            return Ok(frame);
         }
         let mut staged: HashMap<i64, StagedSource> = HashMap::new();
         for idx in planned.needed {
@@ -512,37 +406,44 @@ impl RetimePasses {
             let f0_idx = samples[0].source_frame;
             let f1_idx = samples[1].source_frame;
             let Some(s0) = staged.get(&f0_idx) else {
+                finish_export_evict();
                 return Ok(None);
             };
             let Some(s1) = staged.get(&f1_idx) else {
-                return Ok(Some(RetimedFrame {
+                let out = RetimedFrame {
                     picture: s0.picture.clone(),
                     size: s0.size,
                     offline: false,
                     staged: s0.staged,
                     input_color_applied: s0.input_color_applied,
                     signal: s0.signal,
-                }));
+                };
+                finish_export_evict();
+                return Ok(Some(out));
             };
             if s0.size != s1.size {
-                return Ok(Some(RetimedFrame {
+                let out = RetimedFrame {
                     picture: s0.picture.clone(),
                     size: s0.size,
                     offline: false,
                     staged: s0.staged,
                     input_color_applied: s0.input_color_applied,
                     signal: s0.signal,
-                }));
+                };
+                finish_export_evict();
+                return Ok(Some(out));
             }
             let (Some(t0), Some(t1)) = (s0.tex(), s1.tex()) else {
-                return Ok(Some(RetimedFrame {
+                let out = RetimedFrame {
                     picture: s0.picture.clone(),
                     size: s0.size,
                     offline: false,
                     staged: s0.staged,
                     input_color_applied: s0.input_color_applied,
                     signal: s0.signal,
-                }));
+                };
+                finish_export_evict();
+                return Ok(Some(out));
             };
             let size = s0.size;
             let edges = if mb.nearest_edges {
@@ -550,8 +451,9 @@ impl RetimePasses {
             } else {
                 FlowEdges::Mix
             };
-            let usage =
-                wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING;
+            let usage = wgpu::TextureUsages::RENDER_ATTACHMENT
+                | wgpu::TextureUsages::TEXTURE_BINDING
+                | wgpu::TextureUsages::COPY_SRC;
             let interp = pool.take(device, "retime-interp", size, self.format, usage);
             let gap_key = GapCacheKey {
                 media_id: media_id.to_string(),
@@ -564,7 +466,7 @@ impl RetimePasses {
             let gap = {
                 let mut state = self.state.borrow_mut();
                 let gap = state.get_or_measure_gap(device, encoder, self.working, gap_key, t0, t1);
-                let (flow, _) = state.pass_pair(device, self.working, size, mb.high_detail);
+                let flow = state.flow_for(device, self.working, size, mb.high_detail);
                 flow.interpolate(
                     device,
                     encoder,
@@ -581,7 +483,7 @@ impl RetimePasses {
             if mb.shutter_degrees > 0.0 && slow_extent > 0.0 {
                 let blurred = pool.take(device, "retime-blur", size, self.format, usage);
                 let mut state = self.state.borrow_mut();
-                let (_, blur) = state.pass_pair(device, self.working, size, mb.high_detail);
+                let blur = state.blur_for(device, self.working, pool, size, mb.high_detail);
                 let pair = FlowPair::from(gap.as_ref());
                 let sample = VectorSample {
                     picture: interp.texture(),
@@ -590,39 +492,53 @@ impl RetimePasses {
                     extent: slow_extent,
                     weight: 1.0,
                 };
-                blur.pass_at_phase(
+                if let Err(e) = blur.pass_at_phase(
                     device,
                     encoder,
                     &sample,
                     phase as f32,
                     GatherStep::Only,
                     Some(blurred.view()),
-                )?;
-                return Ok(Some(RetimedFrame {
+                ) {
+                    blur.release_scratch();
+                    return Err(e);
+                }
+                drop(state);
+                let out = RetimedFrame {
                     picture: Rc::new(Picture::from_pooled(blurred)),
                     size,
                     offline: false,
                     staged: s0.staged,
                     input_color_applied: s0.input_color_applied,
                     signal: s0.signal,
-                }));
+                };
+                drop(gap);
+                drop(staged);
+                finish_export_evict();
+                return Ok(Some(out));
             }
-            return Ok(Some(RetimedFrame {
+            let out = RetimedFrame {
                 picture: Rc::new(Picture::from_pooled(interp)),
                 size,
                 offline: false,
                 staged: s0.staged,
                 input_color_applied: s0.input_color_applied,
                 signal: s0.signal,
-            }));
+            };
+            drop(gap);
+            drop(staged);
+            finish_export_evict();
+            return Ok(Some(out));
         }
 
         let Some(first_src) = staged.get(&samples[0].source_frame) else {
+            finish_export_evict();
             return Ok(None);
         };
         let size = first_src.size;
         let any_staged = first_src.staged;
         let any_color = first_src.input_color_applied;
+        let first_signal = first_src.signal;
         let active: Vec<&MotionBlurSample> = samples
             .iter()
             .filter(|s| {
@@ -632,28 +548,36 @@ impl RetimePasses {
             })
             .collect();
         if active.is_empty() {
-            return Ok(Some(RetimedFrame {
+            let out = RetimedFrame {
                 picture: first_src.picture.clone(),
                 size,
                 offline: false,
                 staged: any_staged,
                 input_color_applied: any_color,
-                signal: first_src.signal,
-            }));
+                signal: first_signal,
+            };
+            drop(staged);
+            finish_export_evict();
+            return Ok(Some(out));
         }
         if active.len() == 1 && (mb.shutter_degrees <= 0.0 || (active[0].extent as f32) <= 0.0) {
             let s = &staged[&active[0].source_frame];
-            return Ok(Some(RetimedFrame {
+            let out = RetimedFrame {
                 picture: s.picture.clone(),
                 size,
                 offline: false,
                 staged: s.staged,
                 input_color_applied: s.input_color_applied,
                 signal: s.signal,
-            }));
+            };
+            drop(staged);
+            finish_export_evict();
+            return Ok(Some(out));
         }
 
-        let usage = wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING;
+        let usage = wgpu::TextureUsages::RENDER_ATTACHMENT
+            | wgpu::TextureUsages::TEXTURE_BINDING
+            | wgpu::TextureUsages::COPY_SRC;
         let output = pool.take(device, "retime-vector-blur", size, self.format, usage);
 
         let mut gaps: HashMap<i64, Rc<GapFlow>> = HashMap::new();
@@ -694,12 +618,13 @@ impl RetimePasses {
                 }
             }
 
-            let (_, blur) = state.pass_pair(device, self.working, size, mb.high_detail);
+            let blur = state.blur_for(device, self.working, pool, size, mb.high_detail);
             let weight_sum: f64 = active.iter().map(|s| s.weight).sum();
             let count = active.len();
             for (i, s) in active.iter().enumerate() {
                 let st = &staged[&s.source_frame];
                 let Some(tex) = st.tex() else {
+                    blur.release_scratch();
                     return Err("missing staged video texture".into());
                 };
                 let step = if count == 1 {
@@ -732,9 +657,15 @@ impl RetimePasses {
                     extent: if has_extent { sample_extent } else { 1e-4 },
                     weight: ((s.weight / weight_sum.max(1e-6)) as f32).clamp(1e-5, 1.0),
                 };
-                blur.pass(device, encoder, &sample, step, into)?;
+                if let Err(e) = blur.pass(device, encoder, &sample, step, into) {
+                    blur.release_scratch();
+                    return Err(e);
+                }
             }
         }
+        drop(gaps);
+        drop(staged);
+        finish_export_evict();
 
         Ok(Some(RetimedFrame {
             picture: Rc::new(Picture::from_pooled(output)),
@@ -742,7 +673,7 @@ impl RetimePasses {
             offline: false,
             staged: any_staged,
             input_color_applied: any_color,
-            signal: first_src.signal,
+            signal: first_signal,
         }))
     }
 }
@@ -1005,7 +936,7 @@ mod tests {
         let preview_frames = render_with(&preview, &[0, 1, 2, 14, 15, 16, 27, 28, 29]);
         let export_slowmo = render_with(&export, &[15]);
         assert!(
-            preview.state.borrow().staged.len() <= MAX_STAGED_ENTRIES,
+            preview.state.borrow().staged.len() <= state::MAX_STAGED_ENTRIES,
             "staged cache exceeded bound"
         );
         let fast_only = RetimePasses::for_preview(WorkingFormat::Float16);

@@ -399,7 +399,9 @@ impl ColorKit {
             ));
         }
         let lut = self.lut(device, queue, Lut::Input(signal))?;
-        let usage = wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING;
+        let usage = wgpu::TextureUsages::RENDER_ATTACHMENT
+            | wgpu::TextureUsages::TEXTURE_BINDING
+            | wgpu::TextureUsages::COPY_SRC;
         let target = pool.take(device, "working-space layer", size, format, usage);
         self.pass
             .encode(device, encoder, picture.level(0), target.texture(), &lut);
@@ -422,7 +424,9 @@ impl ColorKit {
         space_name: &str,
     ) -> Result<Picture, String> {
         let lut = self.lut(device, queue, Lut::InputSpace(space_name.to_owned()))?;
-        let usage = wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING;
+        let usage = wgpu::TextureUsages::RENDER_ATTACHMENT
+            | wgpu::TextureUsages::TEXTURE_BINDING
+            | wgpu::TextureUsages::COPY_SRC;
         let target = pool.take(device, "working-space layer", size, format, usage);
         self.pass
             .encode(device, encoder, picture.level(0), target.texture(), &lut);

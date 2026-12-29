@@ -1,6 +1,7 @@
 use crate::effects::flow::{FlowSize, GapFlow};
+use crate::pool::{PooledTexture, TexturePool};
 use crate::working::{self, WorkingFormat};
-use std::cell::{Cell, OnceCell};
+use std::cell::{Cell, RefCell};
 use wgpu::util::DeviceExt;
 
 const TILE_FRAME_PIXELS: f64 = 48.0;
@@ -99,11 +100,12 @@ pub struct VectorBlur {
     first: wgpu::RenderPipeline,
     middle: wgpu::RenderPipeline,
     last: wgpu::RenderPipeline,
-    light_view: wgpu::TextureView,
+    light_format: wgpu::TextureFormat,
+    pool: TexturePool,
     velocity_texture: wgpu::Texture,
     velocity_view: wgpu::TextureView,
     neighbors_view: wgpu::TextureView,
-    accumulators: [OnceCell<wgpu::TextureView>; 2],
+    accumulators: RefCell<[Option<PooledTexture>; 2]>,
     sum_in: Cell<usize>,
     sampler: wgpu::Sampler,
     uniforms: wgpu::Buffer,
@@ -118,6 +120,18 @@ impl VectorBlur {
         working: WorkingFormat,
         size: FlowSize,
         flow_size: FlowSize,
+    ) -> Self {
+        Self::with_pool(device, working, size, flow_size, TexturePool::default())
+    }
+
+    /// Blurs pictures of the `working` format, checking out transient `light` and accumulator
+    /// textures per frame from `pool` instead of pinning permanent 4K targets.
+    pub fn with_pool(
+        device: &wgpu::Device,
+        working: WorkingFormat,
+        size: FlowSize,
+        flow_size: FlowSize,
+        pool: TexturePool,
     ) -> Self {
         assert!(
             size.width >= 1 && size.height >= 1 && flow_size.width >= 1 && flow_size.height >= 1,
@@ -312,12 +326,6 @@ impl VectorBlur {
                 })
             };
         use wgpu::TextureUsages as U;
-        let light = texture(
-            "vector-blur-light",
-            size,
-            light_format,
-            U::TEXTURE_BINDING | U::RENDER_ATTACHMENT | U::COPY_SRC,
-        );
         let velocity_texture = texture(
             "vector-blur-velocity",
             flow_size,
@@ -431,11 +439,12 @@ impl VectorBlur {
             first,
             middle,
             last,
-            light_view: light.create_view(&Default::default()),
+            light_format,
+            pool,
             velocity_texture,
             velocity_view,
             neighbors_view,
-            accumulators: [OnceCell::new(), OnceCell::new()],
+            accumulators: RefCell::new([None, None]),
             sum_in: Cell::new(0),
             sampler,
             uniforms,
@@ -448,26 +457,21 @@ impl VectorBlur {
         &self.velocity_texture
     }
 
-    fn accumulator_view(&self, device: &wgpu::Device, index: usize) -> &wgpu::TextureView {
-        self.accumulators[index].get_or_init(|| {
-            use wgpu::TextureUsages as U;
-            device
-                .create_texture(&wgpu::TextureDescriptor {
-                    label: Some("vector-blur-accumulator"),
-                    size: wgpu::Extent3d {
-                        width: self.size.width,
-                        height: self.size.height,
-                        depth_or_array_layers: 1,
-                    },
-                    mip_level_count: 1,
-                    sample_count: 1,
-                    dimension: wgpu::TextureDimension::D2,
-                    format: self.accumulator_format,
-                    usage: U::TEXTURE_BINDING | U::RENDER_ATTACHMENT | U::COPY_SRC | U::COPY_DST,
-                    view_formats: &[],
-                })
-                .create_view(&Default::default())
-        })
+    /// Drops any in-flight multi-sample accumulators back into the shared [`TexturePool`].
+    pub fn release_scratch(&self) {
+        *self.accumulators.borrow_mut() = [None, None];
+        self.sum_in.set(0);
+    }
+
+    fn take_accumulator(&self, device: &wgpu::Device) -> PooledTexture {
+        use wgpu::TextureUsages as U;
+        self.pool.take(
+            device,
+            "vector-blur-accumulator",
+            (self.size.width, self.size.height),
+            self.accumulator_format,
+            U::TEXTURE_BINDING | U::RENDER_ATTACHMENT | U::COPY_SRC | U::COPY_DST,
+        )
     }
 
     pub fn pass(
@@ -536,7 +540,6 @@ impl VectorBlur {
             ));
         }
         let picture_view = sample.picture.create_view(&Default::default());
-        self.record_linear(device, encoder, &picture_view);
         let before = sample.before.or(sample.after);
         let after = sample.after.or(sample.before);
         let moving = match (before, after) {
@@ -555,6 +558,25 @@ impl VectorBlur {
             }
             _ => false,
         };
+        // Skip linear-light conversion and transient target checkout when `!moving`:
+        // `blur_gather.wgsl` handles `u.half <= 0.0` directly from `picture`.
+        let light_tex = if moving {
+            use wgpu::TextureUsages as U;
+            let tex = self.pool.take(
+                device,
+                "vector-blur-light",
+                (self.size.width, self.size.height),
+                self.light_format,
+                U::TEXTURE_BINDING | U::RENDER_ATTACHMENT | U::COPY_SRC,
+            );
+            self.record_linear(device, encoder, &picture_view, tex.view());
+            Some(tex)
+        } else {
+            None
+        };
+        let light_view = light_tex
+            .as_ref()
+            .map_or(&picture_view, PooledTexture::view);
         // `First` starts the sum in accumulator 0. A `Middle` pass adds to it in place by blending, or, in the shader,
         // reads the accumulator that holds the sum and writes the other one. `Last` reads the one that holds it.
         let (sum_index, target_index) = match step {
@@ -562,12 +584,38 @@ impl VectorBlur {
             GatherStep::Middle if self.shader_sum => (self.sum_in.get(), 1 - self.sum_in.get()),
             _ => (self.sum_in.get(), self.sum_in.get()),
         };
+        let reads_sum = step == GatherStep::Last || (step == GatherStep::Middle && self.shader_sum);
+        let mut accs = self.accumulators.borrow_mut();
+        if step == GatherStep::Only {
+            *accs = [None, None];
+        } else if step == GatherStep::First {
+            accs[1] = None;
+            if accs[0].is_none() {
+                accs[0] = Some(self.take_accumulator(device));
+            }
+        } else {
+            if reads_sum && accs[sum_index].is_none() {
+                accs[sum_index] = Some(self.take_accumulator(device));
+            }
+            if !encodes && accs[target_index].is_none() {
+                accs[target_index] = Some(self.take_accumulator(device));
+            }
+        }
         let target = match (encodes, output) {
             (true, Some(out)) => out,
-            (false, _) => self.accumulator_view(device, target_index),
+            (false, _) => accs[target_index]
+                .as_ref()
+                .ok_or("vector blur: missing accumulator")?
+                .view(),
             (true, None) => return Err("vector blur: missing output view".into()),
         };
         let half = if moving { sample.extent / 2.0 } else { 0.0 };
+        let adaptive_max_taps =
+            if u64::from(self.size.width) * u64::from(self.size.height) > 1920 * 1080 {
+                32.0
+            } else {
+                48.0
+            };
         let words = words_bytes(
             &[
                 self.size.width,
@@ -585,7 +633,7 @@ impl VectorBlur {
                 half,
                 MAX_BLUR_RADIUS,
                 TAP_SPACING,
-                MAX_TAPS,
+                adaptive_max_taps,
                 sample.weight,
                 0.0,
             ],
@@ -595,11 +643,17 @@ impl VectorBlur {
             contents: &words,
             usage: wgpu::BufferUsages::UNIFORM,
         });
-        let reads_sum = step == GatherStep::Last || (step == GatherStep::Middle && self.shader_sum);
         let sum_view = if reads_sum {
-            self.accumulator_view(device, sum_index)
+            accs[sum_index]
+                .as_ref()
+                .ok_or("vector blur: missing sum accumulator")?
+                .view()
         } else {
             &picture_view
+        };
+        let tex_entry = |binding, view| wgpu::BindGroupEntry {
+            binding,
+            resource: wgpu::BindingResource::TextureView(view),
         };
         let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("vector-blur"),
@@ -609,30 +663,15 @@ impl VectorBlur {
                     binding: 0,
                     resource: uniform.as_entire_binding(),
                 },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::TextureView(&picture_view),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 2,
-                    resource: wgpu::BindingResource::TextureView(&self.light_view),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 3,
-                    resource: wgpu::BindingResource::TextureView(&self.velocity_view),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 4,
-                    resource: wgpu::BindingResource::TextureView(&self.neighbors_view),
-                },
+                tex_entry(1, &picture_view),
+                tex_entry(2, light_view),
+                tex_entry(3, &self.velocity_view),
+                tex_entry(4, &self.neighbors_view),
                 wgpu::BindGroupEntry {
                     binding: 5,
                     resource: wgpu::BindingResource::Sampler(&self.sampler),
                 },
-                wgpu::BindGroupEntry {
-                    binding: 6,
-                    resource: wgpu::BindingResource::TextureView(sum_view),
-                },
+                tex_entry(6, sum_view),
             ],
         });
         let pipeline = match step {
@@ -649,25 +688,33 @@ impl VectorBlur {
         if !encodes {
             self.sum_in.set(target_index);
         }
-        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: Some("vector-blur"),
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                view: target,
-                depth_slice: None,
-                resolve_target: None,
-                ops: wgpu::Operations {
-                    load,
-                    store: wgpu::StoreOp::Store,
-                },
-            })],
-            depth_stencil_attachment: None,
-            timestamp_writes: None,
-            occlusion_query_set: None,
-            multiview_mask: None,
-        });
-        pass.set_pipeline(pipeline);
-        pass.set_bind_group(0, &group, &[]);
-        pass.draw(0..3, 0..1);
+        {
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("vector-blur"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: target,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load,
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+            pass.set_pipeline(pipeline);
+            pass.set_bind_group(0, &group, &[]);
+            pass.draw(0..3, 0..1);
+        }
+        if encodes {
+            *accs = [None, None];
+            self.sum_in.set(0);
+        } else if step == GatherStep::Middle && self.shader_sum {
+            accs[sum_index] = None;
+        }
         Ok(())
     }
 
@@ -676,6 +723,7 @@ impl VectorBlur {
         device: &wgpu::Device,
         encoder: &mut wgpu::CommandEncoder,
         picture: &wgpu::TextureView,
+        light_view: &wgpu::TextureView,
     ) {
         let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("vector-blur-linear"),
@@ -688,7 +736,7 @@ impl VectorBlur {
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("vector-blur-linear"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                view: &self.light_view,
+                view: light_view,
                 depth_slice: None,
                 resolve_target: None,
                 ops: wgpu::Operations {
@@ -725,57 +773,7 @@ impl VectorBlur {
             contents: &words,
             usage: wgpu::BufferUsages::UNIFORM,
         });
-        let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("vector-blur-velocity-phase"),
-            layout: &self.velocity.get_bind_group_layout(0),
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
-                        buffer: &uniform,
-                        offset: 0,
-                        size: wgpu::BufferSize::new(VELOCITY_UNIFORM_BYTES),
-                    }),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: before.forward.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 2,
-                    resource: before.backward.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 3,
-                    resource: after.forward.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 4,
-                    resource: after.backward.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 5,
-                    resource: wgpu::BindingResource::TextureView(&self.velocity_view),
-                },
-            ],
-        });
-        let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
-            label: Some("vector-blur-velocity-phase"),
-            timestamp_writes: None,
-        });
-        pass.set_pipeline(&self.velocity);
-        pass.set_bind_group(0, &group, &[]);
-        pass.dispatch_workgroups(
-            self.flow_size.width.div_ceil(16),
-            self.flow_size.height.div_ceil(16),
-            1,
-        );
-        pass.set_pipeline(&self.tilemax);
-        pass.set_bind_group(0, &self.tilemax_group, &[]);
-        pass.dispatch_workgroups(self.tiles_wide.div_ceil(8), self.tiles_high.div_ceil(8), 1);
-        pass.set_pipeline(&self.neighbor);
-        pass.set_bind_group(0, &self.neighbor_group, &[]);
-        pass.dispatch_workgroups(self.tiles_wide.div_ceil(8), self.tiles_high.div_ceil(8), 1);
+        self.record_velocity_pass(device, encoder, before, after, &uniform, 0);
     }
 
     fn record_velocity(
@@ -786,6 +784,18 @@ impl VectorBlur {
         after: FlowPair,
         mode: u64,
     ) {
+        self.record_velocity_pass(device, encoder, before, after, &self.uniforms, mode * 256);
+    }
+
+    fn record_velocity_pass(
+        &self,
+        device: &wgpu::Device,
+        encoder: &mut wgpu::CommandEncoder,
+        before: FlowPair,
+        after: FlowPair,
+        buffer: &wgpu::Buffer,
+        offset: u64,
+    ) {
         let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("vector-blur-velocity"),
             layout: &self.velocity.get_bind_group_layout(0),
@@ -793,8 +803,8 @@ impl VectorBlur {
                 wgpu::BindGroupEntry {
                     binding: 0,
                     resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
-                        buffer: &self.uniforms,
-                        offset: mode * 256,
+                        buffer,
+                        offset,
                         size: wgpu::BufferSize::new(VELOCITY_UNIFORM_BYTES),
                     }),
                 },
@@ -1002,33 +1012,9 @@ mod tests {
 
     #[test]
     fn tiles_follow_0_1_11() {
-        let frame = FlowSize {
-            width: 3840,
-            height: 2880,
-        };
-        assert_eq!(
-            tile_side_for(
-                frame,
-                FlowSize {
-                    width: 960,
-                    height: 720
-                }
-            ),
-            12
-        );
-        assert_eq!(
-            tile_side_for(
-                FlowSize {
-                    width: 256,
-                    height: 160
-                },
-                FlowSize {
-                    width: 128,
-                    height: 80
-                }
-            ),
-            24
-        );
+        let fs = |width, height| FlowSize { width, height };
+        assert_eq!(tile_side_for(fs(3840, 2880), fs(960, 720)), 12);
+        assert_eq!(tile_side_for(fs(256, 160), fs(128, 80)), 24);
     }
 
     #[test]

@@ -290,6 +290,10 @@ impl Maker for ProjectMaker<'_> {
         self.node_cache.clear_vram();
         self.svg_cache.clear();
         self.lotties.clear_frames();
+        self.retime.clear_caches();
+        if let Some(switched) = &self.switched {
+            switched.trim_idle();
+        }
         self.videos.abandon();
     }
 

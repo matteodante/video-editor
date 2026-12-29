@@ -1,29 +1,29 @@
 use super::delivery::cancel_slot;
-use super::kits::ProjectKits;
-use super::maker::{ClipMaker, Maker, ProjectMaker, RenderOutcome, Stages};
+use super::kits::{
+    ProjectKits, build_playback_videos, build_project_maker, upload_project_pictures,
+};
+use super::maker::{ClipMaker, Maker, RenderOutcome, Stages};
 use super::{
     ClipSetup, Delivery, Message, RamPreviewTracker, ReadbackJob, RenderProjectSetup, Shared,
     gop_cache,
 };
-use crate::color_kit::OutputTarget;
 use crate::lottie::LottieKit;
 use crate::lru::Lru;
 use crate::plan::{ClipPlayback, FramePlan};
 use crate::player::{EngineError, Player, PlayerOptions, texture};
 use crate::ram_cache::{EvictPolicy, MemoryBudget, PreviewRamCache, RamPreviewState};
-use crate::render_graph::{Scene3dViewOptions, TwoTierNodeCache};
 use crate::schedule::{Action, Request, Scheduler};
 use crate::source::backend_for;
 use crate::video::Videos;
 use editor_core::time::Rate;
 use editor_gpu::color::{ColorSpaceRegistry, Conversion, YuvToLinear};
-use editor_gpu::compositing::{Compositor, Picture};
+use editor_gpu::compositing::Compositor;
 use editor_gpu::device::Gpu;
 use editor_gpu::interop::Importer;
 use editor_gpu::scopes::{ScopeConfig, ScopeRenderer};
 use editor_gpu::viewport::{Blit, FramePresenter, Presentation, Target};
 use editor_media::ahead::FrameSource;
-use std::collections::{BTreeSet, HashMap};
+use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex, mpsc};
@@ -34,6 +34,8 @@ const SCRUB_AHEAD_GRACE: Duration = Duration::from_millis(90);
 const SCRUB_BURST_WINDOW: Duration = Duration::from_millis(200);
 /// How long a reverse play waits for its clock to reach the next frame before it looks at its messages again.
 const REVERSE_POLL: Duration = Duration::from_millis(2);
+/// Paused idle delay before automatically releasing open HW decoders, video pools, and cached stills.
+const IDLE_SWEEP_DELAY: Duration = Duration::from_secs(8);
 
 const STILLS: usize = 4;
 
@@ -192,88 +194,40 @@ fn serve_project<P: FramePresenter>(
     } = setup;
     let device = &gpu.device;
     let to_code = &kits.to_code;
-    kits.compositor
-        .pool()
-        .set_budget_bytes(budget.texture_pool_bytes);
-    let pictures: HashMap<String, (Picture, (u32, u32))> = pictures
-        .into_iter()
-        .map(|(id, (rgba, size))| (id, (Picture::upload(device, &gpu.queue, &rgba, size), size)))
-        .collect();
-    let picture_paths: HashMap<String, PathBuf> = project
-        .media
-        .iter()
-        .filter_map(|(id, raw)| {
-            let p = PathBuf::from(raw);
-            (pictures.contains_key(id) && editor_media::picture::is_picture(&p))
-                .then_some((id.clone(), p))
-        })
-        .collect();
-    let picture_svg_targets = crate::svg_targets::project_svg_target_sizes(&project, Some(size));
+    kits.apply_pool_budget(budget.texture_pool_bytes);
+    let uploaded = upload_project_pictures(gpu, &project, pictures, size);
     let offline_slate = crate::scene::offline_slate_picture(device, &gpu.queue);
     let lotties = LottieKit::new(files.clone());
-    // `Videos` already has `frame_cache` (or `ViewerGopCache` for viewers) with exact `[from, until)` intervals;
-    // disabling `retain_previous` prevents the unbounded `stream.before` shortcut from returning a stale frame
-    // after a non-consecutive forward jump followed by a backward seek into the skipped gap (e.g. 17 -> 59 -> 30).
-    let video_cache_bytes = if gop.is_some() {
-        0
-    } else {
-        budget.video_frame_cache_bytes
-    };
-    let mut videos = Videos::new(device, &gpu.queue, importer, files)
-        .with_offline_slate(Some(offline_slate.clone()))
-        .with_preview_size(size)
-        .with_max_decoders(budget.max_decoders)
-        .with_weighted_decoder_ceiling(if gop.is_none() {
-            budget.max_decoders.saturating_mul(4).min(16)
-        } else {
-            budget.max_decoders
-        })
-        .with_frame_cache_bytes(video_cache_bytes)
-        .with_retain_previous(false)
-        .with_decoder_surface_cap(budget.decoder_surface_cap)
-        .with_lookahead(gop.is_none())
-        .with_working_format(kits.working);
-    if let Some(idle_frames) = budget.idle_decoder_frames {
-        videos = videos.with_idle_close(idle_frames);
-    }
-    let frames = project.length_in_frames() as usize;
-    let node_vram_budget = (budget.texture_pool_bytes / 2).max(64 * 1024 * 1024);
-    let node_cache = TwoTierNodeCache::open(node_vram_budget, disk_cache)
-        .unwrap_or_else(|_| TwoTierNodeCache::with_vram_budget(node_vram_budget));
-    let maker = ProjectMaker {
+    let videos = build_playback_videos(
         gpu,
-        device,
-        queue: &gpu.queue,
+        importer,
+        files,
+        offline_slate.clone(),
+        size,
+        budget,
+        kits.working,
+        gop.is_some(),
+    );
+    let frames = project.length_in_frames() as usize;
+    let hdr_view = presenter.lock().unwrap_or_else(|e| e.into_inner()).format()
+        == wgpu::TextureFormat::Rgba16Float;
+    let mut maker = build_project_maker(
+        gpu,
         kits,
-        switched: None,
         color_spaces,
-        texture_pool_bytes: budget.texture_pool_bytes,
-        videos: &videos,
-        retime: crate::retime::RetimePasses::for_preview(kits.working),
-        node_cache,
+        budget,
+        &videos,
+        disk_cache,
         lotties,
         stage_provider,
-        last_prewarms: initial_prewarms,
-        last_prewarm_playhead: 0,
+        initial_prewarms,
         project,
-        revision: 0,
-        pictures,
-        picture_paths,
-        picture_svg_targets,
-        svg_cache: crate::svg_targets::SvgRasterCache::new(),
+        uploaded,
         offline_slate,
         size,
-        color: None,
-        failed_color: None,
-        shared: Some(shared),
-        output: OutputTarget::Sdr,
-        hdr_view: presenter.lock().unwrap_or_else(|e| e.into_inner()).format()
-            == wgpu::TextureFormat::Rgba16Float,
-        camera_view: Scene3dViewOptions::default(),
-        multicam_layout: None,
-        playing_mode: false,
-    };
-    let mut maker = maker;
+        shared,
+        hdr_view,
+    );
     if let Err(e) = maker.sync_color() {
         let _ = ready.send(Err(e));
         return blit;
@@ -295,6 +249,8 @@ fn serve_project<P: FramePresenter>(
     producer.ram_cache = ram_cache;
     producer.ram_state = Some(ram_state);
     producer.readback_pool = Some(readback_pool);
+    producer.idle_videos = Some(&videos);
+    producer.idle_kits = Some(kits);
     if let Some((cfg, gop_state)) = gop {
         producer.compositor = Some(&kits.compositor);
         producer.gop_cache = Some(gop_cache::ViewerGopCache::new(gpu.clone(), cfg, gop_state));
@@ -336,9 +292,12 @@ pub(super) struct Producer<'a, P> {
     blit: Blit,
     compositor: Option<&'a Compositor>,
     gop_cache: Option<gop_cache::ViewerGopCache>,
+    idle_videos: Option<&'a Videos<'a>>,
+    idle_kits: Option<&'a ProjectKits>,
+    idle_swept: bool,
     staged_size: (u32, u32),
-    picture: wgpu::Texture,
-    cached_picture: wgpu::Texture,
+    picture: Option<wgpu::Texture>,
+    cached_picture: Option<wgpu::Texture>,
     stills: Lru<wgpu::Texture>,
     cache: Option<FrameSource>,
     ram_cache: Option<Arc<Mutex<PreviewRamCache>>>,
@@ -471,7 +430,6 @@ impl<'a, P: FramePresenter> Producer<'a, P> {
         deliveries: mpsc::Sender<Delivery>,
         shared: &'a Shared,
     ) -> Self {
-        use wgpu::TextureUsages as U;
         Self {
             gpu,
             importer,
@@ -492,13 +450,12 @@ impl<'a, P: FramePresenter> Producer<'a, P> {
             blit,
             compositor: None,
             gop_cache: None,
+            idle_videos: None,
+            idle_kits: None,
+            idle_swept: true,
             staged_size: size,
-            picture: texture(
-                gpu,
-                size,
-                U::RENDER_ATTACHMENT | U::TEXTURE_BINDING | U::COPY_DST,
-            ),
-            cached_picture: texture(gpu, size, U::STORAGE_BINDING | U::TEXTURE_BINDING),
+            picture: None,
+            cached_picture: None,
             stills: Lru::new(STILLS),
             cache: None,
             ram_cache: None,
@@ -512,6 +469,47 @@ impl<'a, P: FramePresenter> Producer<'a, P> {
             last_seek_at: None,
             seek_burst: false,
         }
+    }
+
+    fn ensure_picture(&mut self) -> wgpu::Texture {
+        use wgpu::TextureUsages as U;
+        let (gpu, size) = (self.gpu, self.staged_size);
+        let usage = U::RENDER_ATTACHMENT | U::TEXTURE_BINDING | U::COPY_DST;
+        self.picture
+            .get_or_insert_with(|| texture(gpu, size, usage))
+            .clone()
+    }
+
+    fn ensure_cached_picture(&mut self) -> wgpu::Texture {
+        use wgpu::TextureUsages as U;
+        let (gpu, size) = (self.gpu, self.staged_size);
+        let usage = U::STORAGE_BINDING | U::TEXTURE_BINDING;
+        self.cached_picture
+            .get_or_insert_with(|| texture(gpu, size, usage))
+            .clone()
+    }
+
+    fn run_idle_sweep(&mut self) {
+        drop(self.stills.drain());
+        self.picture = None;
+        self.cached_picture = None;
+        self.ram_upload_tex = None;
+        self.ram_render_tex = None;
+        self.cache = None;
+        if let Some(gop) = &mut self.gop_cache {
+            gop.clear();
+        }
+        self.maker.abandoned(&self.gpu.queue);
+        if let Some(videos) = self.idle_videos {
+            let _ = videos.idle_sweep();
+        }
+        if let Some(kits) = self.idle_kits {
+            kits.trim_idle();
+        }
+        self.importer.flush();
+        self.importer.trim_decoder_memory();
+        self.idle_swept = true;
+        self.shared.note_idle_sweep();
     }
 
     fn run(mut self) -> Blit {
@@ -545,7 +543,20 @@ impl<'a, P: FramePresenter> Producer<'a, P> {
                                 if was_ram_preview {
                                     self.mark_ram_preview_done();
                                 }
-                                self.messages.recv().map_err(|_| Gone)?
+                                if !self.idle_swept {
+                                    match self.messages.recv_timeout(IDLE_SWEEP_DELAY) {
+                                        Ok(message) => message,
+                                        Err(mpsc::RecvTimeoutError::Timeout) => {
+                                            self.run_idle_sweep();
+                                            return Ok(());
+                                        }
+                                        Err(mpsc::RecvTimeoutError::Disconnected) => {
+                                            return Err(Gone);
+                                        }
+                                    }
+                                } else {
+                                    self.messages.recv().map_err(|_| Gone)?
+                                }
                             }
                             action => return self.act(action),
                         }
@@ -560,6 +571,9 @@ impl<'a, P: FramePresenter> Producer<'a, P> {
     }
 
     fn act(&mut self, action: Action) -> Result<(), Gone> {
+        if !matches!(action, Action::Wait) {
+            self.idle_swept = false;
+        }
         match action {
             Action::Play(n, tick) => self.play(n, tick),
             Action::Cached(n) => self.cached(n),
@@ -577,6 +591,7 @@ impl<'a, P: FramePresenter> Producer<'a, P> {
     /// One step of a reverse play: draw the frame under the reverse clock once it changes, else wait a moment for it
     /// (or for a message). When the clock stops (frame 0, or a stop) the last frame stays and the play ends.
     fn reverse(&mut self) -> Result<(), Gone> {
+        let max_frame = self.scheduler.frames().saturating_sub(1);
         if self.scheduler.frames() == 0 {
             self.shared.reverse.stop();
             self.reverse_drawn = None;
@@ -584,7 +599,7 @@ impl<'a, P: FramePresenter> Producer<'a, P> {
             return Ok(());
         }
         let clock = Arc::clone(&self.shared.reverse);
-        let manual = {
+        let (manual_on, manual_frame) = {
             let guard = self
                 .shared
                 .reverse_manual
@@ -592,60 +607,46 @@ impl<'a, P: FramePresenter> Producer<'a, P> {
                 .unwrap_or_else(|e| e.into_inner());
             (guard.enabled, guard.frame)
         };
-        if manual.0 {
-            let running = clock.is_running();
-            if let Some(frame) = manual.1 {
-                let n = frame.min(self.scheduler.frames().saturating_sub(1));
-                if self.reverse_drawn != Some(n) {
-                    self.reverse_drawn = Some(n);
-                    self.still(n)?;
-                    return Ok(());
-                }
-            }
-            if !running || manual.1.is_none() {
-                {
-                    let mut guard = self
-                        .shared
-                        .reverse_manual
-                        .lock()
-                        .unwrap_or_else(|e| e.into_inner());
-                    guard.idle = true;
-                    self.shared.reverse_manual_cv.notify_all();
-                }
-                self.scheduler.submit(Request::Stop);
-                return Ok(());
-            }
-            match self.messages.recv_timeout(REVERSE_POLL) {
-                Ok(message) => {
-                    self.take(message);
-                    Ok(())
-                }
-                Err(mpsc::RecvTimeoutError::Timeout) => Ok(()),
-                Err(mpsc::RecvTimeoutError::Disconnected) => Err(Gone),
-            }
+        let running = clock.is_running();
+        let target = if manual_on {
+            manual_frame.map(|f| f.min(max_frame))
         } else {
-            let running = clock.is_running();
-            let n = clock.frame().min(self.scheduler.frames().saturating_sub(1));
-            if self.reverse_drawn != Some(n) {
-                self.reverse_drawn = Some(n);
-                self.still(n)?;
+            Some(clock.frame().min(max_frame))
+        };
+        if let Some(n) = target
+            && self.reverse_drawn != Some(n)
+        {
+            self.reverse_drawn = Some(n);
+            self.still(n)?;
+            if !manual_on {
                 clock.open_gate();
                 if running {
                     return Ok(());
                 }
-            }
-            if !running {
-                self.scheduler.submit(Request::Stop);
+            } else {
                 return Ok(());
             }
-            match self.messages.recv_timeout(REVERSE_POLL) {
-                Ok(message) => {
-                    self.take(message);
-                    Ok(())
-                }
-                Err(mpsc::RecvTimeoutError::Timeout) => Ok(()),
-                Err(mpsc::RecvTimeoutError::Disconnected) => Err(Gone),
+        }
+        if !running || (manual_on && manual_frame.is_none()) {
+            if manual_on {
+                let mut guard = self
+                    .shared
+                    .reverse_manual
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner());
+                guard.idle = true;
+                self.shared.reverse_manual_cv.notify_all();
             }
+            self.scheduler.submit(Request::Stop);
+            return Ok(());
+        }
+        match self.messages.recv_timeout(REVERSE_POLL) {
+            Ok(message) => {
+                self.take(message);
+                Ok(())
+            }
+            Err(mpsc::RecvTimeoutError::Timeout) => Ok(()),
+            Err(mpsc::RecvTimeoutError::Disconnected) => Err(Gone),
         }
     }
 
@@ -737,6 +738,12 @@ impl<'a, P: FramePresenter> Producer<'a, P> {
             }
             Message::Redraw => {
                 self.redraw_paused();
+                false
+            }
+            Message::IdleSweep => {
+                if self.scheduler.is_stopped() {
+                    self.run_idle_sweep();
+                }
                 false
             }
             Message::Request(number, request) => {
@@ -1167,6 +1174,7 @@ impl<'a, P: FramePresenter> Producer<'a, P> {
         if self.try_present_ram_cache(n, tick, target.slot, &target.texture, false)? {
             return Ok(());
         }
+        let picture = self.ensure_picture();
         let gpu = self.gpu;
         let device = &gpu.device;
         let mut encoder = device.create_command_encoder(&Default::default());
@@ -1174,14 +1182,14 @@ impl<'a, P: FramePresenter> Producer<'a, P> {
         self.maker.set_play_mode(true);
         let drawn = self
             .maker
-            .render(&mut encoder, n, &self.picture)
+            .render(&mut encoder, n, &picture)
             .map_err(|e| e.to_string())
             .and_then(|_| {
                 self.blit
                     .encode(
                         device,
                         &mut encoder,
-                        &self.picture,
+                        &picture,
                         &target.texture,
                         self.maker.presentation(),
                     )
@@ -1197,8 +1205,7 @@ impl<'a, P: FramePresenter> Producer<'a, P> {
             .flatten();
         self.last_scope_frame = Some(n);
         self.submit_video(encoder, n, tick, target.slot, false, readback)?;
-        let pic = self.picture.clone();
-        self.maybe_emit_scope(&pic, false)
+        self.maybe_emit_scope(&picture, false)
     }
 
     fn ram_preview(&mut self, n: usize) -> Result<(), Gone> {
@@ -1263,19 +1270,20 @@ impl<'a, P: FramePresenter> Producer<'a, P> {
                 })
             })
             .clone();
+        let picture = self.ensure_picture();
         let mut encoder = device.create_command_encoder(&Default::default());
         let render_start = Instant::now();
         self.maker.set_play_mode(false);
         let drawn = self
             .maker
-            .render(&mut encoder, n, &self.picture)
+            .render(&mut encoder, n, &picture)
             .map_err(|e| e.to_string())
             .and_then(|_| {
                 self.blit
                     .encode(
                         device,
                         &mut encoder,
-                        &self.picture,
+                        &picture,
                         &ram_tex,
                         self.maker.presentation(),
                     )
@@ -1451,38 +1459,32 @@ impl<'a, P: FramePresenter> Producer<'a, P> {
     fn cached(&mut self, n: usize) -> Result<(), Gone> {
         if n == 0 {
             self.cache = None;
-            let opened = self.scheduler.cache().map(|path| {
-                backend_for(self.importer).and_then(|backend| {
-                    FrameSource::open(path, backend, 0.0, true).map_err(|e| e.to_string())
-                })
-            });
-            match opened {
-                Some(Ok(source)) => self.cache = Some(source),
-                Some(Err(e)) => {
+            let Some(path) = self.scheduler.cache() else {
+                self.fail("a cached play without a pre-render".into(), None);
+                return Ok(());
+            };
+            match backend_for(self.importer).and_then(|backend| {
+                FrameSource::open(path, backend, 0.0, true).map_err(|e| e.to_string())
+            }) {
+                Ok(source) => self.cache = Some(source),
+                Err(e) => {
                     self.fail(format!("the pre-render's decoder: {e}"), None);
-                    return Ok(());
-                }
-                None => {
-                    self.fail("a cached play without a pre-render".into(), None);
                     return Ok(());
                 }
             }
         }
-        let next = match self.cache.as_mut() {
-            Some(source) => source.try_next(),
-            None => {
-                self.fail(format!("cached frame {n} without a pre-render open"), None);
-                return Ok(());
-            }
-        };
-        let frame = match next {
-            Ok(Some(frame)) => frame,
-            Ok(None) => {
+        let frame = match self.cache.as_mut().map(FrameSource::try_next) {
+            Some(Ok(Some(frame))) => frame,
+            Some(Ok(None)) => {
                 self.fail(format!("the pre-render ends before frame {n}"), None);
                 return Ok(());
             }
-            Err(e) => {
+            Some(Err(e)) => {
                 self.fail(format!("cached frame {n}: {e}"), None);
+                return Ok(());
+            }
+            None => {
+                self.fail(format!("cached frame {n} without a pre-render open"), None);
                 return Ok(());
             }
         };
@@ -1490,8 +1492,8 @@ impl<'a, P: FramePresenter> Producer<'a, P> {
         let Some(target) = self.acquire()? else {
             return Ok(());
         };
-        let gpu = self.gpu;
-        let device = &gpu.device;
+        let cached_picture = self.ensure_cached_picture();
+        let device = &self.gpu.device;
         let lease = match self.importer.import_surface(device, frame.surface, info) {
             Ok(lease) => lease,
             Err(e) => {
@@ -1512,12 +1514,12 @@ impl<'a, P: FramePresenter> Producer<'a, P> {
             &mut encoder,
             &lease.planes,
             &conversion,
-            &self.cached_picture,
+            &cached_picture,
         );
         if let Err(e) = self.blit.encode(
             device,
             &mut encoder,
-            &self.cached_picture,
+            &cached_picture,
             &target.texture,
             Presentation::Sdr,
         ) {

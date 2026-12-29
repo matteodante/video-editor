@@ -748,7 +748,7 @@ fn two_tier_node_cache_ssd_hits_in_one_encoder_do_not_alias() {
 
     let dir = std::env::temp_dir().join(format!("ve_ssd_alias_test_{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
-    let mut disk = DiskCache::open(DiskCacheConfig::with_dir(&dir, 4 * 1024 * 1024)).expect("disk");
+    let disk = DiskCache::open(DiskCacheConfig::with_dir(&dir, 4 * 1024 * 1024)).expect("disk");
     let hash_red = ContentHash([1u8; 32]);
     let hash_blue = ContentHash([2u8; 32]);
     let red_bytes: Vec<u8> = (0..(w * h)).flat_map(|_| [240u8, 20, 20, 255]).collect();

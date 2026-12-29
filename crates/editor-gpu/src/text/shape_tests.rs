@@ -161,7 +161,7 @@ fn paint(
     draws: Vec<TextDraw>,
     (width, height): (u32, u32),
 ) -> Pixels {
-    assert_eq!(painter.format, wgpu::TextureFormat::Rgba32Float);
+    assert_eq!(painter.pipelines.format, wgpu::TextureFormat::Rgba32Float);
     let picture = painter
         .paint(
             &gpu.device,

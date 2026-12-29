@@ -5,8 +5,9 @@ use super::rgba_ring::{
 use super::sequence_io::StreamingWavWriter;
 use super::{
     ExportAudioCodec, ExportCodec, ExportHooks, ExportOptions, ExportProgress, ExportSummary,
-    PdcAudioCompensator, check_gpu_device_lost, composite_transparent_frame, project_has_retime,
-    project_has_reverse, sequence_audio_sidecar_path, sequence_frame_path,
+    PdcAudioCompensator, check_gpu_device_lost, composite_transparent_frame, export_decoder_limits,
+    project_has_layer_styles, project_has_retime, project_has_reverse, sequence_audio_sidecar_path,
+    sequence_frame_path,
 };
 use crate::audio_mixer::{AUDIO_MIX_RATE, AudioMixer};
 use crate::color_kit::{ColorKit, OutputTarget, Signal};
@@ -138,8 +139,10 @@ pub(super) fn export_rgba_pipeline(
     } else {
         0
     };
+    let (export_max_4k, export_decoder_ceiling) = export_decoder_limits(budget);
     let videos = Videos::new(&gpu.device, &gpu.queue, importer, video_files)
-        .with_max_decoders(budget.export_max_decoders)
+        .with_max_decoders(export_max_4k)
+        .with_weighted_decoder_ceiling(export_decoder_ceiling)
         .with_frame_cache_bytes(budget.export_frame_cache_bytes)
         .with_reverse_gop_cache_bytes(rev_cache_bytes)
         .with_decoder_surface_cap(budget.decoder_surface_cap)
@@ -166,24 +169,27 @@ pub(super) fn export_rgba_pipeline(
         require_providers: false,
     };
     let pool = compositor.pool().clone();
-    let effects = crate::kits::Effects::with_pool_and_color_spaces(
-        &gpu.device,
-        canvas_format,
-        working,
+    let shared = crate::playback::shared_pipelines(gpu, canvas_format, working).map_err(|e| e.0)?;
+    let styler = project_has_layer_styles(project)
+        .then(|| editor_gpu::styles::LayerStyler::new(&gpu.device, canvas_format, pool.clone()))
+        .transpose()?;
+    let effects = crate::playback::SharedEffects::for_export(
+        &shared,
         pool.clone(),
         hooks.color_spaces.clone(),
-    )?;
+        styler,
+    );
     let effect_plan = |fx: &[editor_core::effects::Effect], w: f64, h: f64, t: f64| {
         crate::kits::plan_effects_for_color(color, fx, w, h, t)
     };
     let effect_kit = effects.kit_with_plan(&effect_plan);
-    let texts = match hooks.font_book.clone() {
-        Some(book) => crate::kits::Texts::with_font_book(&gpu.device, canvas_format, book),
-        None => crate::kits::Texts::new(&gpu.device, canvas_format),
-    };
+    let fonts = hooks
+        .font_book
+        .clone()
+        .unwrap_or_else(|| crate::fonts::BundledFontBook::shared().clone());
+    let texts = crate::playback::SharedTexts::from_shared(&shared, fonts);
     let text_kit = texts.kit(&gpu.queue);
-    let transitions =
-        crate::kits::Transitions::with_pool(&gpu.device, canvas_format, working, pool.clone())?;
+    let transitions = shared.transitions_for_export(pool.clone());
     let transition_kit = transitions.kit();
     let scene_passes =
         crate::render_graph::PersistentScenePasses::new(canvas_format, working, pool.clone());

@@ -3,9 +3,7 @@ use crate::render_graph::cache::{
     RenderGraphDiagnostics, TwoTierNodeCache, read_media_fingerprint,
 };
 use crate::render_graph::precomp::NestedScenes;
-use crate::scene::{
-    FrameDrawer, LayerFinishOptions, MatteInput, PlacedLayer, ResolvedLayer, Source,
-};
+use crate::scene::{FrameDrawer, LayerFinishOptions, MatteInput, PlacedLayer, Source};
 use editor_core::compose::{Scene, canvas_placement, layer_opacity};
 use editor_core::project::{AdjustmentLayer, Content, Draw, Layer, TransitionDraw};
 use editor_core::render_plan::{
@@ -218,15 +216,13 @@ fn ensure_draws<'m, 'a>(
     omit_guide_layers: bool,
 ) -> &'m [Draw<'a>] {
     let key = (comp_id.map(str::to_owned), frame);
-    if !draws_cache.contains_key(&key) {
-        let draws = if omit_guide_layers {
+    draws_cache.entry(key).or_insert_with(|| {
+        if omit_guide_layers {
             scene.timeline.draws_for_export(frame)
         } else {
             scene.timeline.draws_at(frame)
-        };
-        draws_cache.insert(key.clone(), draws);
-    }
-    &draws_cache[&key]
+        }
+    })
 }
 
 fn lookup_cached_node(
@@ -235,8 +231,7 @@ fn lookup_cached_node(
     diag: &mut RenderGraphDiagnostics,
     hash: ContentHash,
 ) -> Option<Picture> {
-    let cache = drawer.node_cache?;
-    cache.lookup(
+    drawer.node_cache?.lookup(
         drawer.device,
         encoder,
         drawer.compositor.pool(),
@@ -253,19 +248,18 @@ fn store_cached_node(
     picture: &Picture,
     size: (u32, u32),
 ) {
-    let Some(cache) = drawer.node_cache else {
-        return;
-    };
-    cache.store(
-        drawer.device,
-        encoder,
-        drawer.compositor,
-        hash,
-        picture,
-        size.0,
-        size.1,
-        drawer.format,
-    );
+    if let Some(cache) = drawer.node_cache {
+        cache.store(
+            drawer.device,
+            encoder,
+            drawer.compositor,
+            hash,
+            picture,
+            size.0,
+            size.1,
+            drawer.format,
+        );
+    }
 }
 
 impl<'d, 'a, 'k, 'g> ExecContext<'d, 'a, 'k, 'g> {
@@ -453,15 +447,16 @@ impl<'d, 'a, 'k, 'g> ExecContext<'d, 'a, 'k, 'g> {
         if self.drawer.node_cache.is_none() {
             return Ok(raw);
         }
-        let mut prepared = Vec::with_capacity(raw.len());
+        let mut placed = Vec::with_capacity(raw.len());
         for (placement, source) in raw {
             let mask = self.drawer.rasterize_mask(&placement.masks, canvas)?;
-            prepared.push((placement, source, mask));
+            placed.push(PlacedLayer {
+                placement,
+                source,
+                mask,
+            });
         }
-        let resolved: Vec<ResolvedLayer<'_>> = prepared
-            .iter()
-            .map(|(p, s, m)| Ok((p.clone(), self.drawer.resolve_source(s)?, m.as_deref())))
-            .collect::<Result<_, String>>()?;
+        let resolved = self.drawer.resolve(&placed)?;
 
         let target = self.drawer.compositor.pool().take(
             self.drawer.device,
@@ -646,10 +641,7 @@ impl<'d, 'a, 'k, 'g> ExecContext<'d, 'a, 'k, 'g> {
             for (placement, _) in &mut pre_blend {
                 placement.blend_mode = 0;
             }
-            let pic = match pre_blend.as_slice() {
-                [drawn] => drawer.place_on_canvas(encoder, drawn, size)?,
-                _ => drawer.flush_layers_to_picture(encoder, &pre_blend, size)?,
-            };
+            let pic = self.place_cacheable_on_canvas(encoder, &pre_blend, size)?;
             self.store_cached(encoder, hash, &pic, size);
             return Ok(vec![(
                 full_canvas_placement(size, layer.blend_mode),
@@ -657,6 +649,58 @@ impl<'d, 'a, 'k, 'g> ExecContext<'d, 'a, 'k, 'g> {
             )]);
         }
         Ok(finished)
+    }
+
+    fn render_placed_to_target(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        label: &str,
+        size: (u32, u32),
+        placed: &[PlacedLayer],
+    ) -> Result<Picture, String> {
+        let refs = self.drawer.resolve(placed)?;
+        let target = self.drawer.compositor.pool().take(
+            self.drawer.device,
+            label,
+            size,
+            self.drawer.format,
+            self.target_usage(),
+        );
+        self.drawer.compositor.encode_picture_layers(
+            self.drawer.device,
+            encoder,
+            target.texture(),
+            &refs,
+        );
+        Ok(Picture::from_pooled(target))
+    }
+
+    fn place_cacheable_on_canvas(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        raw: &[(LayerPlacement, Source)],
+        size: (u32, u32),
+    ) -> Result<Rc<Picture>, String> {
+        if let [drawn] = raw
+            && let Some(picture) = self.drawer.covering_picture((&drawn.0, &drawn.1), size)
+            && picture.texture().is_some_and(|t| {
+                t.usage().contains(wgpu::TextureUsages::COPY_SRC)
+                    && t.format() == self.drawer.format
+            })
+        {
+            return Ok(Rc::new(picture));
+        }
+        let mut placed = Vec::with_capacity(raw.len());
+        for (placement, source) in raw {
+            let mask = self.drawer.rasterize_mask(&placement.masks, size)?;
+            placed.push(PlacedLayer {
+                placement: placement.clone(),
+                source: source.clone(),
+                mask,
+            });
+        }
+        let pic = self.render_placed_to_target(encoder, "render-graph layer", size, &placed)?;
+        Ok(Rc::new(pic))
     }
 
     /// What `layer` draws on `scene` at `frame` before its track matte, effects and styles: its nested composition's
@@ -708,21 +752,12 @@ impl<'d, 'a, 'k, 'g> ExecContext<'d, 'a, 'k, 'g> {
                         {
                             direct
                         } else {
-                            let refs = self.drawer.resolve(&children)?;
-                            let target = self.drawer.compositor.pool().take(
-                                self.drawer.device,
+                            let sub_pic = self.render_placed_to_target(
+                                encoder,
                                 "sub-composition-3d",
                                 inner_size,
-                                self.drawer.format,
-                                self.target_usage(),
-                            );
-                            self.drawer.compositor.encode_picture_layers(
-                                self.drawer.device,
-                                encoder,
-                                target.texture(),
-                                &refs,
-                            );
-                            let sub_pic = Picture::from_pooled(target);
+                                &children,
+                            )?;
                             self.store_cached(encoder, sub_hash, &sub_pic, inner_size);
                             sub_pic
                         }
@@ -771,21 +806,12 @@ impl<'d, 'a, 'k, 'g> ExecContext<'d, 'a, 'k, 'g> {
                         {
                             direct
                         } else {
-                            let refs = self.drawer.resolve(&placed)?;
-                            let target = self.drawer.compositor.pool().take(
-                                self.drawer.device,
+                            let sub_pic = self.render_placed_to_target(
+                                encoder,
                                 "sub-composition",
                                 inner_size,
-                                self.drawer.format,
-                                self.target_usage(),
-                            );
-                            self.drawer.compositor.encode_picture_layers(
-                                self.drawer.device,
-                                encoder,
-                                target.texture(),
-                                &refs,
-                            );
-                            let sub_pic = Picture::from_pooled(target);
+                                &placed,
+                            )?;
                             self.store_cached(encoder, sub_hash, &sub_pic, inner_size);
                             sub_pic
                         }

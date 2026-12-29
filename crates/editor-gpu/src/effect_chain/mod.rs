@@ -1,17 +1,18 @@
 mod data_cache;
+mod pipelines;
 mod registry;
 mod separable;
 #[cfg(test)]
 mod tests;
 
+pub use pipelines::EffectChainPipelines;
 pub use registry::*;
 
 use crate::compositing::Picture;
-use crate::input_color::{ColorSpaceRegistry, InputColorPass, InputColorSpace};
+use crate::input_color::{ColorSpaceRegistry, InputColorSpace};
 use crate::pool::TexturePool;
 use crate::working::{self, WorkingFormat};
 use data_cache::DataTextureCache;
-use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 const COLOR_BATCH: &str = include_str!("wgsl/color-batch.wgsl");
@@ -70,43 +71,32 @@ pub enum ChainPass<'a> {
     },
 }
 
-struct Stage {
-    pipeline: wgpu::RenderPipeline,
-    layout: wgpu::BindGroupLayout,
-    uniform_size: u64,
-    data: Option<DataBinding>,
+pub(super) struct Stage {
+    pub(super) pipeline: wgpu::RenderPipeline,
+    pub(super) layout: wgpu::BindGroupLayout,
+    pub(super) uniform_size: u64,
+    pub(super) data: Option<DataBinding>,
 }
 
-struct ComputeStage {
-    pipeline: wgpu::ComputePipeline,
-    layout: wgpu::BindGroupLayout,
-    uniform_size: u64,
+pub(super) struct ComputeStage {
+    pub(super) pipeline: wgpu::ComputePipeline,
+    pub(super) layout: wgpu::BindGroupLayout,
+    pub(super) uniform_size: u64,
 }
 
-struct LookStage {
-    pipeline: wgpu::RenderPipeline,
-    layout: wgpu::BindGroupLayout,
+pub(super) struct LookStage {
+    pub(super) pipeline: wgpu::RenderPipeline,
+    pub(super) layout: wgpu::BindGroupLayout,
 }
 
 pub struct EffectChain {
-    format: wgpu::TextureFormat,
-    working: WorkingFormat,
-    sampler: wgpu::Sampler,
-    effects: HashMap<&'static str, Stage>,
-    compute_effects: HashMap<&'static str, ComputeStage>,
-    separable: separable::SeparableStages,
-    batch: Stage,
-    look: LookStage,
-    input_color: InputColorPass,
+    pipelines: Arc<EffectChainPipelines>,
     color_spaces: Arc<ColorSpaceRegistry>,
-    load_layout: wgpu::BindGroupLayout,
-    sanitize_in: wgpu::RenderPipeline,
-    sanitize: wgpu::RenderPipeline,
     data_cache: Mutex<DataTextureCache>,
     pool: TexturePool,
 }
 
-fn stage(
+pub(super) fn stage(
     device: &wgpu::Device,
     label: &str,
     source: &str,
@@ -212,7 +202,7 @@ fn stage(
     })
 }
 
-fn compute_stage(
+pub(super) fn compute_stage(
     device: &wgpu::Device,
     label: &str,
     source: &str,
@@ -288,7 +278,10 @@ fn compute_stage(
     })
 }
 
-fn look_stage(device: &wgpu::Device, working: WorkingFormat) -> Result<LookStage, String> {
+pub(super) fn look_stage(
+    device: &wgpu::Device,
+    working: WorkingFormat,
+) -> Result<LookStage, String> {
     let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
         label: Some("look pass"),
         entries: &[
@@ -409,84 +402,10 @@ fn convert_pipeline(
     })
 }
 
-impl EffectChain {
-    /// `format` is the format of the pictures the chain returns; `working` is the precision it keeps between its
-    /// passes.
-    pub fn new(
-        device: &wgpu::Device,
-        format: wgpu::TextureFormat,
-        working: WorkingFormat,
-    ) -> Result<Self, String> {
-        Self::with_pool(device, format, working, TexturePool::default())
-    }
-
-    pub fn with_pool(
-        device: &wgpu::Device,
-        format: wgpu::TextureFormat,
-        working: WorkingFormat,
-        pool: TexturePool,
-    ) -> Result<Self, String> {
-        Self::with_pool_and_color_spaces(
-            device,
-            format,
-            working,
-            pool,
-            Arc::new(ColorSpaceRegistry::with_defaults()),
-        )
-    }
-
-    pub fn with_pool_and_color_spaces(
-        device: &wgpu::Device,
-        format: wgpu::TextureFormat,
-        working: WorkingFormat,
-        pool: TexturePool,
-        color_spaces: Arc<ColorSpaceRegistry>,
-    ) -> Result<Self, String> {
-        enum Built {
-            Render(Stage),
-            Compute(ComputeStage),
-        }
-        let built = crate::compile::build_each(EFFECT_SHADERS, |s| {
-            if s.compute {
-                compute_stage(device, s.id, s.source, s.entry, s.uniform_size, working)
-                    .map(Built::Compute)
-            } else {
-                stage(
-                    device,
-                    s.id,
-                    s.source,
-                    s.entry,
-                    s.uniform_size,
-                    s.data,
-                    working,
-                )
-                .map(Built::Render)
-            }
-        });
-        let mut effects = HashMap::new();
-        let mut compute_effects = HashMap::new();
-        for (s, built) in EFFECT_SHADERS.iter().zip(built) {
-            match built? {
-                Built::Render(stage) => {
-                    effects.insert(s.id, stage);
-                }
-                Built::Compute(stage) => {
-                    compute_effects.insert(s.id, stage);
-                }
-            }
-        }
-        let separable = separable::SeparableStages::new(device, working)?;
-        let batch = stage(
-            device,
-            "colour batch",
-            COLOR_BATCH,
-            "colorBatchFragment",
-            BATCH_UNIFORM_SIZE,
-            None,
-            working,
-        )?;
-        let look = look_stage(device, working)?;
-        let input_color = InputColorPass::new(device, working);
+impl EffectChainPipelines {
+    /// Builds the lightweight base pipelines (`sanitize` + sampler) for `(device, format, working)`.
+    /// All effect, separable, batch, look, and input-color shaders compile lazily on first use.
+    pub fn new(device: &wgpu::Device, format: wgpu::TextureFormat, working: WorkingFormat) -> Self {
         let load_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("effect chain load"),
             entries: &[wgpu::BindGroupLayoutEntry {
@@ -523,23 +442,63 @@ impl EffectChain {
             min_filter: wgpu::FilterMode::Linear,
             ..Default::default()
         });
-        Ok(Self {
+        Self::from_base(format, working, sampler, load_layout, sanitize_in, sanitize)
+    }
+}
+
+impl EffectChain {
+    /// `format` is the format of the pictures the chain returns; `working` is the precision it keeps between its
+    /// passes.
+    pub fn new(
+        device: &wgpu::Device,
+        format: wgpu::TextureFormat,
+        working: WorkingFormat,
+    ) -> Result<Self, String> {
+        Self::with_pool(device, format, working, TexturePool::default())
+    }
+
+    pub fn with_pool(
+        device: &wgpu::Device,
+        format: wgpu::TextureFormat,
+        working: WorkingFormat,
+        pool: TexturePool,
+    ) -> Result<Self, String> {
+        Self::with_pool_and_color_spaces(
+            device,
             format,
             working,
-            sampler,
-            effects,
-            compute_effects,
-            separable,
-            batch,
-            look,
-            input_color,
+            pool,
+            Arc::new(ColorSpaceRegistry::with_defaults()),
+        )
+    }
+
+    pub fn with_pool_and_color_spaces(
+        device: &wgpu::Device,
+        format: wgpu::TextureFormat,
+        working: WorkingFormat,
+        pool: TexturePool,
+        color_spaces: Arc<ColorSpaceRegistry>,
+    ) -> Result<Self, String> {
+        let pipelines = Arc::new(EffectChainPipelines::new(device, format, working));
+        Ok(Self::with_shared_pipelines(pipelines, pool, color_spaces))
+    }
+
+    /// Creates a lightweight `EffectChain` backed by shared device-keyed [`EffectChainPipelines`].
+    pub fn with_shared_pipelines(
+        pipelines: Arc<EffectChainPipelines>,
+        pool: TexturePool,
+        color_spaces: Arc<ColorSpaceRegistry>,
+    ) -> Self {
+        Self {
+            pipelines,
             color_spaces,
-            load_layout,
-            sanitize_in,
-            sanitize,
             data_cache: Mutex::new(DataTextureCache::new()),
             pool,
-        })
+        }
+    }
+
+    pub fn pipelines(&self) -> &Arc<EffectChainPipelines> {
+        &self.pipelines
     }
 
     pub fn color_spaces(&self) -> &Arc<ColorSpaceRegistry> {
@@ -551,8 +510,13 @@ impl EffectChain {
     }
 
     pub fn clear_data_cache(&mut self) {
+        self.trim_data_cache();
+    }
+
+    /// Drops cached LUT / curve data textures through a shared reference (used by idle sweeps).
+    pub fn trim_data_cache(&self) {
         self.data_cache
-            .get_mut()
+            .lock()
             .unwrap_or_else(|e| e.into_inner())
             .clear();
     }
@@ -565,12 +529,13 @@ impl EffectChain {
         size: (u32, u32),
         space: &dyn InputColorSpace,
     ) -> Result<Picture, String> {
-        self.input_color
+        self.pipelines
+            .input_color(device)
             .apply(device, encoder, &self.pool, source, size, space)
     }
 
     pub fn has(&self, kind: &str) -> bool {
-        self.effects.contains_key(kind) || self.compute_effects.contains_key(kind)
+        EffectChainPipelines::has(kind)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -584,6 +549,7 @@ impl EffectChain {
         grid_3d: ChainDataTexture<'_>,
         shaper_2d: Option<ChainDataTexture<'_>>,
     ) -> Result<Picture, String> {
+        let look = self.pipelines.look(device)?;
         let mut cache = self.data_cache.lock().map_err(|_| "data cache poisoned")?;
         let grid_view = cache.get_or_upload(device, encoder, &grid_3d)?;
         let shaper_view = match shaper_2d {
@@ -622,12 +588,14 @@ impl EffectChain {
             device,
             "look picture",
             size,
-            working::texture_format(self.working),
-            wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+            working::texture_format(self.pipelines.working),
+            wgpu::TextureUsages::RENDER_ATTACHMENT
+                | wgpu::TextureUsages::TEXTURE_BINDING
+                | wgpu::TextureUsages::COPY_SRC,
         );
         let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("look pass"),
-            layout: &self.look.layout,
+            layout: &look.layout,
             entries: &[
                 wgpu::BindGroupEntry {
                     binding: 0,
@@ -647,7 +615,7 @@ impl EffectChain {
                 },
             ],
         });
-        Self::pass(encoder, out.view(), &self.look.pipeline, &group, 3);
+        Self::pass(encoder, out.view(), &look.pipeline, &group, 3);
         Ok(Picture::from_pooled(out))
     }
 
@@ -687,7 +655,9 @@ impl EffectChain {
         size: (u32, u32),
         passes: &[ChainPass<'_>],
     ) -> Result<Picture, String> {
-        let usage = wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING;
+        let usage = wgpu::TextureUsages::RENDER_ATTACHMENT
+            | wgpu::TextureUsages::TEXTURE_BINDING
+            | wgpu::TextureUsages::COPY_SRC;
         let has_compute = passes
             .iter()
             .any(|p| matches!(p, ChainPass::Compute { .. }));
@@ -699,7 +669,7 @@ impl EffectChain {
         let load = |view: &wgpu::TextureView| {
             device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some("effect chain load"),
-                layout: &self.load_layout,
+                layout: &self.pipelines.load_layout,
                 entries: &[wgpu::BindGroupEntry {
                     binding: 0,
                     resource: wgpu::BindingResource::TextureView(view),
@@ -709,29 +679,29 @@ impl EffectChain {
         if passes.is_empty() {
             let out = self
                 .pool
-                .take(device, "effect picture", size, self.format, usage);
+                .take(device, "effect picture", size, self.pipelines.format, usage);
             Self::pass(
                 encoder,
                 out.view(),
-                &self.sanitize,
+                &self.pipelines.sanitize,
                 &load(source.level(0)),
                 3,
             );
             return Ok(Picture::from_pooled(out));
         }
-        let work_fmt = working::texture_format(self.working);
+        let work_fmt = working::texture_format(self.pipelines.working);
         let mut ping = self
             .pool
             .take(device, "effect ping", size, work_fmt, work_usage);
         let mut pong = self
             .pool
             .take(device, "effect pong", size, work_fmt, work_usage);
-        let need_convert_in = self.format != work_fmt;
+        let need_convert_in = self.pipelines.format != work_fmt;
         if need_convert_in {
             Self::pass(
                 encoder,
                 ping.view(),
-                &self.sanitize_in,
+                &self.pipelines.sanitize_in,
                 &load(source.level(0)),
                 3,
             );
@@ -743,9 +713,7 @@ impl EffectChain {
                 ping.view()
             };
             if let ChainPass::Compute { kind, uniforms } = p {
-                let cstage = self.compute_effects.get(kind).ok_or_else(|| {
-                    format!("the compute effect `{kind}`, which v2 does not draw yet")
-                })?;
+                let cstage = self.pipelines.compute_stage(device, kind)?;
                 separable::run_compute_pass(
                     device,
                     encoder,
@@ -764,11 +732,11 @@ impl EffectChain {
             if let ChainPass::Single { kind, uniforms } = p
                 && separable::is_separable_effect(kind)
             {
-                self.separable.paint(
+                self.pipelines.separable(device)?.paint(
                     device,
                     encoder,
                     &self.pool,
-                    &self.sampler,
+                    &self.pipelines.sampler,
                     work_fmt,
                     size,
                     kind,
@@ -780,26 +748,30 @@ impl EffectChain {
                 continue;
             }
 
+            enum StageRef<'a> {
+                Borrowed(&'a Stage),
+                Owned(Arc<Stage>),
+            }
             let mut layer_view = None;
-            let (stage, uniforms, data_view) = match p {
+            let (stage_ref, uniforms, data_view) = match p {
                 ChainPass::Single { kind, uniforms } => {
-                    let s = self.effects.get(kind).ok_or_else(|| {
-                        format!("the effect `{kind}`, which v2 does not draw yet")
-                    })?;
+                    let s = self.pipelines.effect_stage(device, kind)?;
                     if s.data.is_some() {
                         return Err(format!("the effect `{kind}` requires a data texture"));
                     }
-                    (s, *uniforms, None)
+                    (StageRef::Owned(s), *uniforms, None)
                 }
-                ChainPass::Batch { uniforms } => (&self.batch, *uniforms, None),
+                ChainPass::Batch { uniforms } => (
+                    StageRef::Borrowed(self.pipelines.batch(device)?),
+                    *uniforms,
+                    None,
+                ),
                 ChainPass::Data {
                     kind,
                     uniforms,
                     data,
                 } => {
-                    let s = self.effects.get(kind).ok_or_else(|| {
-                        format!("the effect `{kind}`, which v2 does not draw yet")
-                    })?;
+                    let s = self.pipelines.effect_stage(device, kind)?;
                     if s.data != Some(data.dimension) {
                         return Err(format!("data texture dimension mismatch for `{kind}`"));
                     }
@@ -808,7 +780,7 @@ impl EffectChain {
                         .lock()
                         .map_err(|_| "data cache poisoned")?
                         .get_or_upload(device, encoder, data)?;
-                    (s, *uniforms, Some(view))
+                    (StageRef::Owned(s), *uniforms, Some(view))
                 }
                 ChainPass::Compute { .. } => unreachable!(),
                 ChainPass::Layer {
@@ -816,9 +788,7 @@ impl EffectChain {
                     uniforms,
                     layer,
                 } => {
-                    let s = self.effects.get(kind).ok_or_else(|| {
-                        format!("the effect `{kind}`, which v2 does not draw yet")
-                    })?;
+                    let s = self.pipelines.effect_stage(device, kind)?;
                     if s.data != Some(DataBinding::Layer) {
                         return Err(format!("the effect `{kind}` does not read another layer"));
                     }
@@ -834,8 +804,12 @@ impl EffectChain {
                         ));
                     }
                     layer_view = Some(layer.level(0));
-                    (s, *uniforms, None)
+                    (StageRef::Owned(s), *uniforms, None)
                 }
+            };
+            let stage: &Stage = match &stage_ref {
+                StageRef::Borrowed(s) => s,
+                StageRef::Owned(s) => s.as_ref(),
             };
             if uniforms.len() as u64 != stage.uniform_size {
                 return Err(format!(
@@ -860,7 +834,7 @@ impl EffectChain {
             let mut entries = vec![
                 wgpu::BindGroupEntry {
                     binding: 0,
-                    resource: wgpu::BindingResource::Sampler(&self.sampler),
+                    resource: wgpu::BindingResource::Sampler(&self.pipelines.sampler),
                 },
                 wgpu::BindGroupEntry {
                     binding: 1,
@@ -893,7 +867,7 @@ impl EffectChain {
             Self::pass(encoder, pong.view(), &stage.pipeline, &group, 6);
             std::mem::swap(&mut ping, &mut pong);
         }
-        if self.format == work_fmt {
+        if self.pipelines.format == work_fmt {
             // Cross-layer and separable blur/glow passes write sanitized output directly.
             let sanitized = match passes.last() {
                 Some(ChainPass::Layer { .. }) => true,
@@ -903,16 +877,28 @@ impl EffectChain {
             if sanitized {
                 return Ok(Picture::from_pooled(ping));
             }
-            Self::pass(encoder, pong.view(), &self.sanitize, &load(ping.view()), 3);
+            Self::pass(
+                encoder,
+                pong.view(),
+                &self.pipelines.sanitize,
+                &load(ping.view()),
+                3,
+            );
             Ok(Picture::from_pooled(pong))
         } else {
             let out = self
                 .pool
-                .take(device, "effect picture", size, self.format, usage);
-            Self::pass(encoder, out.view(), &self.sanitize, &load(ping.view()), 3);
+                .take(device, "effect picture", size, self.pipelines.format, usage);
+            Self::pass(
+                encoder,
+                out.view(),
+                &self.pipelines.sanitize,
+                &load(ping.view()),
+                3,
+            );
             Ok(Picture::from_pooled(out))
         }
     }
 }
 
-const BATCH_UNIFORM_SIZE: u64 = 16 + 12 * 48;
+pub(super) const BATCH_UNIFORM_SIZE: u64 = 16 + 12 * 48;

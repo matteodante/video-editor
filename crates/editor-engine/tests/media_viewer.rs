@@ -456,20 +456,6 @@ fn gpu_viewers_take_parked_kit_sets_and_park_them_back_up_to_one_per_viewer_key(
     headless_audio();
     let gpu = Gpu::new(false).expect("gpu");
     let parked = || editor_engine::playback::parked_project_kits(&gpu);
-    let settled = || {
-        let deadline = Instant::now() + WAIT;
-        loop {
-            let (ready, warming) = parked();
-            if !warming {
-                return ready;
-            }
-            assert!(
-                Instant::now() < deadline,
-                "a kit set never finished compiling"
-            );
-            std::thread::sleep(Duration::from_millis(5));
-        }
-    };
     let color_spaces = || Arc::new(ColorSpaceRegistry::with_defaults());
     editor_engine::playback::prewarm_project_kits(&gpu, color_spaces()).expect("prewarm");
     assert_eq!(parked(), (1, false));
@@ -479,21 +465,21 @@ fn gpu_viewers_take_parked_kit_sets_and_park_them_back_up_to_one_per_viewer_key(
     for _ in 0..3 {
         open.push(viewer(&gpu, &spec));
         assert_eq!(
-            settled(),
-            1,
-            "taking the last set compiles the next in the background"
+            parked(),
+            (1, false),
+            "viewers share the single immutable device pipeline set with zero background refills"
         );
     }
     drop(open);
-    assert_eq!(settled(), 3, "closing parks them back, one per viewer key");
+    assert_eq!(parked(), (1, false));
     let fourth = viewer(&gpu, &spec);
     assert_eq!(
         parked(),
-        (2, false),
-        "a parked set is taken, nothing compiles"
+        (1, false),
+        "a fourth viewer reuses the shared pipeline set without compiling"
     );
     drop(fourth);
-    assert_eq!(parked(), (3, false));
+    assert_eq!(parked(), (1, false));
 
     let other = Gpu::new(false).expect("a second device");
     editor_engine::playback::prewarm_project_kits(&other, color_spaces()).expect("prewarm");

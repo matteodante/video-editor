@@ -1,5 +1,4 @@
 use crate::compositing::Picture;
-use crate::compositing::masks::MaskRaster;
 use crate::pool::TexturePool;
 use editor_types::compose::MaskSet;
 use editor_types::text::{
@@ -7,6 +6,7 @@ use editor_types::text::{
 };
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
+use std::sync::Arc;
 use vello_gpu::kurbo::{
     self, Affine, BezPath, Cap, Join, Rect, RoundedRect, Shape as _, Stroke, StrokeOpts,
 };
@@ -15,8 +15,12 @@ use vello_gpu::peniko::{Color, ColorStop, Fill, Gradient};
 mod blur;
 mod color;
 mod image;
+mod pipelines;
 #[cfg(test)]
 mod shape_tests;
+
+pub use pipelines::TextPainterPipelines;
+use pipelines::{Pass, Vello};
 
 const MAX_DEPTHS: usize = 8;
 /// What the blurred groups' pages keep between frames: one 4K page and its blur.
@@ -368,16 +372,6 @@ fn fs(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
 }
 ";
 
-struct Vello {
-    renderer: vello_gpu::Renderer,
-    resources: vello_gpu::Resources,
-}
-
-struct Pass {
-    layout: wgpu::BindGroupLayout,
-    pipeline: wgpu::RenderPipeline,
-}
-
 struct CachedPicture {
     key: u64,
     bytes: usize,
@@ -385,12 +379,7 @@ struct CachedPicture {
 }
 
 pub struct TextPainter {
-    format: wgpu::TextureFormat,
-    straighten: Pass,
-    shadow_blur: Pass,
-    lay: Pass,
-    blur: blur::BlurPasses,
-    masks: MaskRaster,
+    pipelines: Arc<TextPainterPipelines>,
     pool: TexturePool,
     /// Deferred-recycle pool for output pictures and rasterized masks returned to callers:
     /// `TextPainter` submits its own command encoders immediately, so dropped outputs stay
@@ -406,6 +395,14 @@ pub struct TextPainter {
     /// Brackets every command buffer the painter submits with GPU timestamps
     #[cfg(test)]
     timer: Option<shape_tests::Timer>,
+}
+
+impl Drop for TextPainter {
+    fn drop(&mut self) {
+        if let Some(vello) = self.vello.take() {
+            self.pipelines.checkin_vello(vello);
+        }
+    }
 }
 
 /// What drawing a shape into a vello scene needs beyond the scene: the bitmap glyphs' textures, bound for the render
@@ -651,100 +648,15 @@ fn blur_passes(shadow: &Shadow) -> Vec<[f32; 4]> {
 
 impl TextPainter {
     pub fn new(device: &wgpu::Device, format: wgpu::TextureFormat) -> Self {
+        Self::with_shared_pipelines(Arc::new(TextPainterPipelines::new(device, format)))
+    }
+
+    /// Creates a lightweight `TextPainter` sharing device-keyed pipelines and a pooled
+    /// [`vello_gpu::Renderer`] via `pipelines`.
+    pub fn with_shared_pipelines(pipelines: Arc<TextPainterPipelines>) -> Self {
         let pool = TexturePool::with_budget_bytes(64 * 1024 * 1024);
-        let pass = |label: &str, wgsl: &str, uniform: bool, target: wgpu::ColorTargetState| {
-            let mut entries = vec![wgpu::BindGroupLayoutEntry {
-                binding: 0,
-                visibility: wgpu::ShaderStages::FRAGMENT,
-                ty: wgpu::BindingType::Texture {
-                    sample_type: wgpu::TextureSampleType::Float { filterable: false },
-                    view_dimension: wgpu::TextureViewDimension::D2,
-                    multisampled: false,
-                },
-                count: None,
-            }];
-            if uniform {
-                entries.push(wgpu::BindGroupLayoutEntry {
-                    binding: 1,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Buffer {
-                        ty: wgpu::BufferBindingType::Uniform,
-                        has_dynamic_offset: false,
-                        min_binding_size: None,
-                    },
-                    count: None,
-                });
-            }
-            let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-                label: Some(label),
-                entries: &entries,
-            });
-            let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-                label: Some(label),
-                source: wgpu::ShaderSource::Wgsl(format!("{FULLSCREEN_WGSL}{wgsl}").into()),
-            });
-            let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-                label: Some(label),
-                bind_group_layouts: &[Some(&layout)],
-                immediate_size: 0,
-            });
-            let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some(label),
-                layout: Some(&pipeline_layout),
-                vertex: wgpu::VertexState {
-                    module: &module,
-                    entry_point: Some("vs"),
-                    compilation_options: Default::default(),
-                    buffers: &[],
-                },
-                fragment: Some(wgpu::FragmentState {
-                    module: &module,
-                    entry_point: Some("fs"),
-                    compilation_options: Default::default(),
-                    targets: &[Some(target)],
-                }),
-                primitive: Default::default(),
-                depth_stencil: None,
-                multisample: Default::default(),
-                multiview_mask: None,
-                cache: None,
-            });
-            Pass { layout, pipeline }
-        };
-        let plain = |format| wgpu::ColorTargetState {
-            format,
-            blend: None,
-            write_mask: wgpu::ColorWrites::ALL,
-        };
-        let over = wgpu::BlendComponent {
-            src_factor: wgpu::BlendFactor::One,
-            dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha,
-            operation: wgpu::BlendOperation::Add,
-        };
         Self {
-            format,
-            straighten: pass("text straighten", STRAIGHTEN_WGSL, false, plain(format)),
-            shadow_blur: pass(
-                "text shadow blur",
-                SHADOW_BLUR_WGSL,
-                true,
-                plain(wgpu::TextureFormat::R32Float),
-            ),
-            lay: pass(
-                "text shadow",
-                SHADOW_LAY_WGSL,
-                true,
-                wgpu::ColorTargetState {
-                    format: wgpu::TextureFormat::Rgba8Unorm,
-                    blend: Some(wgpu::BlendState {
-                        color: over,
-                        alpha: over,
-                    }),
-                    write_mask: wgpu::ColorWrites::ALL,
-                },
-            ),
-            blur: blur::BlurPasses::new(device),
-            masks: MaskRaster::new(device),
+            pipelines,
             pool,
             output_pool: TexturePool::with_deferred_recycle(128 * 1024 * 1024, 16),
             blur_pool: TexturePool::with_budget_bytes(BLUR_POOL_BYTES),
@@ -758,12 +670,21 @@ impl TextPainter {
         }
     }
 
+    pub fn pipelines(&self) -> &Arc<TextPainterPipelines> {
+        &self.pipelines
+    }
+
     pub fn clear_cache(&mut self) {
         self.cache.clear();
         self.cache_bytes = 0;
         self.images.clear();
+        self.depths.clear();
+        self.pool.clear();
         self.blur_pool.clear();
         self.output_pool.clear();
+        if let Some(vello) = self.vello.take() {
+            self.pipelines.checkin_vello(vello);
+        }
     }
 
     /// Releases dropped output textures back into the reusable output pool once the caller has
@@ -814,21 +735,9 @@ impl TextPainter {
     }
 
     fn vello(&mut self, device: &wgpu::Device, queue: &wgpu::Queue) -> &mut Vello {
-        self.vello.get_or_insert_with(|| {
-            let (renderer, resources) = vello_gpu::Renderer::new(
-                device,
-                queue,
-                &vello_gpu::RenderTargetConfig {
-                    format: wgpu::TextureFormat::Rgba8Unorm,
-                    width: 1,
-                    height: 1,
-                },
-            );
-            Vello {
-                renderer,
-                resources,
-            }
-        })
+        let pipelines = &self.pipelines;
+        self.vello
+            .get_or_insert_with(|| pipelines.checkout_vello(device, queue))
     }
 
     fn depth(
@@ -1128,7 +1037,7 @@ impl TextPainter {
             Self::fullscreen(
                 device,
                 &mut encoder,
-                &self.shadow_blur,
+                &self.pipelines.shadow_blur,
                 source,
                 Some(buffer),
                 ping[k % 2].view(),
@@ -1160,7 +1069,7 @@ impl TextPainter {
         Self::fullscreen(
             device,
             &mut encoder,
-            &self.lay,
+            &self.pipelines.lay,
             blurred,
             Some(&lay),
             drawn,
@@ -1177,7 +1086,8 @@ impl TextPainter {
         paint: &TextPaint,
         (width, height): (u32, u32),
     ) -> Result<Picture, String> {
-        let key = hash_paint(paint, width, height, self.format);
+        let format = self.pipelines.format;
+        let key = hash_paint(paint, width, height, format);
         if let Some(cached) = self.cache_get(key) {
             return Ok(cached);
         }
@@ -1293,14 +1203,14 @@ impl TextPainter {
             device,
             "text picture",
             (width, height),
-            self.format,
+            format,
             picture_usage,
         );
         let mut encoder = self.encoder(device);
         Self::fullscreen(
             device,
             &mut encoder,
-            &self.straighten,
+            &self.pipelines.straighten,
             drawn.view(),
             None,
             picture.view(),
@@ -1308,7 +1218,7 @@ impl TextPainter {
         );
         self.submit(queue, encoder);
         let out = Picture::from_pooled(picture);
-        let bytes = (width as usize) * (height as usize) * bytes_per_pixel(self.format);
+        let bytes = (width as usize) * (height as usize) * bytes_per_pixel(format);
         self.cache_insert(key, bytes, out.clone());
         Ok(out)
     }
@@ -1330,7 +1240,7 @@ impl TextPainter {
             return Ok(Some(cached));
         }
         let mut encoder = device.create_command_encoder(&Default::default());
-        let picture = self.masks.encode_with_output_pool(
+        let picture = self.pipelines.masks.encode_with_output_pool(
             device,
             &mut encoder,
             &self.pool,

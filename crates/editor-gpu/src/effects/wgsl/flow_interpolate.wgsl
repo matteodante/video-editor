@@ -5,6 +5,7 @@ struct U { W: u32, H: u32, fw: u32, fh: u32, t: f32, sig: f32, rx: f32, ry: f32,
 @group(0) @binding(3) var<storage, read> f01: array<vec2<f32>>;
 @group(0) @binding(4) var<storage, read> f10: array<vec2<f32>>;
 @group(0) @binding(5) var<storage, read> ft: array<vec4<f32>>;
+@group(0) @binding(6) var linSampler: sampler;
 
 @vertex
 fn vertexMain(@builtin(vertex_index) index: u32) -> @builtin(position) vec4f {
@@ -36,28 +37,44 @@ fn catmullRom(f: f32) -> vec4<f32> {
   return vec4<f32>(-0.5 * f3 + f2 - 0.5 * f, 1.5 * f3 - 2.5 * f2 + 1.0, -1.5 * f3 + 2.0 * f2 + 0.5 * f, 0.5 * f3 - 0.5 * f2);
 }
 
-fn texel(picture: texture_2d<f32>, x: i32, y: i32) -> vec4<f32> {
-  return textureLoad(picture, vec2<i32>(clamp(x, 0, i32(u.W) - 1), clamp(y, 0, i32(u.H) - 1)), 0);
-}
-
+// 9-tap HW-bilinear Catmull-Rom: combines the two positive center lobes (w1, w2) per axis into one
+// hardware bilinear fetch, mathematically matching 16-tap Catmull-Rom with 44% fewer fetches.
 fn colAt(picture: texture_2d<f32>, p: vec2<f32>) -> vec4<f32> {
-  let q = vec2<f32>(clamp(p.x, 0.0, f32(u.W - 1u)), clamp(p.y, 0.0, f32(u.H - 1u)));
+  let dim = vec2<f32>(f32(u.W), f32(u.H));
+  let inv = 1.0 / dim;
+  let q = clamp(p, vec2<f32>(0.0), dim - vec2<f32>(1.0));
   let base = floor(q);
   let wx = catmullRom(q.x - base.x);
   let wy = catmullRom(q.y - base.y);
-  let x = i32(base.x) - 1;
-  let y = i32(base.y) - 1;
-  var sum = vec4<f32>(0.0);
-  for (var j = 0; j < 4; j++) {
-    var row = vec4<f32>(0.0);
-    for (var i = 0; i < 4; i++) { row += wx[i] * texel(picture, x + i, y + j); }
-    sum += wy[j] * row;
-  }
-  let a = texel(picture, x + 1, y + 1);
-  let b = texel(picture, x + 2, y + 1);
-  let c = texel(picture, x + 1, y + 2);
-  let d = texel(picture, x + 2, y + 2);
-  return clamp(sum, min(min(a, b), min(c, d)), max(max(a, b), max(c, d)));
+  let wx12 = wx.y + wx.z;
+  let wy12 = wy.y + wy.z;
+  let tx = wx.z / max(wx12, 1e-6);
+  let ty = wy.z / max(wy12, 1e-6);
+  let u0 = (base.x - 0.5) * inv.x;
+  let u1 = (base.x + tx + 0.5) * inv.x;
+  let u2 = (base.x + 2.5) * inv.x;
+  let v0 = (base.y - 0.5) * inv.y;
+  let v1 = (base.y + ty + 0.5) * inv.y;
+  let v2 = (base.y + 2.5) * inv.y;
+
+  let s00 = textureSampleLevel(picture, linSampler, vec2<f32>(u0, v0), 0.0);
+  let s10 = textureSampleLevel(picture, linSampler, vec2<f32>(u1, v0), 0.0);
+  let s20 = textureSampleLevel(picture, linSampler, vec2<f32>(u2, v0), 0.0);
+  let s01 = textureSampleLevel(picture, linSampler, vec2<f32>(u0, v1), 0.0);
+  let s11 = textureSampleLevel(picture, linSampler, vec2<f32>(u1, v1), 0.0);
+  let s21 = textureSampleLevel(picture, linSampler, vec2<f32>(u2, v1), 0.0);
+  let s02 = textureSampleLevel(picture, linSampler, vec2<f32>(u0, v2), 0.0);
+  let s12 = textureSampleLevel(picture, linSampler, vec2<f32>(u1, v2), 0.0);
+  let s22 = textureSampleLevel(picture, linSampler, vec2<f32>(u2, v2), 0.0);
+
+  let r0 = wx.x * s00 + wx12 * s10 + wx.w * s20;
+  let r1 = wx.x * s01 + wx12 * s11 + wx.w * s21;
+  let r2 = wx.x * s02 + wx12 * s12 + wx.w * s22;
+  let sum = wy.x * r0 + wy12 * r1 + wy.w * r2;
+
+  let lo = min(min(min(s11, s10), min(s12, s01)), s21);
+  let hi = max(max(max(s11, s10), max(s12, s01)), s21);
+  return clamp(sum, lo, hi);
 }
 
 fn round_half(value: vec4f) -> vec4f {

@@ -1,16 +1,23 @@
+#[path = "staging.rs"]
+mod staging;
+
 use crate::disk_cache::{DiskCache, DiskCacheConfig, format_tag};
 use editor_core::render_plan::{COLOR_CONFIG_FINGERPRINT_KEY, ContentHash, MediaFingerprint};
 use editor_gpu::compositing::{Compositor, LayerPlacement, Picture};
 use editor_gpu::pool::{TexturePool, texture_bytes};
 use editor_types::compose::MaskSet;
+use staging::MAX_LIVE_STAGING_BUFFERS;
+pub use staging::StagingPoolStats;
+#[doc(hidden)]
+pub use staging::{PooledStagingBuffer, StagingBufferPool};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant, UNIX_EPOCH};
 
 const MEDIA_FINGERPRINT_TTL: Duration = Duration::from_secs(2);
-const MAX_IN_FLIGHT_DISK_MAPS: usize = 16;
-const DISK_WRITER_QUEUE_CAP: usize = 16;
+const DISK_WRITER_QUEUE_CAP: usize = MAX_LIVE_STAGING_BUFFERS;
 
 pub(crate) fn read_media_fingerprint(path: &Path) -> Option<MediaFingerprint> {
     if path
@@ -118,7 +125,8 @@ struct PendingDiskWrite {
     format: wgpu::TextureFormat,
     row_stride: u32,
     bpp: u32,
-    buffer: wgpu::Buffer,
+    used_bytes: u64,
+    buffer: PooledStagingBuffer,
 }
 
 struct MappingDiskWrite {
@@ -128,7 +136,8 @@ struct MappingDiskWrite {
     format: wgpu::TextureFormat,
     row_stride: u32,
     bpp: u32,
-    buffer: wgpu::Buffer,
+    used_bytes: u64,
+    buffer: PooledStagingBuffer,
     rx: mpsc::Receiver<Result<(), wgpu::BufferAsyncError>>,
 }
 
@@ -137,7 +146,48 @@ struct DiskWriteJob {
     width: u32,
     height: u32,
     format: wgpu::TextureFormat,
-    packed: Vec<u8>,
+    row_stride: u32,
+    bpp: u32,
+    used_bytes: u64,
+    buffer: PooledStagingBuffer,
+}
+
+fn write_mapped_job_to_disk(
+    disk: &DiskCache,
+    job: DiskWriteJob,
+    scratch: &mut Vec<u8>,
+) -> Result<(), String> {
+    let tight_row = (job.width.saturating_mul(job.bpp)) as usize;
+    let tight_total = tight_row.saturating_mul(job.height as usize);
+    let stride = job.row_stride as usize;
+    let res = {
+        let buf = job.buffer.buffer();
+        let mapped = buf
+            .slice(..job.used_bytes)
+            .get_mapped_range()
+            .map_err(|e| format!("disk writeback mapped range: {e:?}"))?;
+        if stride == tight_row {
+            match mapped.get(..tight_total) {
+                Some(slice) => disk.put(job.hash, job.width, job.height, job.format, slice),
+                None => Err("disk writeback mapped range truncated".to_owned()),
+            }
+        } else {
+            scratch.clear();
+            if scratch.capacity() < tight_total {
+                scratch.reserve(tight_total - scratch.capacity());
+            }
+            for y in 0..job.height as usize {
+                let src_off = y.saturating_mul(stride);
+                if let Some(src) = mapped.get(src_off..src_off + tight_row) {
+                    scratch.extend_from_slice(src);
+                }
+            }
+            disk.put(job.hash, job.width, job.height, job.format, scratch)
+        }
+    };
+    // `mapped` view is dropped above and the buffer is genuinely mapped, so unmap before recycling.
+    job.buffer.unmap_and_recycle();
+    res.map(|_| ())
 }
 
 struct DiskWriteWorker {
@@ -146,15 +196,14 @@ struct DiskWriteWorker {
 }
 
 impl DiskWriteWorker {
-    fn spawn(disk: Arc<Mutex<DiskCache>>) -> Option<Self> {
+    fn spawn(disk: Arc<DiskCache>) -> Option<Self> {
         let (tx, rx) = mpsc::sync_channel::<DiskWriteJob>(DISK_WRITER_QUEUE_CAP);
         let handle = std::thread::Builder::new()
             .name("render-graph-disk-cache".into())
             .spawn(move || {
+                let mut scratch = Vec::new();
                 while let Ok(job) = rx.recv() {
-                    if let Ok(mut guard) = disk.lock() {
-                        let _ = guard.put(job.hash, job.width, job.height, job.format, &job.packed);
-                    }
+                    let _ = write_mapped_job_to_disk(&disk, job, &mut scratch);
                 }
             })
             .ok()?;
@@ -165,8 +214,12 @@ impl DiskWriteWorker {
     }
 
     fn try_enqueue(&self, job: DiskWriteJob) {
-        if let Some(tx) = &self.tx {
-            let _ = tx.try_send(job);
+        if let Some(tx) = &self.tx
+            && let Err(
+                mpsc::TrySendError::Full(rejected) | mpsc::TrySendError::Disconnected(rejected),
+            ) = tx.try_send(job)
+        {
+            rejected.buffer.unmap_and_recycle();
         }
     }
 }
@@ -180,10 +233,12 @@ impl Drop for DiskWriteWorker {
     }
 }
 
-fn start_disk_map(item: PendingDiskWrite) -> MappingDiskWrite {
+fn start_disk_map(mut item: PendingDiskWrite) -> MappingDiskWrite {
+    item.buffer.begin_map();
     let (tx, rx) = mpsc::channel();
     item.buffer
-        .slice(..)
+        .buffer()
+        .slice(..item.used_bytes)
         .map_async(wgpu::MapMode::Read, move |res| {
             let _ = tx.send(res);
         });
@@ -194,44 +249,23 @@ fn start_disk_map(item: PendingDiskWrite) -> MappingDiskWrite {
         format: item.format,
         row_stride: item.row_stride,
         bpp: item.bpp,
+        used_bytes: item.used_bytes,
         buffer: item.buffer,
         rx,
     }
-}
-
-fn pack_mapped_rows(item: &MappingDiskWrite) -> Result<Vec<u8>, String> {
-    let mapped = item
-        .buffer
-        .slice(..)
-        .get_mapped_range()
-        .map_err(|e| format!("disk writeback mapped range: {e:?}"))?;
-    let tight_row = (item.width.saturating_mul(item.bpp)) as usize;
-    let stride = item.row_stride as usize;
-    let mut packed = vec![0u8; tight_row.saturating_mul(item.height as usize)];
-    for y in 0..item.height as usize {
-        let src_off = y.saturating_mul(stride);
-        let dst_off = y.saturating_mul(tight_row);
-        if let (Some(src), Some(dst)) = (
-            mapped.get(src_off..src_off + tight_row),
-            packed.get_mut(dst_off..dst_off + tight_row),
-        ) {
-            dst.copy_from_slice(src);
-        }
-    }
-    drop(mapped);
-    item.buffer.unmap();
-    Ok(packed)
 }
 
 /// Two-tier content-addressed RenderGraph node cache: bounded GPU VRAM LRU + optional LRU SSD disk cache.
 pub struct TwoTierNodeCache {
     vram_budget_bytes: u64,
     vram: Mutex<VramCache>,
+    staging_pool: StagingBufferPool,
     pending_disk: Mutex<Vec<PendingDiskWrite>>,
     mapping_disk: Mutex<Vec<MappingDiskWrite>>,
     disk_writer: Mutex<Option<DiskWriteWorker>>,
-    disk: Option<Arc<Mutex<DiskCache>>>,
+    disk: Option<Arc<DiskCache>>,
     media_fingerprints: Mutex<HashMap<PathBuf, (Instant, MediaFingerprint)>>,
+    copy_detours: AtomicU64,
 }
 
 impl TwoTierNodeCache {
@@ -239,28 +273,32 @@ impl TwoTierNodeCache {
         Self {
             vram_budget_bytes,
             vram: Mutex::new(VramCache::default()),
+            staging_pool: StagingBufferPool::default(),
             pending_disk: Mutex::new(Vec::new()),
             mapping_disk: Mutex::new(Vec::new()),
             disk_writer: Mutex::new(None),
             disk: None,
             media_fingerprints: Mutex::new(HashMap::new()),
+            copy_detours: AtomicU64::new(0),
         }
     }
 
-    pub fn with_shared_disk(vram_budget_bytes: u64, disk: Arc<Mutex<DiskCache>>) -> Self {
+    pub fn with_shared_disk(vram_budget_bytes: u64, disk: Arc<DiskCache>) -> Self {
         Self {
             vram_budget_bytes,
             vram: Mutex::new(VramCache::default()),
+            staging_pool: StagingBufferPool::default(),
             pending_disk: Mutex::new(Vec::new()),
             mapping_disk: Mutex::new(Vec::new()),
             disk_writer: Mutex::new(None),
             disk: Some(disk),
             media_fingerprints: Mutex::new(HashMap::new()),
+            copy_detours: AtomicU64::new(0),
         }
     }
 
     pub fn with_disk(vram_budget_bytes: u64, disk: DiskCache) -> Self {
-        Self::with_shared_disk(vram_budget_bytes, Arc::new(Mutex::new(disk)))
+        Self::with_shared_disk(vram_budget_bytes, Arc::new(disk))
     }
 
     pub fn open(vram_budget_bytes: u64, disk: Option<DiskCacheConfig>) -> Result<Self, String> {
@@ -271,6 +309,14 @@ impl TwoTierNodeCache {
             )),
             None => Ok(Self::with_vram_budget(vram_budget_bytes)),
         }
+    }
+
+    pub fn staging_stats(&self) -> StagingPoolStats {
+        self.staging_pool.stats()
+    }
+
+    pub fn copy_detours(&self) -> u64 {
+        self.copy_detours.load(Ordering::Relaxed)
     }
 
     pub fn clear_vram(&self) {
@@ -284,6 +330,7 @@ impl TwoTierNodeCache {
         if let Ok(mut mapping) = self.mapping_disk.lock() {
             mapping.clear();
         }
+        self.staging_pool.clear_idle();
         self.invalidate_media_fingerprints();
     }
 
@@ -349,11 +396,7 @@ impl TwoTierNodeCache {
 
     pub fn snapshot_sizes(&self) -> (u64, u64) {
         let vram_bytes = self.vram.lock().map_or(0, |g| g.total_bytes);
-        let ssd_bytes = self
-            .disk
-            .as_ref()
-            .and_then(|d| d.lock().ok())
-            .map_or(0, |d| d.stats().bytes_used);
+        let ssd_bytes = self.disk.as_ref().map_or(0, |d| d.stats().bytes_used);
         (vram_bytes, ssd_bytes)
     }
 
@@ -373,16 +416,15 @@ impl TwoTierNodeCache {
             return Some(pic);
         }
 
-        let Some(disk_mtx) = &self.disk else {
-            return None;
-        };
-        let entry = disk_mtx.lock().ok()?.get(hash)?;
+        let disk = self.disk.as_ref()?;
+        let entry = disk.get(hash)?;
         if entry.format != expected_format || entry.width == 0 || entry.height == 0 {
             return None;
         }
         let (_, bpp) = format_tag(entry.format)?;
         let usage = wgpu::TextureUsages::TEXTURE_BINDING
             | wgpu::TextureUsages::COPY_DST
+            | wgpu::TextureUsages::COPY_SRC
             | wgpu::TextureUsages::RENDER_ATTACHMENT;
         let pooled = pool.take(
             device,
@@ -396,19 +438,26 @@ impl TwoTierNodeCache {
         // executes strictly in encoder order without aliasing pixels.
         let tight_row = (entry.width.saturating_mul(bpp as u32)) as usize;
         let padded_row = tight_row.div_ceil(256) * 256;
-        let mut padded = vec![0u8; padded_row.saturating_mul(entry.height as usize)];
-        for y in 0..entry.height as usize {
-            let src = y.saturating_mul(tight_row);
-            let dst = y.saturating_mul(padded_row);
-            if let Some(row) = entry.bytes.get(src..src + tight_row) {
-                padded[dst..dst + tight_row].copy_from_slice(row);
+        let padded_owned;
+        let upload_bytes: &[u8] = if tight_row == padded_row {
+            &entry.bytes
+        } else {
+            let mut padded = vec![0u8; padded_row.saturating_mul(entry.height as usize)];
+            for y in 0..entry.height as usize {
+                let src = y.saturating_mul(tight_row);
+                let dst = y.saturating_mul(padded_row);
+                if let Some(row) = entry.bytes.get(src..src + tight_row) {
+                    padded[dst..dst + tight_row].copy_from_slice(row);
+                }
             }
-        }
+            padded_owned = padded;
+            &padded_owned
+        };
         let staging = wgpu::util::DeviceExt::create_buffer_init(
             device,
             &wgpu::util::BufferInitDescriptor {
                 label: Some("render-graph ssd hit staging"),
-                contents: &padded,
+                contents: upload_bytes,
                 usage: wgpu::BufferUsages::COPY_SRC,
             },
         );
@@ -478,11 +527,21 @@ impl TwoTierNodeCache {
         {
             return;
         }
+        let bpp_u32 = bpp as u32;
+        let row_stride = width.saturating_mul(bpp_u32).next_multiple_of(256);
+        let used_bytes = u64::from(row_stride).saturating_mul(u64::from(height));
+        let Some(buffer) = self.staging_pool.acquire(device, used_bytes) else {
+            return;
+        };
         let copy_tex_pic = if picture.texture().is_some_and(|t| {
-            t.usage().contains(wgpu::TextureUsages::COPY_SRC) && t.format() == format
+            t.usage().contains(wgpu::TextureUsages::COPY_SRC)
+                && t.format() == format
+                && t.width() == width
+                && t.height() == height
         }) {
             None
         } else {
+            self.copy_detours.fetch_add(1, Ordering::Relaxed);
             let stage_usage = wgpu::TextureUsages::RENDER_ATTACHMENT
                 | wgpu::TextureUsages::TEXTURE_BINDING
                 | wgpu::TextureUsages::COPY_SRC;
@@ -512,19 +571,10 @@ impl TwoTierNodeCache {
         let Some(src_tex) = src_ref.texture() else {
             return;
         };
-        let bpp_u32 = bpp as u32;
-        let row_stride = width.saturating_mul(bpp_u32).next_multiple_of(256);
-        let buf_size = u64::from(row_stride).saturating_mul(u64::from(height));
-        let buffer = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("render-graph disk writeback"),
-            size: buf_size,
-            usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
         encoder.copy_texture_to_buffer(
             src_tex.as_image_copy(),
             wgpu::TexelCopyBufferInfo {
-                buffer: &buffer,
+                buffer: buffer.buffer(),
                 layout: wgpu::TexelCopyBufferLayout {
                     offset: 0,
                     bytes_per_row: Some(row_stride),
@@ -545,17 +595,18 @@ impl TwoTierNodeCache {
                 format,
                 row_stride,
                 bpp: bpp_u32,
+                used_bytes,
                 buffer,
             });
         }
     }
 
     /// Non-blocking playback path: starts async GPU readbacks for newly submitted node cache
-    /// entries, polls the device without blocking (`PollType::Poll`), and dispatches any ready
-    /// frames to a bounded background SSD writer thread so active playback never stalls on
-    /// `wait_indefinitely()` or synchronous disk I/O.
+    /// entries, polls the device without blocking (`PollType::Poll`), and dispatches mapped
+    /// pooled staging buffers directly to the background SSD writer thread with zero CPU copy on
+    /// the calling thread.
     pub fn poll_pending_disk_writes(&self, device: &wgpu::Device) {
-        let Some(disk_mtx) = &self.disk else {
+        let Some(disk) = &self.disk else {
             if let Ok(mut pending) = self.pending_disk.lock() {
                 pending.clear();
             }
@@ -575,10 +626,6 @@ impl TwoTierNodeCache {
             for item in newly_submitted {
                 mapping.push(start_disk_map(item));
             }
-            if mapping.len() > MAX_IN_FLIGHT_DISK_MAPS {
-                let excess = mapping.len() - MAX_IN_FLIGHT_DISK_MAPS;
-                mapping.drain(..excess);
-            }
             if mapping.is_empty() {
                 return;
             }
@@ -587,15 +634,16 @@ impl TwoTierNodeCache {
             for item in mapping.drain(..) {
                 match item.rx.try_recv() {
                     Ok(Ok(())) => {
-                        if let Ok(packed) = pack_mapped_rows(&item) {
-                            ready_jobs.push(DiskWriteJob {
-                                hash: item.hash,
-                                width: item.width,
-                                height: item.height,
-                                format: item.format,
-                                packed,
-                            });
-                        }
+                        ready_jobs.push(DiskWriteJob {
+                            hash: item.hash,
+                            width: item.width,
+                            height: item.height,
+                            format: item.format,
+                            row_stride: item.row_stride,
+                            bpp: item.bpp,
+                            used_bytes: item.used_bytes,
+                            buffer: item.buffer,
+                        });
                     }
                     Ok(Err(_)) | Err(mpsc::TryRecvError::Disconnected) => {}
                     Err(mpsc::TryRecvError::Empty) => still_pending.push(item),
@@ -609,7 +657,7 @@ impl TwoTierNodeCache {
         }
         if let Ok(mut worker_guard) = self.disk_writer.lock() {
             if worker_guard.is_none() {
-                *worker_guard = DiskWriteWorker::spawn(Arc::clone(disk_mtx));
+                *worker_guard = DiskWriteWorker::spawn(Arc::clone(disk));
             }
             if let Some(worker) = worker_guard.as_ref() {
                 for job in ready_jobs {
@@ -634,7 +682,7 @@ impl TwoTierNodeCache {
                 .map_err(|_| "mapping disk writes poisoned".to_owned())?;
             std::mem::take(&mut *guard)
         };
-        let Some(disk_mtx) = &self.disk else {
+        let Some(disk) = &self.disk else {
             return Ok(());
         };
 
@@ -647,17 +695,24 @@ impl TwoTierNodeCache {
                 .poll(wgpu::PollType::wait_indefinitely())
                 .map_err(|e| format!("disk writeback poll: {e}"))?;
 
-            let mut disk = disk_mtx
-                .lock()
-                .map_err(|_| "disk cache poisoned".to_owned())?;
+            let mut scratch = Vec::new();
             for item in mapping_items {
                 let map_res = item
                     .rx
                     .recv()
                     .map_err(|e| format!("disk writeback recv: {e}"))?;
                 map_res.map_err(|e| format!("disk writeback map: {e}"))?;
-                let packed = pack_mapped_rows(&item)?;
-                disk.put(item.hash, item.width, item.height, item.format, &packed)?;
+                let job = DiskWriteJob {
+                    hash: item.hash,
+                    width: item.width,
+                    height: item.height,
+                    format: item.format,
+                    row_stride: item.row_stride,
+                    bpp: item.bpp,
+                    used_bytes: item.used_bytes,
+                    buffer: item.buffer,
+                };
+                write_mapped_job_to_disk(disk, job, &mut scratch)?;
             }
         }
 
@@ -665,9 +720,7 @@ impl TwoTierNodeCache {
         if let Ok(mut worker_guard) = self.disk_writer.lock() {
             drop(worker_guard.take());
         }
-        if let Ok(mut disk) = disk_mtx.lock() {
-            disk.flush_index();
-        }
+        disk.flush_index();
         Ok(())
     }
 }
@@ -693,11 +746,9 @@ mod tests {
             .clone();
         assert!(fp1.path.contains("#sha256:"));
 
-        // Second call with unchanged (mtime, len) hits cached entry without re-hashing.
         let second = cache.media_fingerprints_for(&files);
         assert_eq!(second.get(COLOR_CONFIG_FINGERPRINT_KEY), Some(&fp1));
 
-        // Modifying the file changes byte_len/mtime and immediately invalidates the cached hash.
         std::fs::write(&ocio_path, b"ocio_profile_version: 2\n# edited\n").expect("write v2");
         let third = cache.media_fingerprints_for(&files);
         let fp3 = third
@@ -729,9 +780,7 @@ mod tests {
                 "concurrent TwoTierNodeCache::open must share one DiskCache"
             );
 
-            d1.lock()
-                .expect("lock d1")
-                .put(hash, 4, 4, wgpu::TextureFormat::Rgba16Float, &payload)
+            d1.put(hash, 4, 4, wgpu::TextureFormat::Rgba16Float, &payload)
                 .expect("put");
             assert_eq!(c1.snapshot_sizes().1, c2.snapshot_sizes().1);
             assert!(c2.snapshot_sizes().1 > 0);
@@ -743,8 +792,6 @@ mod tests {
             .disk
             .as_ref()
             .expect("c3 disk")
-            .lock()
-            .expect("lock c3")
             .get(hash)
             .expect("persisted entry");
         assert_eq!(entry.bytes, payload);

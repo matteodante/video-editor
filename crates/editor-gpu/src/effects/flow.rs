@@ -50,6 +50,7 @@ const KERNELS: [(Kernel, &str); 13] = [
     (Kernel::Zero, include_str!("wgsl/flow_zero.wgsl")),
 ];
 const INTERPOLATE_WGSL: &str = include_str!("wgsl/flow_interpolate.wgsl");
+const INTERPOLATE_UNFILTERED_WGSL: &str = include_str!("wgsl/flow_interpolate_unfiltered.wgsl");
 
 #[derive(Clone, Copy)]
 enum Word {
@@ -99,6 +100,7 @@ pub struct OpticalFlow {
     pipelines: Vec<wgpu::ComputePipeline>,
     interpolate_layout: wgpu::BindGroupLayout,
     interpolate: wgpu::RenderPipeline,
+    interpolate_sampler: Option<wgpu::Sampler>,
     buffers: Vec<wgpu::Buffer>,
     uniforms: wgpu::Buffer,
     luma_offset: u64,
@@ -147,11 +149,17 @@ impl OpticalFlow {
                 })
             })
             .collect();
+        let hw_filter = working == WorkingFormat::Float16
+            || device
+                .features()
+                .contains(wgpu::Features::FLOAT32_FILTERABLE);
         let texture = |binding| wgpu::BindGroupLayoutEntry {
             binding,
             visibility: wgpu::ShaderStages::FRAGMENT,
             ty: wgpu::BindingType::Texture {
-                sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                sample_type: wgpu::TextureSampleType::Float {
+                    filterable: hw_filter,
+                },
                 view_dimension: wgpu::TextureViewDimension::D2,
                 multisampled: false,
             },
@@ -167,30 +175,54 @@ impl OpticalFlow {
             },
             count: None,
         };
+        let mut interp_entries = vec![
+            wgpu::BindGroupLayoutEntry {
+                binding: 0,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Uniform,
+                    has_dynamic_offset: false,
+                    min_binding_size: None,
+                },
+                count: None,
+            },
+            texture(1),
+            texture(2),
+            storage(3),
+            storage(4),
+            storage(5),
+        ];
+        let interpolate_sampler = if hw_filter {
+            interp_entries.push(wgpu::BindGroupLayoutEntry {
+                binding: 6,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                count: None,
+            });
+            Some(device.create_sampler(&wgpu::SamplerDescriptor {
+                label: Some("optical-flow-interpolate-sampler"),
+                mag_filter: wgpu::FilterMode::Linear,
+                min_filter: wgpu::FilterMode::Linear,
+                address_mode_u: wgpu::AddressMode::ClampToEdge,
+                address_mode_v: wgpu::AddressMode::ClampToEdge,
+                ..Default::default()
+            }))
+        } else {
+            None
+        };
         let interpolate_layout =
             device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
                 label: Some("optical-flow-interpolate"),
-                entries: &[
-                    wgpu::BindGroupLayoutEntry {
-                        binding: 0,
-                        visibility: wgpu::ShaderStages::FRAGMENT,
-                        ty: wgpu::BindingType::Buffer {
-                            ty: wgpu::BufferBindingType::Uniform,
-                            has_dynamic_offset: false,
-                            min_binding_size: None,
-                        },
-                        count: None,
-                    },
-                    texture(1),
-                    texture(2),
-                    storage(3),
-                    storage(4),
-                    storage(5),
-                ],
+                entries: &interp_entries,
             });
+        let interp_src = if hw_filter {
+            INTERPOLATE_WGSL
+        } else {
+            INTERPOLATE_UNFILTERED_WGSL
+        };
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("optical-flow-interpolate"),
-            source: wgpu::ShaderSource::Wgsl(working::shader_source(working, INTERPOLATE_WGSL)),
+            source: wgpu::ShaderSource::Wgsl(working::shader_source(working, interp_src)),
         });
         let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("optical-flow-interpolate"),
@@ -479,6 +511,7 @@ impl OpticalFlow {
             pipelines,
             interpolate_layout,
             interpolate,
+            interpolate_sampler,
             buffers,
             uniforms,
             luma_offset,
@@ -769,36 +802,42 @@ impl OpticalFlow {
             first.create_view(&Default::default()),
             second.create_view(&Default::default()),
         );
+        let mut entries = vec![
+            wgpu::BindGroupEntry {
+                binding: 0,
+                resource: uniform.as_entire_binding(),
+            },
+            wgpu::BindGroupEntry {
+                binding: 1,
+                resource: wgpu::BindingResource::TextureView(&v0),
+            },
+            wgpu::BindGroupEntry {
+                binding: 2,
+                resource: wgpu::BindingResource::TextureView(&v1),
+            },
+            wgpu::BindGroupEntry {
+                binding: 3,
+                resource: gap.forward.as_entire_binding(),
+            },
+            wgpu::BindGroupEntry {
+                binding: 4,
+                resource: gap.backward.as_entire_binding(),
+            },
+            wgpu::BindGroupEntry {
+                binding: 5,
+                resource: self.buffers[self.at_phase[(FILL_PASSES + 1) % 2]].as_entire_binding(),
+            },
+        ];
+        if let Some(sampler) = &self.interpolate_sampler {
+            entries.push(wgpu::BindGroupEntry {
+                binding: 6,
+                resource: wgpu::BindingResource::Sampler(sampler),
+            });
+        }
         let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("optical-flow-interpolate"),
             layout: &self.interpolate_layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: uniform.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::TextureView(&v0),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 2,
-                    resource: wgpu::BindingResource::TextureView(&v1),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 3,
-                    resource: gap.forward.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 4,
-                    resource: gap.backward.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 5,
-                    resource: self.buffers[self.at_phase[(FILL_PASSES + 1) % 2]]
-                        .as_entire_binding(),
-                },
-            ],
+            entries: &entries,
         });
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("optical-flow-interpolate"),

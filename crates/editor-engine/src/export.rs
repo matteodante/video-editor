@@ -670,6 +670,58 @@ pub fn validate_destination_not_input_source(
     )
 }
 
+/// Snapshot of the shared playback compositor [`TexturePool`] for a `(Gpu, format, working)`
+/// key, used by regression tests to verify pool budget enforcement, idle trimming, and export
+/// pool isolation.
+#[doc(hidden)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SharedCompositorPoolStats {
+    pub budget_bytes: u64,
+    pub pooled_bytes: u64,
+    pub live_bytes: u64,
+    pub made: usize,
+    pub strong_count: usize,
+}
+
+#[doc(hidden)]
+pub fn shared_compositor_pool_stats(
+    gpu: &Gpu,
+    format: wgpu::TextureFormat,
+    working: editor_gpu::working::WorkingFormat,
+) -> Result<SharedCompositorPoolStats, String> {
+    let shared = crate::playback::shared_pipelines(gpu, format, working).map_err(|e| e.0)?;
+    let pool = shared.compositor.pool();
+    Ok(SharedCompositorPoolStats {
+        budget_bytes: pool.budget_bytes(),
+        pooled_bytes: pool.pooled_bytes(),
+        live_bytes: pool.live_bytes(),
+        made: pool.made(),
+        strong_count: Arc::strong_count(&shared).saturating_sub(1),
+    })
+}
+
+/// Returns `(max_4k_decoders, weighted_ceiling)` for export video decoding: 4–6 concurrent 4K
+/// decoders while still allowing 12–16 (`export_max_decoders`) concurrent `<= 1080p` decoders.
+pub fn export_decoder_limits(budget: MemoryBudget) -> (usize, usize) {
+    let ceiling = budget.export_max_decoders.max(1);
+    let max_4k = budget.max_decoders.clamp(4, 6).min(ceiling);
+    (max_4k, ceiling)
+}
+
+#[cfg(any(target_os = "macos", windows))]
+pub(super) fn project_has_layer_styles(project: &RenderProject) -> bool {
+    let tl_has = |tl: &editor_core::project::Timeline| {
+        tl.layers()
+            .iter()
+            .any(|l| editor_core::timeline::layer_styles::any_enabled(&l.layer_styles))
+    };
+    tl_has(&project.timeline)
+        || project
+            .compositions
+            .values()
+            .any(|comp| tl_has(&comp.timeline))
+}
+
 #[cfg(any(target_os = "macos", windows))]
 pub(super) fn project_has_retime(project: &RenderProject) -> bool {
     let timeline_has_retime = |tl: &editor_core::project::Timeline| {
@@ -774,7 +826,7 @@ pub fn export_project_with_alpha_hooks(
     }
     #[cfg(any(target_os = "macos", windows))]
     {
-        use editor_gpu::color::{Conversion, LinearToYuv};
+        use editor_gpu::color::Conversion;
         use editor_gpu::interop::Importer;
         use editor_media::encode::{EncodeBackend, EncodeSettings, EncoderSurface, VideoEncoder};
 
@@ -991,9 +1043,11 @@ pub fn export_project_with_alpha_hooks(
         }
         .map_err(|e| e.to_string())?;
         let mut pipeline = platform::Pipeline::new(gpu, &importer, info)?;
-        let to_yuv = LinearToYuv::new(&gpu.device);
         let working = crate::kits::working_format_for(&gpu.device, project.working_format);
         let canvas_format = editor_gpu::working::texture_format(working);
+        let shared =
+            crate::playback::shared_pipelines(gpu, canvas_format, working).map_err(|e| e.0)?;
+        let to_yuv = &shared.to_yuv;
         let (export_pool_budget, live_wait_ceiling) = budget.export_pool_budget_for_project(
             project,
             size,
@@ -1048,8 +1102,10 @@ pub fn export_project_with_alpha_hooks(
         } else {
             0
         };
+        let (export_max_4k, export_decoder_ceiling) = export_decoder_limits(budget);
         let videos = Videos::new(&gpu.device, &gpu.queue, &importer, video_files)
-            .with_max_decoders(budget.export_max_decoders)
+            .with_max_decoders(export_max_4k)
+            .with_weighted_decoder_ceiling(export_decoder_ceiling)
             .with_frame_cache_bytes(budget.export_frame_cache_bytes)
             .with_reverse_gop_cache_bytes(rev_cache_bytes)
             .with_decoder_surface_cap(budget.decoder_surface_cap)
@@ -1077,24 +1133,26 @@ pub fn export_project_with_alpha_hooks(
             require_providers: false,
         };
         let pool = compositor.pool().clone();
-        let effects = crate::kits::Effects::with_pool_and_color_spaces(
-            &gpu.device,
-            canvas_format,
-            working,
+        let styler = project_has_layer_styles(project)
+            .then(|| editor_gpu::styles::LayerStyler::new(&gpu.device, canvas_format, pool.clone()))
+            .transpose()?;
+        let effects = crate::playback::SharedEffects::for_export(
+            &shared,
             pool.clone(),
             hooks.color_spaces.clone(),
-        )?;
+            styler,
+        );
         let effect_plan = |fx: &[editor_core::effects::Effect], w: f64, h: f64, t: f64| {
             crate::kits::plan_effects_for_color(color.as_ref(), fx, w, h, t)
         };
         let effect_kit = effects.kit_with_plan(&effect_plan);
-        let texts = match hooks.font_book.clone() {
-            Some(book) => crate::kits::Texts::with_font_book(&gpu.device, canvas_format, book),
-            None => crate::kits::Texts::new(&gpu.device, canvas_format),
-        };
+        let fonts = hooks
+            .font_book
+            .clone()
+            .unwrap_or_else(|| crate::fonts::BundledFontBook::shared().clone());
+        let texts = crate::playback::SharedTexts::from_shared(&shared, fonts);
         let text_kit = texts.kit(&gpu.queue);
-        let transitions =
-            crate::kits::Transitions::with_pool(&gpu.device, canvas_format, working, pool.clone())?;
+        let transitions = shared.transitions_for_export(pool.clone());
         let transition_kit = transitions.kit();
         let scene_passes =
             crate::render_graph::PersistentScenePasses::new(canvas_format, working, pool.clone());

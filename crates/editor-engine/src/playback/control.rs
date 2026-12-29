@@ -1082,6 +1082,24 @@ where
         self.send_control(Message::Redraw, "the producer has stopped")
     }
 
+    /// Triggers an immediate paused idle sweep (closing idle HW decoders and releasing pooled
+    /// video/still GPU targets) without waiting for the automatic paused timeout.
+    pub fn trigger_idle_sweep(&self) -> Result<(), EngineError> {
+        self.send_control(Message::IdleSweep, "the producer has stopped")
+    }
+
+    /// Triggers an idle sweep and waits up to `timeout` for the producer thread to complete it.
+    pub fn trigger_idle_sweep_and_wait(&self, timeout: Duration) -> Result<bool, EngineError> {
+        let before = self.shared.idle_sweep_count();
+        self.trigger_idle_sweep()?;
+        Ok(self.shared.wait_idle_sweep(before, timeout))
+    }
+
+    /// Number of paused idle sweeps completed by this playback's producer thread.
+    pub fn idle_sweep_count(&self) -> usize {
+        self.shared.idle_sweep_count()
+    }
+
     /// Enables or disables live multicam grid compositing (`2x2` / `3x3`) for the multicam viewport stream.
     pub fn set_multicam_view(&self, layout: Option<MulticamGridLayout>) -> Result<(), EngineError> {
         self.send_control(Message::MulticamView(layout), "the producer has stopped")

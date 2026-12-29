@@ -64,6 +64,10 @@ fn ign(p: vec2f) -> f32 { return fract(52.9829189 * fract(dot(p, vec2f(0.0671105
 struct Blurred { light: vec3f, still: bool }
 
 fn blurred(position: vec4f) -> Blurred {
+  if (u.half <= 0.0) {
+    let px = textureLoad(picture, vec2i(position.xy), 0);
+    return Blurred(to_linear(px.rgb), true);
+  }
   let X = floor(position.xy) + 0.5;
   let m = motion(X);
   let hF = limited(m.xy * u.half);
@@ -104,7 +108,8 @@ fn blurred(position: vec4f) -> Blurred {
   let hN = limited(textureLoad(neighbors, tile, 0).xy * u.half);
   let lenN = length(hN);
   if (lenN > lenX * 1.15 + 1.0) {
-    let n2 = clamp(ceil(lenN / u.step), 2.0, u.maxTaps);
+    let n2Max = max(16.0, u.maxTaps * 0.5);
+    let n2 = clamp(ceil(lenN / u.step), 2.0, n2Max);
     let dir = hN / lenN;
     let delta = lenN / n2;
     let jitterN = 0.35 * j * clamp(delta - 1.25, 0.0, 1.0);
@@ -140,8 +145,9 @@ fn blurred(position: vec4f) -> Blurred {
 
 @fragment
 fn onlyMain(@builtin(position) position: vec4f) -> @location(0) vec4f {
-  let b = blurred(position);
   let texel = textureLoad(picture, vec2i(position.xy), 0);
+  if (u.half <= 0.0) { return texel; }
+  let b = blurred(position);
   if (b.still) { return texel; }
   return vec4f(round_half(from_linear(b.light)), texel.a); // float32: return vec4f(from_linear(b.light), texel.a);
 }

@@ -523,6 +523,14 @@ fn new_and_modified_shaders_translate_cleanly_to_dx12_hlsl() {
         ("wireframe3d", WIREFRAME3D_WGSL),
         ("blur_velocity", VELOCITY_WGSL),
         ("blur_gather", BLUR_WGSL),
+        (
+            "flow_interpolate",
+            include_str!("../src/effects/wgsl/flow_interpolate.wgsl"),
+        ),
+        (
+            "flow_interpolate_unfiltered",
+            include_str!("../src/effects/wgsl/flow_interpolate_unfiltered.wgsl"),
+        ),
         ("gpu-gaussian-blur", effect_shader("gpu-gaussian-blur")),
         ("gpu-box-blur", effect_shader("gpu-box-blur")),
         ("gpu-glow", effect_shader("gpu-glow")),

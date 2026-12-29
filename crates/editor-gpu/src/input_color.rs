@@ -371,7 +371,9 @@ impl InputColorPass {
             "input color picture",
             size,
             working::texture_format(self.working),
-            wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+            wgpu::TextureUsages::RENDER_ATTACHMENT
+                | wgpu::TextureUsages::TEXTURE_BINDING
+                | wgpu::TextureUsages::COPY_SRC,
         );
         let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("input color bind"),

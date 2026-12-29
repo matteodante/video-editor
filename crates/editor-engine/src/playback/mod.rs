@@ -9,6 +9,7 @@ mod producer;
 #[cfg(test)]
 mod tests;
 
+pub(crate) use kits::{SharedEffects, SharedTexts, shared_pipelines};
 pub use kits::{parked_project_kits, prewarm_project_kits};
 pub use maker::Maker;
 
@@ -144,6 +145,7 @@ enum Message {
     CameraView(Scene3dViewOptions),
     MulticamView(Option<MulticamGridLayout>),
     Redraw,
+    IdleSweep,
 }
 
 #[derive(Default)]
@@ -169,6 +171,8 @@ struct Shared {
     reverse_manual_cv: Condvar,
     wake_seq: Mutex<u64>,
     wake_cv: Condvar,
+    idle_sweeps: Mutex<usize>,
+    idle_sweep_cv: Condvar,
 }
 
 impl Shared {
@@ -210,6 +214,33 @@ impl Shared {
             .wake_cv
             .wait_timeout(guard, timeout)
             .unwrap_or_else(|e| e.into_inner());
+    }
+
+    pub(super) fn note_idle_sweep(&self) {
+        let mut count = self.idle_sweeps.lock().unwrap_or_else(|e| e.into_inner());
+        *count = count.saturating_add(1);
+        self.idle_sweep_cv.notify_all();
+    }
+
+    pub(super) fn idle_sweep_count(&self) -> usize {
+        *self.idle_sweeps.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    pub(super) fn wait_idle_sweep(&self, after: usize, timeout: Duration) -> bool {
+        let deadline = Instant::now() + timeout;
+        let mut count = self.idle_sweeps.lock().unwrap_or_else(|e| e.into_inner());
+        while *count <= after && !self.is_stopped() {
+            let left = deadline.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                return false;
+            }
+            let (guard, _) = self
+                .idle_sweep_cv
+                .wait_timeout(count, left)
+                .unwrap_or_else(|e| e.into_inner());
+            count = guard;
+        }
+        *count > after
     }
 }
 

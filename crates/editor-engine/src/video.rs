@@ -1,8 +1,11 @@
+#[path = "video_idle.rs"]
+mod idle;
 #[path = "video_lookahead.rs"]
 mod lookahead;
 #[path = "video_prefetch.rs"]
 mod prefetch;
 
+pub use idle::VideoIdleSweepStats;
 pub use lookahead::{PrewarmRequest, PrewarmStats};
 pub use prefetch::{PrefetchLayer, PrefetchOutcome};
 
@@ -1077,57 +1080,6 @@ impl<'a> Videos<'a> {
                 usage: wgpu::TextureUsages::STORAGE_BINDING | wgpu::TextureUsages::TEXTURE_BINDING,
                 view_formats: &[],
             })
-        }
-    }
-
-    fn evict_decoders_idle_since(&self, since: u64) {
-        let mut streams = self.decoders.borrow_mut();
-        let idle: Vec<String> = streams
-            .iter()
-            .filter(|(_, s)| s.last_used <= since)
-            .map(|(k, _)| k.clone())
-            .collect();
-        for key in idle {
-            if let Some(stream) = streams.remove(&key) {
-                self.close_stream(stream);
-            }
-        }
-    }
-
-    fn close_idle_decoders_on_hit(&self) {
-        let Some(frames) = self.idle_close else {
-            return;
-        };
-        let marks = self.retire_marks.borrow();
-        let since = if marks.len() >= frames {
-            marks.front().copied()
-        } else if marks.is_empty() {
-            Some(self.clock.get().saturating_sub(frames as u64))
-        } else {
-            None
-        };
-        drop(marks);
-        if let Some(since) = since {
-            self.evict_decoders_idle_since(since);
-        }
-        self.evict_excess_idle_decoders(false);
-    }
-
-    /// Advances the idle decoder window by one frame and closes decoders that
-    /// have not been used within `idle_close` frames.
-    pub fn close_idle_decoders(&self) {
-        if let Some(frames) = self.idle_close {
-            let mut marks = self.retire_marks.borrow_mut();
-            marks.push_back(self.clock.get());
-            if marks.len() > frames
-                && let Some(since) = marks.pop_front()
-            {
-                drop(marks);
-                self.evict_decoders_idle_since(since);
-            } else {
-                drop(marks);
-            }
-            self.evict_excess_idle_decoders(true);
         }
     }
 

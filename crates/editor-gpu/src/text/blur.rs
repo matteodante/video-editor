@@ -580,14 +580,24 @@ impl TextPainter {
         )?;
         let instances = u32::try_from(patches.len()).map_err(|_| "too many blurred groups")?;
         let passes = [
-            (&self.blur.horizontal, page.view(), across.view(), true),
-            (&self.blur.vertical, across.view(), page.view(), true),
-            (&self.blur.composite, page.view(), drawn, clear),
+            (
+                &self.pipelines.blur.horizontal,
+                page.view(),
+                across.view(),
+                true,
+            ),
+            (
+                &self.pipelines.blur.vertical,
+                across.view(),
+                page.view(),
+                true,
+            ),
+            (&self.pipelines.blur.composite, page.view(), drawn, clear),
         ];
         for (pipeline, source, target, clear) in passes {
             let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some("text blur"),
-                layout: &self.blur.layout,
+                layout: &self.pipelines.blur.layout,
                 entries: &[
                     wgpu::BindGroupEntry {
                         binding: 0,
@@ -595,7 +605,7 @@ impl TextPainter {
                     },
                     wgpu::BindGroupEntry {
                         binding: 1,
-                        resource: wgpu::BindingResource::Sampler(&self.blur.sampler),
+                        resource: wgpu::BindingResource::Sampler(&self.pipelines.blur.sampler),
                     },
                     wgpu::BindGroupEntry {
                         binding: 2,
