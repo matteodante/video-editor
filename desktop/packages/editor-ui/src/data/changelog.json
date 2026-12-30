@@ -2,6 +2,22 @@
   "current": null,
   "releases": [
     {
+      "version": "2.3.3",
+      "date": "2026-12-30",
+      "groups": {
+        "changed": [
+          { "title": "Drag numbers to adjust a setting, click to type a precise value, or press Escape to cancel a drag." },
+          { "title": "Follow on-screen hints to move the 3D camera or rotate a layer using its colored rings." },
+          { "title": "Choose whether to copy imported media into the project and find effects more easily on compact screens." }
+        ],
+        "fixed": [
+          { "title": "Keep the correct frame when moving between nested sequences with different frame rates, trims and playback speeds." },
+          { "title": "See changes to effects, color, titles and audio while dragging. Undo a completed drag in one step." },
+          { "title": "Keep the project frame rate when resizing the canvas and respect the selected export range." }
+        ]
+      }
+    },
+    {
       "version": "2.3.2",
       "date": "2026-12-30",
       "groups": {
