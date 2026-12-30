@@ -1,3 +1,6 @@
+import { execFileSync } from 'node:child_process'
+import { person } from './e2e-person.mjs'
+import { clickButtonByText, findFfmpeg } from './e2e-parity-helpers.mjs'
 import assert from 'node:assert/strict'
 import fs from 'node:fs/promises'
 import path from 'node:path'
@@ -25,7 +28,7 @@ function testTone() {
   return wave
 }
 
-export async function run({ cdp, workspaceDir, out, projectId, open, shot, fixture, pick }) {
+export async function run({ cdp, workspaceDir, out, projectId, open, shot, fixture, pick, savePath }) {
   const dir = await fs.mkdtemp(path.join(out, 'import-'))
   const video = path.join(dir, 'drop.mp4')
   const audio = path.join(dir, 'tone.wav')
@@ -185,23 +188,63 @@ export async function run({ cdp, workspaceDir, out, projectId, open, shot, fixtu
   await play(copy.id)
   await shot('import-offline-playback')
 
-  const output = path.join(dir, 'after-move.mp4')
+  await click('button[aria-label="Chiudi monitor sorgente"]')
   const item = await onTimeline(copy.id, 'video')
-  const mediaFiles = Object.fromEntries(Object.entries(saved.media).map(([id, source]) =>
-    [id, path.resolve(path.dirname(projectPath), source)]))
-  const job = await value(`(async () => {
-    const projectJson = await window.editorHost.session.projectJson()
-    return window.editorHost.export.start({
-      projectJson, mediaFiles: ${JSON.stringify(mediaFiles)}, outPath: ${JSON.stringify(output)},
-      fromFrame: ${item.from}, toFrame: ${item.from + 12},
-      codec: 'h264', audioCodec: 'aac', width: 256, height: 144, overwrite: true,
-    })
-  })()`)
-  const result = await waitFor('offline export', async () => {
-    const status = await value(`window.editorHost.export.progress(${JSON.stringify(job)})`)
-    return ['done', 'error', 'cancelled'].includes(status.status) && status
-  }, 60000)
-  assert.equal(result.status, 'done', result.error)
-  assert.ok((await fs.stat(output)).size > 0)
-  return { copy: true, mixed: true, timeline: true, playback: true, exportFrames: result.doneFrames }
+  const me = person(cdp, out)
+  await me.seek(item.from)
+  const reference = await me.picture('after-move-preview')
+  await cdp.key('i', 'KeyI', 73)
+  await me.seek(item.from + 12)
+  await cdp.key('o', 'KeyO', 79)
+  async function choose(label) {
+    const { x, y } = await waitFor(label, () => value(`(() => {
+      const row = [...document.querySelectorAll('[role=menuitem]')].find(el => el.textContent.includes(${JSON.stringify(label)}))
+      const r = row?.getBoundingClientRect()
+      if (!r?.width) return null
+      const x = r.x + r.width / 2, y = r.y + r.height / 2
+      return row.contains(document.elementFromPoint(x,y)) ? {x,y} : null
+    })()`))
+    await cdp.click(x, y)
+  }
+  async function openExport() {
+    await click(test('toolbar-export-menu'))
+    await choose('Esporta video')
+    await waitFor('preflight accepts offline copy and 12 marked frames', () => value(`
+      document.querySelector('#render-whole')?.ariaChecked === 'false' &&
+      document.querySelector('[data-testid=export-settings-view]')?.textContent.includes('12 fotogrammi') &&
+      !!document.querySelector('[data-testid=export-start-button]:enabled')`))
+  }
+  const pixels = (file) => execFileSync(findFfmpeg(), [
+    '-v', 'error', '-i', file, '-vf', 'scale=64:36', '-pix_fmt', 'rgb24', '-f', 'rawvideo', '-',
+  ])
+  const expected = pixels(reference)
+  function checkFrames(file) {
+    const actual = pixels(file)
+    assert.equal(actual.length, expected.length * 12)
+    const error = expected.reduce((sum, channel, i) => sum + Math.abs(channel - actual[i]), 0) / expected.length
+    assert.ok(error < 15, 'Export diverged from offline preview by ' + error)
+    for (let frame = 0; frame < 12; frame++) {
+      const values = actual.subarray(frame * expected.length, (frame + 1) * expected.length)
+      assert.ok(Math.max(...values) - Math.min(...values) > 80, 'Blank export frame ' + frame)
+    }
+    console.log('Offline copy export', path.basename(file), '12 frames, first frame MAE', error)
+  }
+  await openExport()
+  await click(test('export-start-button'))
+  await waitFor('offline export complete', () => value('!!document.querySelector("[data-testid=export-complete-banner]")'), 60000)
+  const direct = path.join(out, 'after-move.mp4')
+  await fs.copyFile(savePath, direct)
+  checkFrames(direct)
+  await clickButtonByText(cdp, '^Chiudi$', 'Close export')
+  await openExport()
+  await clickButtonByText(cdp, '^Aggiungi alla coda$', 'Add to queue')
+  await choose('Intervallo corrente')
+  await waitFor('offline queue complete', () => value('!!document.querySelector("[data-testid=render-queue-show-in-folder]")'), 60000)
+  const exportsDir = path.join(workspaceDir, 'exports')
+  const files = (await fs.readdir(exportsDir)).filter(file => file.endsWith('.mp4'))
+  assert.equal(files.length, 1)
+  const queued = path.join(out, 'after-move-queued.mp4')
+  await fs.copyFile(path.join(exportsDir, files[0]), queued)
+  checkFrames(queued)
+  await shot('import-offline-queue')
 }

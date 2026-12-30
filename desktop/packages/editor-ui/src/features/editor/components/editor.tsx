@@ -13,6 +13,7 @@ import { MediaSidebar } from './media-sidebar'
 import { TranscriptionPromptHost } from '@/features/editor/deps/transcription-prompt-host'
 import { PropertiesSidebar } from './properties-sidebar'
 import { controlsOnlyStyle, usePreviewLayout } from './preview-layout'
+import { ProgramPictureScope } from '@/viewport/program-surface'
 import { PreviewArea } from './preview-area'
 import { MotionPreviewArea, MotionTimelineDock } from './compose-workspace/compose-layout'
 import { InteractionLockRegion } from './interaction-lock-region'
@@ -280,7 +281,11 @@ export const Editor = memo(function Editor({ projectId, project, migration }: Ed
     )
   }
 
-  return <LoadedEditor projectId={projectId} project={project} migration={migration} />
+  return (
+    <ProgramPictureScope key={projectId}>
+      <LoadedEditor projectId={projectId} project={project} migration={migration} />
+    </ProgramPictureScope>
+  )
 })
 
 const EditorDialogHost = memo(function EditorDialogHost({ projectId }: { projectId: string }) {

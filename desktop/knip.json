@@ -8,12 +8,10 @@
     "@mediabunny/mp3-encoder",
     "@radix-ui/react-accordion",
     "tailwindcss-animate",
-    "esbuild",
     "rcedit",
     "react",
     "react-dom",
-    "tailwindcss",
-    "vitest"
+    "tailwindcss"
   ],
   "workspaces": {
     ".": {

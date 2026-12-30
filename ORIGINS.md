@@ -976,6 +976,7 @@ The SIL OFL 1.1 font subsets in `crates/editor-text/tests/fonts/` are third-part
 | `desktop/packages/editor-ui/src/shared/utils/source-frame-coverage.ts` | `v2` | source frame coverage |
 | `desktop/packages/editor-ui/src/features/timeline/utils/drop-execution.test.ts` | `v2` | drop execution tests |
 | `desktop/scripts/e2e-ux-drop.mjs` | `v2` | Hidden Electron UX regression drop |
+| `desktop/scripts/e2e-ux-handoff.mjs` | `v2` | Browser preview continuity and project isolation |
 | `desktop/scripts/e2e-ux-identity.mjs` | `v2` | Hidden Electron UX regression identity |
 | `desktop/packages/editor-ui/src/config/editor-layout.test.ts` | `v2` | editor layout tests |
 | `desktop/packages/editor-ui/src/features/editor/hooks/use-editor-sizing.ts` | `v2` | use editor sizing |

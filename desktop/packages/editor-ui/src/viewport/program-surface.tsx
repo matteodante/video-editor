@@ -1,7 +1,13 @@
-import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { createContext, useContext, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 
-let handoff: { source: string; picture: HTMLCanvasElement } | undefined
+type Picture = { source: string; picture: HTMLCanvasElement }
+const PictureContext = createContext<{ current: Picture | undefined } | null>(null)
+
+export function ProgramPictureScope({ children }: { children: ReactNode }) {
+  const handoff = useRef<Picture | undefined>(undefined)
+  return <PictureContext.Provider value={handoff}>{children}</PictureContext.Provider>
+}
 
 function takePicture(previous: HTMLCanvasElement | null) {
   if (!previous?.width || !previous.height) return
@@ -24,25 +30,24 @@ export function ProgramSurface({
   children: (reveal: () => void) => ReactNode
 }) {
   const { t } = useTranslation()
+  const handoff = useContext(PictureContext)
   const ref = useRef<HTMLDivElement>(null)
   const still = useRef<HTMLCanvasElement | undefined>(undefined)
   const [pending, setPending] = useState(true)
 
   useLayoutEffect(() => {
+    if (!handoff) return
     const holder = ref.current!
-    still.current = handoff?.source === source ? handoff.picture : undefined
-    handoff = undefined
+    still.current = handoff.current?.source === source ? handoff.current.picture : undefined
+    handoff.current = undefined
     if (still.current) holder.appendChild(still.current)
     return () => {
       const picture = still.current ?? takePicture(holder.querySelector('canvas'))
       still.current?.remove()
       if (!picture) return
-      handoff = { source, picture }
-      queueMicrotask(() => {
-        if (handoff?.picture === picture) handoff = undefined
-      })
+      handoff.current = { source, picture }
     }
-  }, [source])
+  }, [handoff, source])
 
   function reveal() {
     if (!pending) return
