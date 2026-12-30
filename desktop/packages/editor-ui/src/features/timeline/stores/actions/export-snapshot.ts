@@ -48,6 +48,10 @@ function furthestItemEnd(items: TimelineItem[]): number {
   return Math.max(...items.map((item) => item.from + item.durationInFrames))
 }
 
+function exportDuration(comp: SubComposition, items: TimelineItem[]): number {
+  return comp.editorKind === 'composite-2d' ? Math.max(1, comp.durationInFrames) : furthestItemEnd(items)
+}
+
 export function getActiveExportSequenceId(): string | null {
   return useCompositionNavigationStore.getState().activeCompositionId
 }
@@ -89,14 +93,9 @@ export function getEffectiveCompositionsForExport(): SubComposition[] {
 
   return getEffectiveCompositions(current).map((composition) => {
     if (composition.id === activeCompositionId) {
-      const contentEnd = furthestItemEnd(current.items)
-      const durationInFrames =
-        composition.editorKind === 'composite-2d'
-          ? Math.max(1, composition.durationInFrames)
-          : contentEnd
       return {
         ...composition,
-        durationInFrames,
+        durationInFrames: exportDuration(composition, current.items),
         busAudioEq: playback.busAudioEq,
         markers: markers.markers,
         inPoint: markers.inPoint,
@@ -198,7 +197,7 @@ export function getExportableSequence(sequenceId: string | null): ExportableSequ
     masterBusDb: playback.masterBusDb,
     ...(audioBuses.length > 0 ? { audioBuses } : {}),
     ...scene3dFields(comp),
-    durationFrames: comp.durationInFrames || furthestItemEnd(comp.items),
+    durationFrames: exportDuration(comp, comp.items),
     ...range(stashed ?? comp),
   }
 }

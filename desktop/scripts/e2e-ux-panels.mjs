@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
 import { waitFor } from './e2e-smoke.mjs'
-import { clickButtonByText, clickTestId, clickTimelineItem, getLiveSessionProject } from './e2e-parity-helpers.mjs'
+import { clickButtonByText, clickTestId, clickTimelineItem, getLiveSessionProject, sampleDirectPreview } from './e2e-parity-helpers.mjs'
 
 // The runner provides a disposable copy of the bundled project for each suite.
 function seed(workspaceDir, projectId) {
@@ -14,7 +14,9 @@ function seed(workspaceDir, projectId) {
   delete video.stabilization
   video.effects = [{
     id: 'key', enabled: true,
-    effect: { type: 'gpu-effect', gpuEffectType: 'gpu-chroma-key', params: { edgeChoke: 0 } },
+    effect: { type: 'gpu-effect', gpuEffectType: 'gpu-chroma-key', params: {
+      edgeChoke: 0, clipBlack: .49, clipWhite: .50, tolerance: 0, screenSoftness: 1, viewMode: 'screenMatte',
+    } },
   }]
   const shape = {
     id: 'box', type: 'shape', shapeType: 'rectangle', fillColor: '#ffffff', label: 'Box',
@@ -70,7 +72,10 @@ export async function run({ cdp, workspaceDir, projectId, open, shot, size }) {
         const value = await shown(selector)
         return Number.isFinite(value) && (value - before) * dx > 0 && { value }
       })
-      await checkHeld?.(held.value)
+      await checkHeld?.(held.value, async delta => {
+        dx = delta
+        await mouse('mouseMoved', dx)
+      })
       return held.value
     } finally {
       await mouse('mouseReleased', dx)
@@ -100,6 +105,30 @@ export async function run({ cdp, workspaceDir, projectId, open, shot, size }) {
 
   await clickTimelineItem(cdp, 'cut-v0')
   await click('clip-tab-effects')
+  // Drag White away from Black and then below it in one gesture. The matte
+  // should return to its original pixels without storing a redundant edit.
+  const white = test('chroma-clip-white-value')
+  await waitFor('original white threshold', async () => await shown(white) === 50)
+  const initialRevision = (await read()).revision
+  const grid = Array.from({ length: 32 * 18 }, (_, i) => [(i % 32 + .5) / 32, (Math.floor(i / 32) + .5) / 18])
+  const matte = () => sampleDirectPreview(cdp, grid)
+  const initial = await waitFor('screen matte', async () => {
+    const frame = await matte()
+    return frame?.some(p => p[0] > .8) && frame
+  })
+  const matteDelta = async () => {
+    const frame = await matte()
+    return frame?.reduce((sum, p, i) => sum + Math.abs(p[0] - initial[i][0]), 0) / grid.length
+  }
+  await drag(white, 30, async (value, move) => {
+    assert.equal(value, 80)
+    await waitFor('white changes the live matte', async () => await matteDelta() > .005, 5000)
+    await move(-10)
+    await waitFor('clamped drag restores the matte', async () => await matteDelta() < .0001, 5000)
+  })
+  await waitFor('white returns to the coupled limit', async () => await shown(white) === 50)
+  assert.equal((await read()).revision, initialRevision)
+  assert(await matteDelta() < .0001)
   await edit(test('chroma-edge-choke-value'), -16, items => video(items).effects[0].effect.params.edgeChoke, 100)
   await click('clip-tab-vfx3d')
   await clickButtonByText(cdp, '^Tracker$', 'Tracking and warp')

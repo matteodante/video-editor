@@ -132,9 +132,56 @@ export async function run({ cdp, root, workspaceDir, fixture, out, open, size, s
   let gain
   await me.oneEdit('EQ gain', async () => { gain = await drag(eq, -72) })
   assert.equal((await dsp()).parametricEq.outputGainDb, gain)
+  // Start a band drag without pressing Enter first. Its pointerdown stores the
+  // typed output gain and the first move can precede the session's reply.
+  const frequency = eq + '[aria-valuemax="18000"]'
+  const originalHz = await me.shown(frequency)
+  const before = await me.revision()
+  const at = await me.locate(frequency + ' > span:last-child')
+  await me.write(eq + ' > span:last-child', '-6')
+  let hz
+  await me.drag(at.x, at.y, 12, 0, async () => {
+    hz = await me.shown(frequency)
+    assert(hz > originalHz, 'the first EQ band follows the pointer')
+  })
+  await waitFor('typed gain and band as distinct edits', async () => (await me.revision()) === before + 2)
+  const edited = (await dsp()).parametricEq
+  assert.equal(edited.outputGainDb, -6)
+  assert.equal(edited.bands[0].freqHz, hz)
+
+  // Both toggle directions must survive an immediate gain edit.
+  const toggle = '[data-dsp-module=parametricEq] [role=switch]'
+  const output = await me.locate(eq + ' > span:last-child')
+  for (const enabled of [false, true]) {
+    const revision = await me.revision()
+    const previous = await me.shown(eq)
+    await me.click(toggle)
+    let held
+    await me.drag(output.x, output.y, enabled ? -24 : 18, 0, async () => {
+      held = await me.shown(eq)
+      assert.notEqual(held, previous)
+    })
+    await waitFor('EQ toggle then gain', async () => (await me.revision()) === revision + 2)
+    const result = (await dsp()).parametricEq
+    assert.equal(result.enabled, enabled)
+    assert.equal(result.outputGainDb, held)
+    assert.equal(result.bands[0].freqHz, hz)
+  }
   await me.escape()
   await sleep(250)
   await space()
+  for (const enabled of [true, false]) {
+    await me.oneEdit('undo gain after toggle', me.undo)
+    assert.equal((await dsp()).parametricEq.enabled, enabled)
+    await me.oneEdit('undo toggle', me.undo)
+    assert.equal((await dsp()).parametricEq.enabled, !enabled)
+  }
+  assert.deepEqual((await dsp()).parametricEq, edited)
+  await me.oneEdit('undo EQ band', me.undo)
+  assert.equal((await dsp()).parametricEq.outputGainDb, -6)
+  assert.equal((await dsp()).parametricEq.bands[0].freqHz, originalHz)
+  await me.oneEdit('undo typed EQ gain', me.undo)
+  assert.equal((await dsp()).parametricEq.outputGainDb, gain)
   await me.oneEdit('undo EQ gain', me.undo)
   assert.deepEqual(await dsp(), initial)
   await shot('mixer-restored')

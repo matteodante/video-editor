@@ -13,7 +13,6 @@ import {
   mapRequestedClientSettings,
   resolveClientSettings,
 } from '../deps/renderer'
-import { getTimelineDurationFrames } from './export-range'
 import { assessSmartCopyEligibility } from './smart-copy'
 import type { ClientExportSettings } from '../deps/renderer'
 import {
@@ -90,7 +89,7 @@ function captureTimeline(
     fps: seq.fps,
     projectId: currentProject?.id,
     projectName,
-    durationFrames: getTimelineDurationFrames(seq.items),
+    durationFrames: seq.durationFrames,
     storeInPoint: seq.inPoint,
     storeOutPoint: seq.outPoint,
     markers: seq.markers,

@@ -2,9 +2,10 @@ import type { ComponentProps, PropsWithChildren } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { SliderInput } from '@/shared/ui/property-controls/slider-input'
-import { runMixerCommand } from '../mixer-commands'
+import { runDspCommand, runMixerCommand } from '../mixer-commands'
 import { createDefaultChannelStripDsp } from '../model/dsp-model'
 import { DspRackControl } from './dsp'
+import { useDspEdits } from './dsp/dsp-rack-popover'
 import { ParametricEqControls } from './dsp/dsp-processor-sections'
 import { PluginInsertRack } from './plugins/plugin-insert-rack'
 
@@ -15,7 +16,7 @@ const { fields, previewCommand, clearPreviewPatch } = vi.hoisted(() => ({
   clearPreviewPatch: vi.fn(),
 }))
 
-vi.mock('../mixer-commands', () => ({ runMixerCommand: vi.fn(async () => true) }))
+vi.mock('../mixer-commands', () => ({ runMixerCommand: vi.fn(async () => true), runDspCommand: vi.fn(async () => true) }))
 vi.mock('@/studio/desktop/bridge', () => ({
   getHostBridge: () => ({ document: { previewCommand, clearPreviewPatch } }),
 }))
@@ -33,6 +34,17 @@ vi.mock('react-i18next', async (importOriginal) => ({
   ...await importOriginal<typeof import('react-i18next')>(),
   useTranslation: () => ({ t: (key: string) => key }),
 }))
+
+function eqFields(parametricEq = createDefaultChannelStripDsp().parametricEq, stripId = 'a1') {
+  const offset = fields.length
+  let rack!: ReturnType<typeof useDspEdits>
+  function EqRack() {
+    rack = useDspEdits(stripId, { ...createDefaultChannelStripDsp(), parametricEq })
+    return <ParametricEqControls config={parametricEq} edit={rack.edit('parametricEq', 'UPDATE_PARAMETRIC_EQ')} />
+  }
+  renderToStaticMarkup(<EqRack />)
+  return { ...rack, fields: fields.slice(offset) }
+}
 
 function pluginField() {
   const noop = vi.fn()
@@ -78,12 +90,7 @@ describe('mixer parameter edits', () => {
 
   it('edits one EQ band without changing its neighbours and stores just the release', () => {
     const { parametricEq } = createDefaultChannelStripDsp()
-    renderToStaticMarkup(
-      <ParametricEqControls config={parametricEq} edit={(next) => ({
-        command: { op: 'updateStripDsp', strip_id: 'a1', patch: { parametricEq: next } },
-        label: 'UPDATE_PARAMETRIC_EQ',
-      })} />,
-    )
+    eqFields(parametricEq)
     const gain = fields[5]!
     gain.onLiveChange!(1)
     gain.onLiveChange!(2.5)
@@ -93,6 +100,70 @@ describe('mixer parameter edits', () => {
     expect(previewCommand).toHaveBeenLastCalledWith(expected)
     gain.onChange(2.5)
     expect(runMixerCommand).toHaveBeenCalledExactlyOnceWith(expected, 'UPDATE_PARAMETRIC_EQ')
+  })
+
+  it('preserves a typed EQ gain when the band drag starts before the first IPC reply', async () => {
+    const { parametricEq } = createDefaultChannelStripDsp()
+    let resolve!: (stored: boolean) => void
+    const first = new Promise<boolean>((done) => { resolve = done })
+    vi.mocked(runMixerCommand).mockReturnValueOnce(first)
+    eqFields(parametricEq)
+    fields[0]!.onChange(-6)
+    const freq = fields[1]!
+    freq.onLiveChange!(150)
+    const expected = (freqHz: number) => ({
+      patch: { parametricEq: { outputGainDb: -6, bands: [{ freqHz }, ...parametricEq.bands.slice(1)] } },
+    })
+    expect(previewCommand.mock.calls[0]![0]).toMatchObject(expected(150))
+    resolve(true)
+    await first
+    freq.onChange(180)
+    expect(runMixerCommand).toHaveBeenCalledTimes(2)
+    expect(vi.mocked(runMixerCommand).mock.calls[1]![0]).toMatchObject(expected(180))
+  })
+
+  it('keeps unsynced bands on their own strip and drops a refused setting', async () => {
+    const { parametricEq } = createDefaultChannelStripDsp()
+    const first = eqFields(parametricEq).fields
+    const second = eqFields(parametricEq, 'a2').fields
+    vi.mocked(runMixerCommand).mockResolvedValueOnce(false)
+    first[1]!.onChange(180)
+    first[5]!.onLiveChange!(3)
+    second[5]!.onLiveChange!(1)
+    await Promise.resolve()
+    first[5]!.onLiveChange!(4)
+    const expected = (strip_id: string, freqHz: number, gainDb: number) => ({
+      strip_id,
+      patch: { parametricEq: { bands: [{ freqHz }, { gainDb }, ...parametricEq.bands.slice(2)] } },
+    })
+    expect(previewCommand.mock.calls[0]![0]).toMatchObject(expected('a1', 180, 3))
+    expect(previewCommand.mock.calls[1]![0]).toMatchObject(expected('a2', 80, 1))
+    expect(previewCommand.mock.calls[2]![0]).toMatchObject(expected('a1', 80, 4))
+    first[5]!.onCancel!()
+    second[5]!.onCancel!()
+  })
+
+  it.each([true, false])('keeps EQ enabled=%s if a gain drag overlaps the toggle reply', async (enabled) => {
+    let resolve!: (stored: boolean) => void
+    const reply = new Promise<boolean>((done) => { resolve = done })
+    vi.mocked(runDspCommand).mockReturnValueOnce(reply)
+    const eq = { ...createDefaultChannelStripDsp().parametricEq, enabled: !enabled }
+    const rack = eqFields(eq)
+    rack.fields[1]!.onChange(180)
+    rack.toggleProcessor('parametricEq', enabled)
+    expect(runDspCommand).toHaveBeenCalledWith(
+      { op: 'bypassStripDsp', strip_id: 'a1', bypass: !enabled, processor: 'parametricEq' },
+      'TOGGLE_DSP_PROCESSOR',
+    )
+    const expected = (outputGainDb: number) => ({
+      patch: { parametricEq: { enabled, outputGainDb, bands: [{ freqHz: 180 }, ...eq.bands.slice(1)] } },
+    })
+    rack.fields[0]!.onLiveChange!(-3)
+    expect(previewCommand.mock.calls[0]![0]).toMatchObject(expected(-3))
+    resolve(true)
+    await reply
+    rack.fields[0]!.onChange(-6)
+    expect(vi.mocked(runMixerCommand).mock.calls[1]![0]).toMatchObject(expected(-6))
   })
 
   it('previews plugin parameters on the right slot and commits the final value only', () => {

@@ -1,4 +1,4 @@
-import { memo, useState } from 'react'
+import { memo, useLayoutEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, Power, RotateCcw, Sliders } from 'lucide-react'
 import { toast } from 'sonner'
@@ -14,7 +14,6 @@ import {
   isProcessorEnabled,
   moveProcessorInOrder,
   type ChannelStripDsp,
-  type ChannelStripDspPatch,
   type DspProcessorKind,
 } from '../../model/dsp-model'
 import {
@@ -24,9 +23,66 @@ import {
   LoudnessNormalizerControls,
   NoiseGateControls,
   ParametricEqControls,
+  type ProcessorEdit,
   VoiceIsolationControls,
 } from './dsp-processor-sections'
 import { GainReductionMeter } from './gain-reduction-meter'
+
+// Rust replaces a whole processor per command. A drag can start before the
+// preceding edit reaches the session, then keep its handlers through a render.
+// Switches and sliders share the latest submitted values in this rack only.
+export function useDspEdits(stripId: string, dsp: ChannelStripDsp) {
+  const projected = useRef(dsp)
+  useLayoutEffect(() => { projected.current = dsp }, [dsp])
+  const pending = useRef<Partial<ChannelStripDsp>>({})
+  const current = <K extends DspProcessorKind,>(kind: K): ChannelStripDsp[K] =>
+    pending.current[kind] ?? projected.current[kind]
+
+  function submitted<K extends DspProcessorKind>(kind: K, next: ChannelStripDsp[K], result: Promise<boolean>) {
+    const sentAgainst = projected.current[kind]
+    pending.current[kind] = next
+    void result.then((stored) => {
+      if (pending.current[kind] !== next) return
+      delete pending.current[kind]
+      // An accepted command can resolve just before React's next layout pass.
+      if (stored && projected.current[kind] === sentAgainst) {
+        projected.current = { ...projected.current, [kind]: next }
+      }
+    })
+  }
+
+  function edit<K extends DspProcessorKind>(kind: K, label: string): ProcessorEdit<ChannelStripDsp[K]> {
+    return (patch): MixerParamEdit => {
+      const base = current(kind)
+      const next = { ...base, ...(typeof patch === 'function' ? patch(base) : patch) }
+      return {
+        command: { op: 'updateStripDsp', strip_id: stripId, patch: { [kind]: next } },
+        label,
+        onSubmitted: (result) => submitted(kind, next, result),
+      }
+    }
+  }
+
+  function toggleProcessor(kind: DspProcessorKind, enabled: boolean) {
+    if (kind === 'voiceIsolation' && enabled && current(kind).amount === 0) {
+      void commitMixerParam(edit(kind, 'ENABLE_VOICE_ISOLATION')({ enabled, amount: 0.65 }))
+      return
+    }
+    const next = { ...current(kind), enabled }
+    submitted(kind, next, runDspCommand(
+      { op: 'bypassStripDsp', strip_id: stripId, bypass: !enabled, processor: kind },
+      'TOGGLE_DSP_PROCESSOR',
+    ))
+  }
+
+  function resetRack() {
+    const defaults = createDefaultChannelStripDsp()
+    const result = runDspCommand({ op: 'setStripDsp', strip_id: stripId, dsp: defaults }, 'RESET_STRIP_DSP')
+    for (const kind of defaults.order) submitted(kind, defaults[kind], result)
+  }
+
+  return { edit, toggleProcessor, resetRack }
+}
 
 interface DspRackControlProps {
   stripId: string
@@ -51,10 +107,7 @@ export const DspRackControl = memo(function DspRackControl({
   const activeCount = countActiveDspProcessors(dsp)
   const viPercent = Math.round(dsp.voiceIsolation.amount * 100)
 
-  const dspEdit = (patch: ChannelStripDspPatch, label: string): MixerParamEdit => ({
-    command: { op: 'updateStripDsp', strip_id: stripId, patch },
-    label,
-  })
+  const { edit, toggleProcessor, resetRack } = useDspEdits(stripId, dsp)
 
   const toggleMasterBypass = () => {
     void runDspCommand(
@@ -63,23 +116,9 @@ export const DspRackControl = memo(function DspRackControl({
     )
   }
 
-  const toggleProcessor = (kind: DspProcessorKind, enabled: boolean) => {
-    void runDspCommand(
-      { op: 'bypassStripDsp', strip_id: stripId, bypass: !enabled, processor: kind },
-      'TOGGLE_DSP_PROCESSOR',
-    )
-  }
-
   const reorderProcessor = (kind: DspProcessorKind, direction: 'up' | 'down') => {
     const order = moveProcessorInOrder(dsp.order, kind, direction)
     void runDspCommand({ op: 'reorderStripDsp', strip_id: stripId, order }, 'REORDER_STRIP_DSP')
-  }
-
-  const resetRack = () => {
-    void runDspCommand(
-      { op: 'setStripDsp', strip_id: stripId, dsp: createDefaultChannelStripDsp() },
-      'RESET_STRIP_DSP',
-    )
   }
 
   const applyLoudnessNormalize = (targetLufs: number, truePeakLimitDbtp: number) => {
@@ -220,16 +259,7 @@ export const DspRackControl = memo(function DspRackControl({
                       </button>
                       <Switch
                         checked={enabled}
-                        onCheckedChange={(checked) => {
-                          if (kind === 'voiceIsolation' && checked && dsp.voiceIsolation.amount === 0) {
-                            void commitMixerParam(dspEdit(
-                              { voiceIsolation: { enabled: true, amount: 0.65 } },
-                              'ENABLE_VOICE_ISOLATION',
-                            ))
-                          } else {
-                            toggleProcessor(kind, checked)
-                          }
-                        }}
+                        onCheckedChange={(checked) => toggleProcessor(kind, checked)}
                         aria-label={t('audioMixer.dsp.toggleModule', {
                           module: t(`audioMixer.dsp.modules.${kind}`),
                         })}
@@ -241,17 +271,13 @@ export const DspRackControl = memo(function DspRackControl({
                         {kind === 'voiceIsolation' && (
                           <VoiceIsolationControls
                             config={dsp.voiceIsolation}
-                            edit={(voiceIsolation) =>
-                              dspEdit({ voiceIsolation }, 'UPDATE_VOICE_ISOLATION')
-                            }
+                            edit={edit('voiceIsolation', 'UPDATE_VOICE_ISOLATION')}
                           />
                         )}
                         {kind === 'parametricEq' && (
                           <ParametricEqControls
                             config={dsp.parametricEq}
-                            edit={(parametricEq) =>
-                              dspEdit({ parametricEq }, 'UPDATE_PARAMETRIC_EQ')
-                            }
+                            edit={edit('parametricEq', 'UPDATE_PARAMETRIC_EQ')}
                           />
                         )}
                         {kind === 'compressor' && (
@@ -259,33 +285,31 @@ export const DspRackControl = memo(function DspRackControl({
                             stripId={stripId}
                             config={dsp.compressor}
                             sidechainOptions={sidechainOptions}
-                            edit={(compressor) => dspEdit({ compressor }, 'UPDATE_COMPRESSOR')}
+                            edit={edit('compressor', 'UPDATE_COMPRESSOR')}
                           />
                         )}
                         {kind === 'limiter' && (
                           <LimiterControls
                             config={dsp.limiter}
-                            edit={(limiter) => dspEdit({ limiter }, 'UPDATE_LIMITER')}
+                            edit={edit('limiter', 'UPDATE_LIMITER')}
                           />
                         )}
                         {kind === 'noiseGate' && (
                           <NoiseGateControls
                             config={dsp.noiseGate}
-                            edit={(noiseGate) => dspEdit({ noiseGate }, 'UPDATE_NOISE_GATE')}
+                            edit={edit('noiseGate', 'UPDATE_NOISE_GATE')}
                           />
                         )}
                         {kind === 'deEsser' && (
                           <DeEsserControls
                             config={dsp.deEsser}
-                            edit={(deEsser) => dspEdit({ deEsser }, 'UPDATE_DE_ESSER')}
+                            edit={edit('deEsser', 'UPDATE_DE_ESSER')}
                           />
                         )}
                         {kind === 'loudnessNormalizer' && (
                           <LoudnessNormalizerControls
                             config={dsp.loudnessNormalizer}
-                            edit={(loudnessNormalizer) =>
-                              dspEdit({ loudnessNormalizer }, 'UPDATE_LOUDNESS_NORMALIZER')
-                            }
+                            edit={edit('loudnessNormalizer', 'UPDATE_LOUDNESS_NORMALIZER')}
                             onNormalize={applyLoudnessNormalize}
                           />
                         )}
@@ -312,10 +336,7 @@ export const DspRackControl = memo(function DspRackControl({
           step={1}
           value={viPercent}
           format={(pct) => `${pct}%`}
-          edit={(pct) => dspEdit(
-            { voiceIsolation: { enabled: pct > 0, amount: pct / 100 } },
-            'SET_VOICE_ISOLATION',
-          )}
+          edit={(pct) => edit('voiceIsolation', 'SET_VOICE_ISOLATION')({ enabled: pct > 0, amount: pct / 100 })}
         />
       </div>
 

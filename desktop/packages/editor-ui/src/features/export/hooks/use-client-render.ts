@@ -24,7 +24,7 @@ import {
 } from '../utils/alpha-delivery'
 import { trySmartCopyExport } from '../utils/smart-copy'
 import { buildRenderSnapshot } from '../utils/build-render-job'
-import { getSegmentWindow } from '../utils/export-range'
+import { getExportRange } from '../utils/export-range'
 import { convertTimelineToComposition } from '../utils/timeline-to-composition'
 import { prepareSubtitleExport } from '../utils/export-subtitles'
 import { serializeSrt } from '@/shared/utils/subtitles'
@@ -210,8 +210,6 @@ export function useClientRender(): UseClientRenderReturn {
           items,
           transitions,
           keyframes,
-          inPoint,
-          outPoint,
           fps,
           busAudioEq,
           masterBusDb,
@@ -223,8 +221,8 @@ export function useClientRender(): UseClientRenderReturn {
 
         const requested = mapRequestedClientSettings(settings, fps)
         const { exportMode, renderWholeProject } = requested
-        const effectiveInPoint = renderWholeProject ? null : inPoint
-        const effectiveOutPoint = renderWholeProject ? null : outPoint
+        const frames = getExportRange(seq, renderWholeProject)
+        const { inPoint: effectiveInPoint, outPoint: effectiveOutPoint } = frames.selection
         const signal = abortControllerRef.current.signal
 
         const smartCopy =
@@ -306,7 +304,6 @@ export function useClientRender(): UseClientRenderReturn {
           masterBusDb,
         )
         const subtitles = prepareSubtitleExport(clientSettings.subtitleMode, composition)
-        const frames = getSegmentWindow(seq, renderWholeProject)
         const nativePayload = buildNativeProjectPayload({
           snapshot: seq.id === null
             ? undefined

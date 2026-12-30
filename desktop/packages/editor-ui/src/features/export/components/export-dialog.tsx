@@ -33,7 +33,7 @@ import {
 } from '../utils/export-dynamic-range'
 import { detectTranscriptSubtitles, SUBTITLE_EXPORT_MODES } from '../utils/export-subtitles'
 import {
-  findDominantVideoMediaId, getExportRange, getQueueRange, getSegmentWindow, getTimelineDurationFrames, hasInOutRange,
+  findDominantVideoMediaId, getExportRange, hasInOutRange,
 } from '../utils/export-range'
 import {
   areExportActionsDisabled, doesPreflightBlockExport, resolveFallbackCodec, resolveSupportedContainer,
@@ -245,14 +245,8 @@ export function ExportDialog({ open, onClose, onOpenRenderQueue }: ExportDialogP
   const effectiveSubtitleMode = subtitleMode
 
   const exportRange = useMemo(
-    () =>
-      getExportRange({
-        renderWholeProject,
-        inPoint,
-        outPoint,
-        timelineDurationFrames: getTimelineDurationFrames(items),
-      }),
-    [items, inPoint, outPoint, renderWholeProject],
+    () => getExportRange(exportable, renderWholeProject),
+    [exportable, renderWholeProject],
   )
 
   const resolvedVideoBitrate = useMemo(
@@ -290,8 +284,7 @@ export function ExportDialog({ open, onClose, onOpenRenderQueue }: ExportDialogP
       fps,
       width: projectWidth,
       height: projectHeight,
-      inPoint: renderWholeProject || !hasInOutPoints ? null : inPoint,
-      outPoint: renderWholeProject || !hasInOutPoints ? null : outPoint,
+      ...exportRange.selection,
       source: sourceMedia,
       colorManaged,
     })
@@ -300,8 +293,8 @@ export function ExportDialog({ open, onClose, onOpenRenderQueue }: ExportDialogP
       ? { ...assessment, eligible: false, reason: 'format-mismatch' }
       : assessment
   }, [
-    colorManaged, fps, hdr, hasInOutPoints, inPoint, items, keyframes, outPoint,
-    previewClientSettings, projectHeight, projectWidth, renderWholeProject, sourceMedia, tracks, transitions,
+    colorManaged, exportRange.selection, fps, hdr, items, keyframes,
+    previewClientSettings, projectHeight, projectWidth, sourceMedia, tracks, transitions,
   ])
 
   const smartCopyWillRun = settings.smartCopy !== false && smartCopyAssessment.eligible
@@ -548,7 +541,7 @@ export function ExportDialog({ open, onClose, onOpenRenderQueue }: ExportDialogP
       return [
         await buildRenderJob({
           settings: extendedSettings,
-          ...getQueueRange(seq, renderWholeProject),
+          ...getExportRange(seq, renderWholeProject).selection,
           sequence: seq,
           ...deliveryJobOverrides,
         }),
@@ -559,7 +552,7 @@ export function ExportDialog({ open, onClose, onOpenRenderQueue }: ExportDialogP
   const handleAddMarkerSegments = () => {
     void enqueueAndReveal(async (extendedSettings) => {
       const seq = captureSelection()
-      const { start, end } = getSegmentWindow(seq, renderWholeProject)
+      const { start, end } = getExportRange(seq, renderWholeProject)
       const ranges = rangesFromMarkers(seq.markers, start, end)
       if (ranges.length <= 1) {
         toast.info(t('export.renderQueue.noMarkers'))
@@ -578,7 +571,7 @@ export function ExportDialog({ open, onClose, onOpenRenderQueue }: ExportDialogP
   const handleSplitChunks = (seconds: number) => {
     void enqueueAndReveal(async (extendedSettings) => {
       const seq = captureSelection()
-      const { start, end } = getSegmentWindow(seq, renderWholeProject)
+      const { start, end } = getExportRange(seq, renderWholeProject)
       const ranges = rangesFromFixedDuration(start, end, Math.max(1, Math.round(seconds * seq.fps)))
       if (ranges.length === 0) {
         toast.info(t('export.renderQueue.nothingToRender'))
@@ -802,7 +795,8 @@ export function ExportDialog({ open, onClose, onOpenRenderQueue }: ExportDialogP
   return (
     <Dialog open={open} onOpenChange={handleClose} modal>
       <DialogContent
-        className={`flex max-h-[calc(100dvh-2rem)] flex-col ${
+        // Keep the fade, but don't scale the anchor while an export selector measures its popup.
+        className={`flex max-h-[calc(100dvh-2rem)] flex-col data-[state=open]:zoom-in-[1]! ${
           view === 'settings'
             ? 'overflow-hidden sm:max-w-[900px]'
             : view === 'complete' && isVideoResult

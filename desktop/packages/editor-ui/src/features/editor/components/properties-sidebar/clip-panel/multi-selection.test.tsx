@@ -19,6 +19,16 @@ import { useTextSectionHandlers } from './use-text-section-handlers'
 import { ShapeModifiersSection } from './shape-modifiers-section'
 import { SubtitleSection } from './subtitle-section'
 import { isAnimatedImageItem } from './gif-section'
+import { RotoKeyerSection } from './roto-keyer-section'
+import type { NumberSlider } from '../../number-slider'
+
+let white: ComponentProps<typeof NumberSlider> | undefined
+vi.mock('../../number-slider', () => ({
+  NumberSlider: (props: ComponentProps<typeof NumberSlider>) => {
+    if (props.id === 'chroma-clip-white') white = props
+    return null
+  },
+}))
 
 let vertical: ComponentProps<typeof SliderInput> | undefined
 vi.mock('../components', async (importOriginal) => ({
@@ -71,12 +81,35 @@ describe('Clip inspector multi-selection', () => {
   const previous = globalThis.window
   beforeEach(() => {
     vertical = undefined
+    white = undefined
     vi.clearAllMocks()
     useSessionStore.getState().resetSession()
     setDefaultRootTimelineTracks()
   })
   afterEach(() => {
     globalThis.window = previous
+  })
+
+  it.each([true, false])('drops only the clamped keyer preview (live=%s)', (live) => {
+    const clip = makeTimelineVideoItem({
+      id: 'keyed',
+      effects: [{
+        id: 'key', enabled: true,
+        effect: { type: 'gpu-effect', gpuEffectType: 'gpu-chroma-key', params: { clipBlack: .49, clipWhite: .50 } },
+      }],
+    })
+    const other = makeTimelineVideoItem({ id: 'other' })
+    const gizmo = useGizmoStore.getState()
+    gizmo.setEffectsPreviewNew({ other: [] })
+    try {
+      renderToStaticMarkup(<RotoKeyerSection items={[clip, other]} />)
+      white!.onChange(80, true)
+      expect(useGizmoStore.getState().preview?.keyed?.effects?.[0]?.effect).toMatchObject({ params: { clipWhite: .80 } })
+      white!.onChange(40, live)
+      expect(useGizmoStore.getState().preview).toEqual({ other: { effects: [] } })
+    } finally {
+      gizmo.clearPreview()
+    }
   })
 
   it('previews and stores stroke width with a fallback only for shapes missing color', async () => {

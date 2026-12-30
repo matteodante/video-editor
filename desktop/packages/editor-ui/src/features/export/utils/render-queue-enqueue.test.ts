@@ -2,6 +2,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { HostBridge } from '@editor/host-bridge'
 import type { RenderJob } from '../stores/render-queue-store'
 import { dedupeRenderJobsFileNames, prepareNativeQueueSpecs } from './render-queue-enqueue'
+import { getExportableSequence } from '../deps/timeline-compositions'
+import { useCompositionsStore } from '../deps/timeline'
+import { buildRenderJob } from './build-render-job'
+import { getExportRange } from './export-range'
 import { mapRequestedClientSettings } from './native-render-pipeline'
 import type { ExtendedExportSettings } from '@/types/export'
 import type { TimelineItem, TimelineTrack } from '@/types/timeline'
@@ -71,6 +75,35 @@ function makeJob(overrides: Partial<RenderJob> = {}): RenderJob {
 describe('render-queue-enqueue', () => {
   afterEach(() => {
     vi.unstubAllGlobals()
+  })
+
+  it.each([100, 180])('respects a fixed %i-frame composition even with a 150-frame clip', async (duration) => {
+    const { snapshot } = makeJob()
+    const previous = useCompositionsStore.getState().compositions
+    const comp = {
+      ...snapshot, id: 'fixed', name: 'Fixed', editorKind: 'composite-2d' as const,
+      durationInFrames: duration, items: [{ ...snapshot.items[0]!, durationInFrames: 150 }],
+    }
+    try {
+      useCompositionsStore.getState().setCompositions([comp, { ...comp, id: 'dynamic', editorKind: 'sequence' }])
+      const sequence = getExportableSequence(comp.id)
+      const range = getExportRange(sequence, false)
+      expect(range).toEqual({
+        start: 0, end: duration, duration, selection: { inPoint: 0, outPoint: duration },
+      })
+      const marked = { ...sequence, inPoint: 20, outPoint: 190 }
+      expect(getExportRange(marked, false).selection).toEqual({ inPoint: 20, outPoint: duration })
+      expect(getExportRange(marked, true)).toEqual(range)
+      expect(getExportRange(getExportableSequence('dynamic'), false)).toEqual({
+        start: 0, end: 150, duration: 150, selection: { inPoint: null, outPoint: null },
+      })
+      const job = await buildRenderJob({ settings: BASE_SETTINGS, sequence, deliveryCodec: 'h264' })
+      expect(job.durationFrames).toBe(duration)
+      const specs = await prepareNativeQueueSpecs([job], [], { resolvePath: async (rel) => '/ws/' + rel })
+      expect(specs[0]).toMatchObject({ fromFrame: 0, toFrame: duration })
+    } finally {
+      useCompositionsStore.getState().setCompositions(previous)
+    }
   })
 
   it('dedupes queued job filenames across existing queue entries and new batch', () => {

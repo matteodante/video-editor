@@ -8,10 +8,13 @@ import { runMixerCommand } from '../mixer-commands'
 export interface MixerParamEdit {
   command: Extract<EditorCommand, { op: 'updateStripDsp' | 'setAudioPluginParam' | 'setAudioSend' }>
   label: string
+  onSubmitted?: (result: Promise<boolean>) => void
 }
 
-export function commitMixerParam({ command, label }: MixerParamEdit) {
-  return runMixerCommand(command, label)
+export function commitMixerParam({ command, label, onSubmitted }: MixerParamEdit) {
+  const result = runMixerCommand(command, label)
+  onSubmitted?.(result)
+  return result
 }
 
 interface MixerParamSliderProps {

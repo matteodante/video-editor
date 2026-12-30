@@ -1,32 +1,11 @@
 import type { TimelineItem } from '@/types/timeline'
 import type { ExportableSequence } from '../deps/timeline-compositions'
 
-export interface FrameWindow {
+export interface ExportRange {
   start: number
   end: number
-}
-
-export interface ExportRange extends FrameWindow {
   duration: number
-}
-
-export interface SequenceRange {
-  inPoint: number | null
-  outPoint: number | null
-}
-
-export interface TimelineRangeInput {
-  renderWholeProject: boolean
-  inPoint: number | null
-  outPoint: number | null
-  timelineDurationFrames: number
-}
-
-export function getTimelineDurationFrames(
-  items: ReadonlyArray<{ from: number; durationInFrames: number }>,
-): number {
-  if (items.length === 0) return 0
-  return Math.max(...items.map((item) => item.from + item.durationInFrames))
+  selection: { inPoint: number | null; outPoint: number | null }
 }
 
 export function findDominantVideoMediaId(items: TimelineItem[]): string | undefined {
@@ -48,34 +27,21 @@ export function hasInOutRange(inPoint: number | null, outPoint: number | null): 
   return inPoint !== null && outPoint !== null && outPoint > inPoint
 }
 
-export function getExportRange(input: TimelineRangeInput): ExportRange {
-  const { renderWholeProject, inPoint, outPoint, timelineDurationFrames } = input
-  const usesInOutRange =
-    !renderWholeProject && inPoint !== null && outPoint !== null && outPoint > inPoint
-
-  if (!usesInOutRange) {
-    return { start: 0, end: timelineDurationFrames, duration: timelineDurationFrames }
+export function getExportRange(
+  seq: Pick<ExportableSequence, 'durationFrames' | 'items' | 'inPoint' | 'outPoint'>,
+  renderWholeProject: boolean,
+): ExportRange {
+  const { inPoint, outPoint, durationFrames } = seq
+  const marked = !renderWholeProject && inPoint !== null && outPoint !== null && outPoint > inPoint
+  const start = marked ? Math.min(durationFrames, Math.max(0, inPoint)) : 0
+  const end = marked ? Math.min(durationFrames, Math.max(0, outPoint)) : durationFrames
+  // A fixed composition can cut a clip short or leave an empty tail. Both require
+  // explicit bounds for subtitle trimming and must rule out copying the full source.
+  const bounded = marked || seq.items.reduce(
+    (last, item) => Math.max(last, item.from + item.durationInFrames), 0,
+  ) !== durationFrames
+  return {
+    start, end, duration: end - start,
+    selection: bounded ? { inPoint: start, outPoint: end } : { inPoint: null, outPoint: null },
   }
-
-  return { start: inPoint, end: outPoint, duration: outPoint - inPoint }
-}
-
-export function getQueueRange(
-  seq: ExportableSequence,
-  renderWholeProject: boolean,
-): SequenceRange {
-  const { inPoint, outPoint } = seq
-  const usesInOutRange =
-    !renderWholeProject && inPoint !== null && outPoint !== null && outPoint > inPoint
-
-  return usesInOutRange ? { inPoint, outPoint } : { inPoint: null, outPoint: null }
-}
-
-export function getSegmentWindow(
-  seq: ExportableSequence,
-  renderWholeProject: boolean,
-): FrameWindow {
-  const range = getQueueRange(seq, renderWholeProject)
-
-  return { start: range.inPoint ?? 0, end: range.outPoint ?? getTimelineDurationFrames(seq.items) }
 }

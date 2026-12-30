@@ -59,8 +59,13 @@ export const RotoKeyerSection = memo(function RotoKeyerSection({
       for (const [key, value] of Object.entries(settings)) {
         if (key !== 'keyColor' && key !== 'tolerance' && value !== undefined) params[key] = value
       }
-      if (!Object.keys(params).length) return
       const gizmo = useGizmoStore.getState()
+      // Crossing the other threshold can clamp a drag back to its starting value.
+      // Remove the previous sample even when the normalized edit has no changes.
+      if (!Object.keys(params).length) {
+        gizmo.clearPreviewForItems([primary.id])
+        return
+      }
       if (preview) {
         const stack = resolveEffectStackForPreview(
           primary, useKeyframesStore.getState().keyframesByItemId[primary.id], usePlaybackStore.getState().currentFrame,
