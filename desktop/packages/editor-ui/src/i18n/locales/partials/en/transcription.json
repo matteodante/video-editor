@@ -1,6 +1,7 @@
 {
   "transcription": {
     "download": {
+      "loadedProgress": "{{loaded}} of {{total}}",
       "title": "Download the speech model",
       "body": "Transcription runs on this computer with {{model}}. The model downloads once, only after you click Download, and stays on this computer.",
       "modelLabel": "Model",

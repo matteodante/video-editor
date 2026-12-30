@@ -491,6 +491,32 @@
       "sequence": "シーケンス",
       "compound": "複合",
       "compoundClip": "複合クリップ"
+    },
+    "sequenceTabs": {
+      "main": "メイン",
+      "options": "シーケンスのオプション",
+      "rename": "名前を変更",
+      "close": "タブを閉じる",
+      "delete": "シーケンスを削除",
+      "new": "新規シーケンス",
+      "confirm": "シーケンス「{{name}}」を削除しますか？",
+      "removedClips": "このシーケンスを参照するクリップも削除されます。この操作は取り消せます。"
+    },
+    "propertyFilter": {
+      "label": "プロパティフィルター",
+      "all": "すべてのプロパティ",
+      "animated": "アニメーション付きプロパティ"
+    },
+    "staticClip": {
+      "text": "テキスト",
+      "emptyText": "空のテキスト",
+      "subtitles": "字幕",
+      "cues_one": "字幕（{{count}} 件）",
+      "cues_other": "字幕（{{count}} 件）",
+      "adjustment": "調整レイヤー",
+      "effects_one": "エフェクト {{count}} 件",
+      "effects_other": "エフェクト {{count}} 件",
+      "noEffects": "エフェクトなし"
     }
   }
 }

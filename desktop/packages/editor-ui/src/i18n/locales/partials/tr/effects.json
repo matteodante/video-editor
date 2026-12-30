@@ -24,6 +24,17 @@
     "modifiedFromDefaults": "Varsayılanlardan değiştirildi",
     "resetParameterToDefault": "{{parameter}} değerini varsayılana sıfırla"
   },
+  "builtInPresets": {
+    "trigger-wave-layer": "Darbe dalgası katmanı",
+    "crt": "Tüplü ekran",
+    "retro-tv": "Retro TV",
+    "vintage": "Nostaljik",
+    "noir": "Kara film",
+    "cold": "Soğuk",
+    "warm": "Sıcak",
+    "dramatic": "Dramatik",
+    "faded": "Soluk"
+  },
   "section": {
     "addEffect": "Efekt Ekle",
     "disableAll": "Tümünü Devre Dışı Bırak",

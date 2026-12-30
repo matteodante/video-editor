@@ -390,7 +390,6 @@
       "layer": "Ebene"
     },
     "markerPanel": {
-      "notFound": "Marker nicht gefunden",
       "title": "Marker",
       "frame": "Frame",
       "time": "Zeit",
@@ -722,7 +721,6 @@
       "resetSoftness": "Weichheit zurücksetzen",
       "resetSpeed": "Geschwindigkeit zurücksetzen",
       "resetToZero": "Auf null zurücksetzen",
-      "speedCurve": "Kurve…",
       "softness": "Weichheit",
       "speed": "Geschwindigkeit",
       "motionBlur": "Bewegungsunschärfe",

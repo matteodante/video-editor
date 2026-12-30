@@ -248,15 +248,15 @@ export const PreviewArea = memo(function PreviewArea({
   const penModeHint = canFinishPenPath
     ? t('editor.shapeSection.penFinishHint')
     : penVertexCount === 0
-      ? 'Click in the preview to place your first point.'
-      : `Add ${remainingPenPoints} more ${remainingPenPoints === 1 ? 'point' : 'points'} to finish.`
+      ? t('preview.path.first')
+      : t('preview.path.more', { count: remainingPenPoints })
   const editModeHint = t('editor.shapeSection.editPathHint')
   const selectedVertexHint =
     selectedVertexCount === 0
-      ? 'Select a point to enable corner and bezier conversion.'
+      ? t('preview.path.select')
       : selectedVertexCount === 1 && selectedVertexIndex !== null
-        ? `Point ${selectedVertexIndex + 1} selected for knot conversion.`
-        : `${selectedVertexCount} points selected for knot conversion.`
+        ? t('preview.path.selected', { index: selectedVertexIndex + 1 })
+        : t('preview.path.selectedCount', { count: selectedVertexCount })
 
   const sourcePreviewMediaId = useEditorStore((s) => s.sourcePreviewMediaId)
   const colorScopesOpen = useEditorStore((s) => s.colorScopesOpen)
@@ -729,7 +729,7 @@ export const PreviewArea = memo(function PreviewArea({
 
           {isPenModeActive ? (
             <div
-              className="border-t border-border panel-header flex items-center px-3 flex-shrink-0 gap-3 overflow-hidden"
+              className="@container border-t border-border panel-header flex items-center px-3 flex-shrink-0 gap-3 overflow-hidden"
               style={{
                 height: `calc(1.75rem + ${EDITOR_LAYOUT_CSS_VALUES.previewControlsHeight})`,
               }}
@@ -742,7 +742,7 @@ export const PreviewArea = memo(function PreviewArea({
                     {t('editor.mediaSidebar.pen')}
                   </span>
                   <span className="rounded-full bg-cyan-500/10 px-2 py-0.5 text-[10px] font-medium text-cyan-600">
-                    {penVertexCount} {penVertexCount === 1 ? 'point' : 'points'}
+                    {t('editor.preview.pointCount', { count: penVertexCount })}
                   </span>
                 </div>
                 <span className="min-w-0 truncate text-xs text-muted-foreground">
@@ -750,8 +750,8 @@ export const PreviewArea = memo(function PreviewArea({
                 </span>
               </div>
               <div className="flex flex-shrink-0 items-center gap-2">
-                <span className="hidden text-[11px] text-muted-foreground lg:inline">
-                  Backspace removes the last point.
+                <span className="hidden text-[11px] text-muted-foreground @min-[960px]:inline">
+                  {t('preview.path.backspace')}
                 </span>
                 <Button
                   type="button"
@@ -775,7 +775,7 @@ export const PreviewArea = memo(function PreviewArea({
             </div>
           ) : isPathEditModeActive ? (
             <div
-              className="border-t border-border panel-header flex items-center px-3 flex-shrink-0 gap-3 overflow-hidden"
+              className="@container border-t border-border panel-header flex items-center px-3 flex-shrink-0 gap-3 overflow-hidden"
               style={{
                 height: `calc(1.75rem + ${EDITOR_LAYOUT_CSS_VALUES.previewControlsHeight})`,
               }}
@@ -783,25 +783,25 @@ export const PreviewArea = memo(function PreviewArea({
               aria-label={t('editor.shapeSection.editPath')}
             >
               <div className="flex min-w-0 flex-1 items-center gap-3">
-                <div className="flex items-center gap-2 flex-shrink-0">
-                  <span className="text-[10px] font-semibold uppercase tracking-[0.18em] text-cyan-500">
+                <div className="flex min-w-0 items-center gap-2 @min-[640px]:shrink-0">
+                  <span className="truncate text-[10px] font-semibold uppercase tracking-[0.18em] text-cyan-500">
                     {t('editor.shapeSection.editPath')}
                   </span>
-                  <span className="rounded-full bg-cyan-500/10 px-2 py-0.5 text-[10px] font-medium text-cyan-600">
+                  <span className="shrink-0 rounded-full bg-cyan-500/10 px-2 py-0.5 text-[10px] font-medium text-cyan-600">
                     {t('editor.preview.pointCount', { count: displayedEditVertexCount })}
                   </span>
                 </div>
-                <span className="min-w-0 truncate text-xs text-muted-foreground">
+                <span className="hidden min-w-0 truncate text-xs text-muted-foreground @min-[640px]:block">
                   {editModeHint}
                 </span>
-              </div>
-              <div className="flex flex-shrink-0 items-center gap-2">
-                <span className="hidden text-[11px] text-muted-foreground xl:inline">
+                <span className="hidden min-w-0 truncate text-[11px] text-muted-foreground @min-[960px]:block">
                   {t('editor.preview.maskEditHint')}
                 </span>
-                <span className="hidden text-[11px] text-muted-foreground 2xl:inline">
+                <span className="hidden min-w-0 truncate text-[11px] text-muted-foreground @min-[1200px]:block">
                   {selectedVertexHint}
                 </span>
+              </div>
+              <div className="flex shrink-0 items-center gap-2">
                 <Button
                   type="button"
                   size="sm"

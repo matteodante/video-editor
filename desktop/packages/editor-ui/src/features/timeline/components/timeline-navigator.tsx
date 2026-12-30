@@ -341,18 +341,24 @@ export function TimelineNavigator({ actualDuration, scrollContainerRef }: Timeli
       return
     }
 
+    let frame = 0
+    let pendingWidth = track.clientWidth
     const observer = new ResizeObserver((entries) => {
       const entry = entries[0]
-      if (entry) {
-        const nextTrackWidth = entry.contentRect.width
-        rebaseActiveDragToTrackWidth(nextTrackWidth)
-        setTrackWidth(nextTrackWidth)
-      }
+      if (!entry) return
+      pendingWidth = entry.contentRect.width
+      if (frame) return
+      frame = window.requestAnimationFrame(() => {
+        frame = 0
+        rebaseActiveDragToTrackWidth(pendingWidth)
+        setTrackWidth(pendingWidth)
+      })
     })
 
     observer.observe(track)
 
     return () => {
+      if (frame) window.cancelAnimationFrame(frame)
       observer.disconnect()
     }
   }, [rebaseActiveDragToTrackWidth])

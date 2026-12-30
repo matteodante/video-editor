@@ -209,6 +209,7 @@ interface MediaLibraryProps {
 }
 
 const MEDIA_HEADER_MAX_COMPACT_LEVEL = 4
+const MEDIA_HEADER_WRAP_WIDTH_PX = 260
 const MEDIA_HEADER_OVERFLOW_TOLERANCE_PX = 1
 const MEDIA_HEADER_RELAX_WIDTH_DELTA_PX = 8
 
@@ -536,10 +537,20 @@ export const MediaLibrary = memo(function MediaLibrary({ onMediaSelect }: MediaL
       frame = window.requestAnimationFrame(() => {
         frame = undefined
         const nextWidth = toolbar.clientWidth
+        if (nextWidth <= 0) return
+        if (nextWidth <= MEDIA_HEADER_WRAP_WIDTH_PX) {
+          headerToolbarWidthRef.current = nextWidth
+          setHeaderCompactLevel(MEDIA_HEADER_MAX_COMPACT_LEVEL)
+          return
+        }
         const previousWidth = headerToolbarWidthRef.current
         headerToolbarWidthRef.current = nextWidth
 
-        if (previousWidth > 0 && nextWidth > previousWidth + MEDIA_HEADER_RELAX_WIDTH_DELTA_PX) {
+        if (
+          previousWidth > 0 &&
+          (previousWidth <= MEDIA_HEADER_WRAP_WIDTH_PX ||
+            nextWidth > previousWidth + MEDIA_HEADER_RELAX_WIDTH_DELTA_PX)
+        ) {
           setHeaderCompactLevel(0)
           return
         }
@@ -593,7 +604,12 @@ export const MediaLibrary = memo(function MediaLibrary({ onMediaSelect }: MediaL
         <TooltipProvider>
           <div
             ref={headerToolbarRef}
-            className="flex flex-nowrap items-center gap-2 text-xs min-w-0 overflow-hidden"
+            className={cn(
+              'flex items-center gap-2 text-xs min-w-0',
+              headerCompactLevel >= MEDIA_HEADER_MAX_COMPACT_LEVEL
+                ? 'flex-wrap'
+                : 'flex-nowrap overflow-hidden',
+            )}
           >
             {/* Import action */}
             <div className="flex shrink-0">
@@ -759,6 +775,7 @@ export const MediaLibrary = memo(function MediaLibrary({ onMediaSelect }: MediaL
                 {/* Delete action */}
                 <HeaderActionTooltip label={t('media.library.deleteSelectedAssets')}>
                   <button
+                    aria-label={t('media.library.deleteSelectedAssets')}
                     onClick={handleDeleteSelected}
                     className="flex items-center gap-1.5 h-7 px-2.5 rounded-md shrink-0
                       bg-destructive/10 border border-destructive/25 text-destructive

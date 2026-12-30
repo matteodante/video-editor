@@ -59,6 +59,7 @@
       "canUndo": "Du kannst dies für die nächsten Sekunden rückgängig machen."
     },
     "card": {
+      "actions": "Aktionen für {{name}}",
       "openInEditor": "Im Editor öffnen",
       "editSettings": "Einstellungen bearbeiten",
       "duplicate": "Duplizieren",

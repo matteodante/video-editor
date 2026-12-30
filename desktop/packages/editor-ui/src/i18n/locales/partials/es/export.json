@@ -166,6 +166,8 @@
       "mkv": "Contenedor flexible con buen soporte de subtítulos"
     },
     "preflight": {
+      "showAll": "Mostrar todas las comprobaciones",
+      "showLess": "Mostrar menos comprobaciones",
       "checking": "Comprobando requisitos de exportación…",
       "title": "Comprobación previa de exportación",
       "workerPath": "Motor nativo",

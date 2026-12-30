@@ -1,5 +1,6 @@
 {
   "particles": {
+    "enable": "启用粒子",
     "title": "3D GPU 粒子系统",
     "maxCountBadge": "上限 {{count}}",
     "presets": {

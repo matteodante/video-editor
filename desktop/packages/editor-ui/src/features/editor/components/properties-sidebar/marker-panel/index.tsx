@@ -25,7 +25,7 @@ const MARKER_PRESET_COLORS = [
   '#06B6D4',
 ]
 
-export function InlineMarkerEditor({ markerId }: { markerId: string }) {
+export function InlineMarkerEditor({ markerId, onClose }: { markerId: string; onClose: () => void }) {
   const { t } = useTranslation()
   const clearSelection = useSelectionStore((s) => s.clearSelection)
   const markers = useMarkersStore((s) => s.markers)
@@ -44,7 +44,7 @@ export function InlineMarkerEditor({ markerId }: { markerId: string }) {
 
   useEffect(() => {
     cardRef.current?.scrollIntoView?.({ block: 'nearest' })
-  }, [markerId])
+  }, [markerId, selectedMarker?.frame])
 
   const handleFrameChange = useCallback(
     (frame: number) => {
@@ -83,6 +83,13 @@ export function InlineMarkerEditor({ markerId }: { markerId: string }) {
   return (
     <div
       ref={cardRef}
+      onKeyDown={(event) => {
+        if (event.key !== 'Escape' || event.defaultPrevented || !event.currentTarget.contains(event.target as Node)) return
+        if ((event.target as HTMLElement).closest('input, textarea, [contenteditable]')) return
+        event.stopPropagation()
+        event.preventDefault()
+        onClose()
+      }}
       data-testid="inline-marker-editor"
       className="mt-1 mb-1.5 rounded-md border border-border/70 bg-secondary/25 p-2 space-y-1"
     >
@@ -108,7 +115,7 @@ export function InlineMarkerEditor({ markerId }: { markerId: string }) {
             variant="ghost"
             size="icon"
             className="h-5 w-5 text-muted-foreground hover:text-foreground"
-            onClick={clearSelection}
+            onClick={onClose}
             title={t('common.close')}
             aria-label={t('common.close')}
             data-testid="inline-marker-close"

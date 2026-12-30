@@ -4,7 +4,29 @@
       "viewer": {
         "unavailable": "Yerel video oynatma kullanılamıyor",
         "openFailed": "Bu klip oynatma için açılamadı"
-      }
+      },
+      "title": "Kaynak: {{name}}",
+      "close": "Kaynak monitörünü kapat",
+      "videoDestination": "Video hedefi",
+      "audioDestination": "Ses hedefi",
+      "auto": "Otomatik",
+      "createOnEdit": "Düzenleme sırasında oluştur",
+      "videoPatch": "Video kaynağı yönlendirmesi",
+      "audioPatch": "Ses kaynağı yönlendirmesi",
+      "on": "Açık",
+      "off": "Kapalı",
+      "playRange": "Girişten çıkışa oynat",
+      "markIn": "Girişi işaretle (I)",
+      "markOut": "Çıkışı işaretle (O)",
+      "clear": "Giriş ve çıkışı temizle (Alt+X)",
+      "insert": "Ekle (,)",
+      "overwrite": "Üzerine yaz (.)",
+      "start": "Başa git (Home)",
+      "prev": "Önceki kare (Sol ok)",
+      "play": "Oynat (Boşluk)",
+      "pause": "Duraklat (Boşluk)",
+      "next": "Sonraki kare (Sağ ok)",
+      "end": "Sona git (End)"
     }
   }
 }

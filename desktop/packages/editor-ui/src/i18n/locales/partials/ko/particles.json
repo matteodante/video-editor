@@ -1,5 +1,6 @@
 {
   "particles": {
+    "enable": "파티클 활성화",
     "title": "3D GPU 파티클",
     "maxCountBadge": "최대 {{count}}",
     "presets": {

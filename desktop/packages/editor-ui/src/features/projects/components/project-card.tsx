@@ -165,6 +165,7 @@ export function ProjectCard({
   }
 
   const handleKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    if (e.target !== e.currentTarget) return
     if (e.key !== 'Enter' && e.key !== ' ') return
     e.preventDefault()
     e.stopPropagation()
@@ -262,7 +263,8 @@ export function ProjectCard({
               <Button
                 variant="ghost"
                 size="icon"
-                className="h-8 w-8 opacity-0 group-hover:opacity-100 transition-opacity"
+                aria-label={t('projects.card.actions', { name: project.name })}
+                className="h-8 w-8 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 data-[state=open]:opacity-100 transition-opacity"
                 onClick={(e) => {
                   e.preventDefault()
                   e.stopPropagation()
@@ -317,7 +319,7 @@ export function ProjectCard({
             if (!open) setClearLocalFiles(false)
           }}
         >
-          <AlertDialogContent onClick={(e) => e.stopPropagation()}>
+          <AlertDialogContent onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
             <AlertDialogHeader>
               <AlertDialogTitle className="flex items-center gap-2">
                 <AlertTriangle className="h-5 w-5 text-destructive" />

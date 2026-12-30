@@ -1,6 +1,7 @@
 {
   "export": {
     "renderQueue": {
+      "exportsLoadError": "无法加载已导出的文件。",
       "title": "渲染队列",
       "dialogTitle": "导出",
       "tabQueue": "队列",

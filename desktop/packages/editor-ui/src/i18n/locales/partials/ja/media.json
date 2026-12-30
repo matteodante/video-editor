@@ -118,7 +118,9 @@
       "loadingSubtitle": "メディアを準備中…",
       "loadingTitle": "メディアを読み込み中…",
       "importButton": "メディアをインポート",
-      "folderDropUnsupported": "フォルダーはまだサポートされていません。メディアファイルを直接ドロップしてください。"
+      "folderDropUnsupported": "フォルダーはまだサポートされていません。メディアファイルを直接ドロップしてください。",
+      "noMatches": "一致するメディアがありません",
+      "clearFilters": "フィルターをクリア"
     },
     "info": {
       "codec": "コーデック",
@@ -361,6 +363,11 @@
       },
       "openInSource": "ソースモニターで開く",
       "showOriginal": "オリジナルを表示"
+    },
+    "palette": {
+      "dominant_one": "主要なパレット（{{count}} 色）",
+      "dominant_other": "主要なパレット（{{count}} 色）",
+      "search": "この色で検索"
     }
   }
 }

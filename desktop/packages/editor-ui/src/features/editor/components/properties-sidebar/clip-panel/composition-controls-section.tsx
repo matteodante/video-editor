@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useRef, useMemo, useState } from 'react'
 import { RotateCcw, SlidersHorizontal } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/button'
@@ -35,6 +35,7 @@ function TextControlInput({
   label: string
   testId: string
 }) {
+  const cancelingRef = useRef(false)
   const [draft, setDraft] = useState(value)
   useEffect(() => setDraft(value), [value])
   return (
@@ -42,11 +43,14 @@ function TextControlInput({
       value={draft}
       onChange={(event) => setDraft(event.target.value)}
       onBlur={() => {
-        if (draft !== value) onCommit(draft)
+        if (!cancelingRef.current && draft !== value) onCommit(draft)
+        cancelingRef.current = false
       }}
       onKeyDown={(event) => {
         if (event.key === 'Enter') event.currentTarget.blur()
         if (event.key === 'Escape') {
+          event.stopPropagation()
+          cancelingRef.current = true
           setDraft(value)
           event.currentTarget.blur()
         }
@@ -86,7 +90,7 @@ function ControlValueInput({
           <ColorPicker
             color={typeof value === 'string' ? value : '#000000'}
             onChange={onCommit}
-            label={control.name}
+            ariaLabel={control.name}
           />
         </div>
       )
@@ -95,6 +99,8 @@ function ControlValueInput({
       return (
         <div data-testid={testId}>
           <NumberInput
+            aria-label={control.name}
+            className="min-w-0!"
             value={typeof value === 'number' ? value : 0}
             onChange={onCommit}
             unit={control.kind === 'angle' ? '°' : undefined}
@@ -116,11 +122,13 @@ function ControlValueInput({
       const size = control.kind === 'point' ? 2 : 3
       const point = Array.isArray(value) && value.length === size ? value : new Array<number>(size).fill(0)
       return (
-        <div className="flex min-w-0 gap-1" data-testid={testId}>
+        <div className="flex min-w-0 flex-wrap gap-1" data-testid={testId}>
           {point.map((coordinate, index) => (
-            <div key={AXES[index]} className="min-w-0 flex-1" data-testid={`${testId}-${AXES[index]}`}>
+            <div key={AXES[index]} className="min-w-0 flex-1 basis-16" data-testid={`${testId}-${AXES[index]}`}>
               <NumberInput
                 value={coordinate}
+                className="min-w-0!"
+                aria-label={`${control.name} ${t(`templates.controls.axes.${AXES[index]}`)}`}
                 label={t(`templates.controls.axes.${AXES[index]}`)}
                 onChange={(next) => onCommit(point.map((current, i) => (i === index ? next : current)))}
               />
@@ -154,7 +162,10 @@ function CompositionOverrideRow({
   }
 
   return (
-    <PropertyRow label={control.name}>
+    <PropertyRow
+      label={control.name}
+      layout={['point', 'point3d', 'color'].includes(control.kind) ? 'stacked' : 'field'}
+    >
       <div
         className="flex min-w-0 flex-1 items-center gap-1"
         data-testid={`composition-control-override-${control.id}`}

@@ -24,6 +24,17 @@
     "modifiedFromDefaults": "Modifié par rapport aux valeurs par défaut",
     "resetParameterToDefault": "Réinitialiser {{parameter}} par défaut"
   },
+  "builtInPresets": {
+    "trigger-wave-layer": "Calque d’onde impulsionnelle",
+    "crt": "Écran cathodique",
+    "retro-tv": "Télé rétro",
+    "vintage": "Vintage",
+    "noir": "Film noir",
+    "cold": "Froid",
+    "warm": "Chaud",
+    "dramatic": "Dramatique",
+    "faded": "Délavé"
+  },
   "section": {
     "addEffect": "Ajouter un effet",
     "disableAll": "Tout désactiver",

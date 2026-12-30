@@ -185,7 +185,7 @@ export const GpuColorMatchPanel = memo(function GpuColorMatchPanel({
     const label = getEffectParamLabel(t, definition, key)
     const keyframeProperty = getKeyframeProperty(effect.id, key)
     return (
-      <PropertyRow key={key} label={label} className={cn('px-2', !effect.enabled && 'opacity-50')}>
+      <PropertyRow key={key} label={label} className="px-2">
         <KeyedField itemIds={itemIds} property={keyframeProperty}>
           <SliderInput
             value={value}

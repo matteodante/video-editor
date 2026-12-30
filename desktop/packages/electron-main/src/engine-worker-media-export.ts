@@ -1,5 +1,6 @@
-import { mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
+import { constants, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
 import * as fs from 'node:fs/promises'
+import { setTimeout as delay } from 'node:timers/promises'
 import os from 'node:os'
 import path from 'node:path'
 import type { NativeRenderQueue, WorkerContext, WorkerReply } from './engine-worker-types'
@@ -76,7 +77,8 @@ function loadRenderQueueSidecars(ctx: WorkerContext, storePath: string): void {
         pendingRenderQueueSidecars.set(jobId, {
           path: entry.path,
           content: entry.content,
-          overwrite: entry.overwrite !== false,
+          // Older manifests forced overwrite even without consent.
+          overwrite: (parsed as { version?: number }).version === 2 && entry.overwrite === true,
         })
       }
     }
@@ -95,7 +97,7 @@ function persistRenderQueueSidecars(ctx: WorkerContext): void {
   try {
     mkdirSync(path.dirname(manifestPath), { recursive: true })
     const payload = JSON.stringify({
-      version: 1,
+      version: 2,
       entries: Object.fromEntries(state.pendingRenderQueueSidecars),
     })
     writeFileSync(tmpPath, payload, 'utf8')
@@ -121,33 +123,42 @@ async function writeSidecarFile(
   content: string,
   overwrite: boolean,
 ): Promise<void> {
-  const resolved = path.resolve(targetPath)
-  await fs.mkdir(path.dirname(resolved), { recursive: true })
-  let dest = resolved
-  if (!overwrite) {
-    const parsed = path.parse(resolved)
-    let attempt = 1
-    while (true) {
+  const dest = path.resolve(targetPath)
+  for (let attempt = 0; ; attempt++) {
+    const tmp = `${dest}.${process.pid}.${Date.now()}.${++ctx.state.sidecarPersistSeq}.tmp`
+    try {
+      await fs.mkdir(path.dirname(dest), { recursive: true })
+      const file = await fs.open(tmp, 'wx')
       try {
-        await fs.access(dest)
-        attempt += 1
-        dest = path.join(parsed.dir, `${parsed.name} (${attempt})${parsed.ext || '.srt'}`)
-      } catch {
-        break
+        try {
+          await file.writeFile(content, 'utf8')
+        } finally {
+          await file.close()
+        }
+        if (overwrite) {
+          await fs.rename(tmp, dest)
+        } else {
+          // Atomic no-replace on APFS/NTFS, exclusive copy on volumes without hard links (exFAT/FAT32/SMB/FUSE).
+          await fs.link(tmp, dest).catch(async (err: NodeJS.ErrnoException) => {
+            if (!['ENOTSUP', 'EOPNOTSUPP', 'EPERM', 'EINVAL', 'ENOSYS'].includes(err.code ?? '')) throw err
+            await fs.copyFile(tmp, dest, constants.COPYFILE_EXCL)
+          })
+        }
+        return
+      } finally {
+        await fs.unlink(tmp).catch(() => {})
       }
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code
+      if (attempt >= 2 || (code !== 'EPERM' && code !== 'EBUSY')) throw error
+      await delay(80 * (attempt + 1))
     }
   }
-  const tmp = `${dest}.${process.pid}.${Date.now()}.${++ctx.state.sidecarPersistSeq}.tmp`
-  try {
-    await fs.writeFile(tmp, content, 'utf8')
-    await fs.rename(tmp, dest)
-  } catch (err) {
-    try {
-      await fs.unlink(tmp)
-    } catch {}
-    throw err
-  }
 }
+
+// The native queue knows only about video completion. Project the publication
+// state into every snapshot and retry just the SRT, never the finished video.
+const publications = new WeakMap<object, { error?: string }>()
 
 function flushCompletedSidecars(ctx: WorkerContext, snapshot: Record<string, unknown>): void {
   const { pendingRenderQueueSidecars } = ctx.state
@@ -155,7 +166,7 @@ function flushCompletedSidecars(ctx: WorkerContext, snapshot: Record<string, unk
   const jobs = Array.isArray(snapshot.jobs) ? (snapshot.jobs as Array<Record<string, unknown>>) : []
   const liveJobIds = new Set<string>()
   let dirty = false
-  for (const job of jobs) {
+  for (const [index, job] of jobs.entries()) {
     const id = typeof job.id === 'string' ? job.id : ''
     if (!id) continue
     liveJobIds.add(id)
@@ -163,13 +174,27 @@ function flushCompletedSidecars(ctx: WorkerContext, snapshot: Record<string, unk
     if (!pending) continue
     const status = String(job.status ?? '')
     if (status === 'completed') {
-      pendingRenderQueueSidecars.delete(id)
-      dirty = true
-      void writeSidecarFile(ctx, pending.path, pending.content, pending.overwrite).catch((err: unknown) => {
-        process.stderr.write(
-          `[engine-worker] failed to write sidecar SRT for job ${id}: ${err instanceof Error ? err.message : String(err)}\n`,
+      let publication = publications.get(pending)
+      if (!publication) {
+        const attempt: { error?: string } = {}
+        publications.set(pending, attempt)
+        publication = attempt
+        void writeSidecarFile(ctx, pending.path, pending.content, pending.overwrite).then(
+          () => {
+            if (pendingRenderQueueSidecars.get(id) !== pending) return
+            pendingRenderQueueSidecars.delete(id)
+            persistRenderQueueSidecars(ctx)
+            emitRenderQueueSnapshot(ctx)
+          },
+          (err: unknown) => {
+            attempt.error = `SRT: ${err instanceof Error ? err.message : String(err)}`
+            emitRenderQueueSnapshot(ctx)
+          },
         )
-      })
+      }
+      jobs[index] = publication.error
+        ? { ...job, status: 'failed', error: publication.error }
+        : { ...job, status: 'running', finishedAtMs: null }
     } else if (status === 'cancelled') {
       pendingRenderQueueSidecars.delete(id)
       dirty = true
@@ -491,7 +516,7 @@ export async function handleMediaAndExportMessage(
         state.pendingRenderQueueSidecars.set(jobId, {
           path: sidecarPath,
           content: rawSidecarContent,
-          overwrite: nativeSpec.overwrite !== false,
+          overwrite: nativeSpec.overwrite === true,
         })
         persistRenderQueueSidecars(ctx)
       }
@@ -502,10 +527,8 @@ export async function handleMediaAndExportMessage(
     case 'renderQueueRemove': {
       const queue = ensureRenderQueue(ctx, msg.storePath)
       const jobId = String(msg.jobId ?? '')
-      if (state.pendingRenderQueueSidecars.delete(jobId)) {
-        persistRenderQueueSidecars(ctx)
-      }
       const removed = queue.remove(jobId)
+      if (removed && state.pendingRenderQueueSidecars.delete(jobId)) persistRenderQueueSidecars(ctx)
       emitRenderQueueSnapshot(ctx)
       reply({ type: 'renderQueueRemoveResult', removed })
       return true
@@ -534,9 +557,6 @@ export async function handleMediaAndExportMessage(
     case 'renderQueueCancel': {
       const queue = ensureRenderQueue(ctx, msg.storePath)
       const jobId = String(msg.jobId ?? '')
-      if (state.pendingRenderQueueSidecars.delete(jobId)) {
-        persistRenderQueueSidecars(ctx)
-      }
       const cancelled = queue.cancel(jobId)
       emitRenderQueueSnapshot(ctx)
       reply({ type: 'renderQueueCancelResult', cancelled })
@@ -544,14 +564,26 @@ export async function handleMediaAndExportMessage(
     }
     case 'renderQueueRetry': {
       const queue = ensureRenderQueue(ctx, msg.storePath)
-      const retried = queue.retry(String(msg.jobId ?? ''))
+      const id = String(msg.jobId ?? '')
+      const pending = state.pendingRenderQueueSidecars.get(id)
+      const retried = pending && publications.has(pending)
+        ? Boolean(publications.get(pending)?.error) && publications.delete(pending)
+        : queue.retry(id)
       emitRenderQueueSnapshot(ctx)
       reply({ type: 'renderQueueRetryResult', retried })
       return true
     }
     case 'renderQueueClearCompleted': {
       const queue = ensureRenderQueue(ctx, msg.storePath)
-      const cleared = queue.clearCompleted()
+      const jobs = queue.snapshot().jobs as Array<{ id: string; status: string }>
+      const publishing = (job: (typeof jobs)[number]) => {
+        const pending = state.pendingRenderQueueSidecars.get(job.id)
+        return job.status === 'completed' && pending && !publications.get(pending)?.error
+      }
+      const cleared = jobs.some(publishing)
+        ? jobs.filter((job) => ['completed', 'cancelled', 'failed'].includes(job.status)
+            && !publishing(job) && queue.remove(job.id)).length
+        : queue.clearCompleted()
       emitRenderQueueSnapshot(ctx)
       reply({ type: 'renderQueueClearCompletedResult', cleared })
       return true

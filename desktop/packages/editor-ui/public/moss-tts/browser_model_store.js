@@ -178,15 +178,32 @@
     return directoryHandle.getFileHandle(fileName, { create });
   }
 
-  async function fileExists(rootHandle, relativePath) {
-    try {
-      await getFileHandleByRelativePath(rootHandle, relativePath, false);
-      return true;
-    } catch (error) {
-      if (error && error.name === 'NotFoundError') {
-        return false;
+  const COMPLETION_MARKER = 'verified-files-v1.json';
+
+  async function verifyFile(rootHandle, relativePath, expected) {
+    if (!Number.isSafeInteger(expected?.size) || expected.size < 1) {
+      throw new Error(`Invalid model size for ${relativePath}`);
+    }
+    const handle = await getFileHandleByRelativePath(rootHandle, relativePath);
+    const file = await handle.getFile();
+    if (file.size !== expected.size) throw new Error(`Model size mismatch: ${relativePath}`);
+    if (expected.sha256 != null) {
+      const digest = await crypto.subtle.digest('SHA-256', await file.arrayBuffer());
+      const hex = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
+      if (hex !== String(expected.sha256).toLowerCase()) {
+        throw new Error(`Model checksum mismatch: ${relativePath}`);
       }
-      throw error;
+    }
+  }
+
+  async function removeFile(root, relativePath) {
+    const parts = relativePath.split('/');
+    const name = parts.pop();
+    try {
+      const parent = await getDirectoryByRelativePath(root, parts.join('/'));
+      await parent.removeEntry(name);
+    } catch (error) {
+      if (error?.name !== 'NotFoundError') throw error;
     }
   }
 
@@ -196,14 +213,16 @@
     }
   }
 
-  async function writeResponseToFile(rootHandle, relativePath, response, signal = undefined) {
+  async function writeResponseToFile(rootHandle, relativePath, response, signal = undefined, limit = Infinity) {
     throwIfAborted(signal);
     const fileHandle = await getFileHandleByRelativePath(rootHandle, relativePath, true);
     const writable = await fileHandle.createWritable();
+    let reader;
+    let received = 0;
     try {
       await writable.truncate(0);
       if (response.body && typeof response.body.getReader === 'function') {
-        const reader = response.body.getReader();
+        reader = response.body.getReader();
         while (true) {
           throwIfAborted(signal);
           const { done, value } = await reader.read();
@@ -211,14 +230,20 @@
             break;
           }
           if (value) {
+            received += value.byteLength;
+            if (received > limit) throw new Error(`Oversized model file: ${relativePath}`);
             await writable.write(value);
           }
         }
       } else {
-        await writable.write(await response.arrayBuffer());
+        const buffer = await response.arrayBuffer();
+        if (buffer.byteLength > limit) throw new Error(`Oversized model file: ${relativePath}`);
+        await writable.write(buffer);
       }
       throwIfAborted(signal);
+      await writable.close();
     } catch (error) {
+      await reader?.cancel().catch(() => {});
       try {
         await writable.abort();
       } catch (abortError) {
@@ -226,7 +251,6 @@
       }
       throw error;
     }
-    await writable.close();
   }
 
   async function readTextFromManagedPath(rootPath, relativePath) {
@@ -281,9 +305,17 @@
       if (!requiredFiles.includes(fileName)) {
         continue;
       }
+      const rawSize = row.size ?? row.lfs?.size;
+      if (!Number.isSafeInteger(rawSize) || rawSize < 1) {
+        throw new Error(`Invalid file size for ${fileName} in Hugging Face repo ${repoId}.`);
+      }
       const current = fileMap.get(fileName);
-      if (!current || pathValue.length < current.length) {
-        fileMap.set(fileName, pathValue);
+      if (!current || pathValue.length < current.path.length) {
+        fileMap.set(fileName, {
+          path: pathValue,
+          size: rawSize,
+          sha256: row.sha256 ?? row.lfs?.oid ?? row.lfs?.sha256
+        });
       }
     }
     for (const fileName of requiredFiles) {
@@ -306,7 +338,8 @@
     accessToken = '',
     signal = undefined,
     repoIndex = 0,
-    repoCount = MODEL_REPOS.length
+    repoCount = MODEL_REPOS.length,
+    verified
   ) {
     throwIfAborted(signal);
     if (typeof onProgress === 'function') {
@@ -324,7 +357,7 @@
     for (let index = 0; index < repoSpec.requiredFiles.length; index += 1) {
       throwIfAborted(signal);
       const fileName = repoSpec.requiredFiles[index];
-      const remotePath = remotePathMap.get(fileName);
+      const expected = remotePathMap.get(fileName);
       const destinationPath = `${repoSpec.localDirName}/${fileName}`;
       if (typeof onProgress === 'function') {
         onProgress({
@@ -340,7 +373,7 @@
         });
       }
       const response = await fetchWithOptionalToken(
-        buildResolveUrl(repoSpec.repoId, remotePath),
+        buildResolveUrl(repoSpec.repoId, expected.path),
         accessToken,
         signal
       );
@@ -349,20 +382,34 @@
           `Failed to download ${fileName} from ${repoSpec.repoId} (status=${response.status}).`
         );
       }
-      await writeResponseToFile(destinationHandle, destinationPath, response, signal);
+      try {
+        await writeResponseToFile(destinationHandle, destinationPath, response, signal, expected.size);
+        await verifyFile(destinationHandle, destinationPath, expected);
+        throwIfAborted(signal);
+        verified[destinationPath] = expected;
+      } catch (error) {
+        await removeFile(destinationHandle, destinationPath).catch(() => {});
+        throw error;
+      }
     }
   }
 
-  async function hasCompleteExternalModelSet(rootHandle) {
-    for (const repoSpec of MODEL_REPOS) {
-      for (const fileName of repoSpec.requiredFiles) {
-        const exists = await fileExists(rootHandle, `${repoSpec.localDirName}/${fileName}`);
-        if (!exists) {
-          return false;
+  async function hasCompleteExternalModelSet(rootHandle, signal) {
+    try {
+      const marker = await rootHandle.getFileHandle(COMPLETION_MARKER);
+      const verified = JSON.parse(await (await marker.getFile()).text());
+      for (const repoSpec of MODEL_REPOS) {
+        for (const fileName of repoSpec.requiredFiles) {
+          throwIfAborted(signal);
+          const path = `${repoSpec.localDirName}/${fileName}`;
+          await verifyFile(rootHandle, path, verified[path]);
         }
       }
+      return true;
+    } catch (error) {
+      throwIfAborted(signal);
+      return false;
     }
-    return true;
   }
 
   async function ensureExternalBrowserOnnxModels({
@@ -375,9 +422,11 @@
     throwIfAborted(signal);
     const normalizedKey = normalizeManagedKey(key);
     const rootHandle = await getManagedModelRootDirectory(normalizedKey, true);
-    const alreadyComplete = !forceDownload && await hasCompleteExternalModelSet(rootHandle);
+    const alreadyComplete = !forceDownload && await hasCompleteExternalModelSet(rootHandle, signal);
 
     if (!alreadyComplete) {
+      await removeFile(rootHandle, COMPLETION_MARKER);
+      const verified = {};
       for (let repoIndex = 0; repoIndex < MODEL_REPOS.length; repoIndex += 1) {
         await downloadRepoFiles(
           rootHandle,
@@ -386,8 +435,16 @@
           accessToken,
           signal,
           repoIndex,
-          MODEL_REPOS.length
+          MODEL_REPOS.length,
+          verified
         );
+      }
+      throwIfAborted(signal);
+      try {
+        await writeResponseToFile(rootHandle, COMPLETION_MARKER, new Response(JSON.stringify(verified)), signal);
+      } catch (error) {
+        await removeFile(rootHandle, COMPLETION_MARKER).catch(() => {});
+        throw error;
       }
     } else if (typeof onProgress === 'function') {
       onProgress({

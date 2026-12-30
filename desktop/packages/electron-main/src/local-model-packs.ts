@@ -58,11 +58,13 @@ async function verifiedFile(
   root: string,
   relative: string,
   digest: string,
-  options?: { bytes?: number; bufferSmall?: boolean },
+  options?: { bytes?: number; bufferSmall?: boolean; signal?: AbortSignal },
 ): Promise<{ size: number; data: Uint8Array<ArrayBuffer> | null }> {
+  options?.signal?.throwIfAborted()
   if (!/^[a-f0-9]{64}$/i.test(digest)) throw new Error('Invalid model checksum')
   const expectedDigest = digest.toLowerCase()
   const file = await resolveVerifiedPath(root, relative)
+  options?.signal?.throwIfAborted()
   const handle = await openVerifiedFile(file)
   try {
     const stat = await handle.stat()
@@ -75,6 +77,7 @@ async function verifiedFile(
     const hash = createHash('sha256')
     let total = 0
     for (;;) {
+      options?.signal?.throwIfAborted()
       const target = buffered ? buffered : scratch
       const offset = buffered ? total : 0
       const length = buffered ? stat.size - total : scratch.length
@@ -85,6 +88,7 @@ async function verifiedFile(
         break
       }
       const { bytesRead } = await handle.read(target, offset, length, total)
+      options?.signal?.throwIfAborted()
       if (bytesRead === 0) break
       const slice = target.subarray(offset, offset + bytesRead)
       total += bytesRead
@@ -210,14 +214,22 @@ function createVerifyingStream(
 }
 
 /** Native inference needs one complete pack in one root, including files already present at the expected size. */
-export async function resolveLocalModelPack(options: Roots, model: VisionModelInfo): Promise<string | null> {
+export async function resolveLocalModelPack(
+  options: Roots,
+  model: VisionModelInfo,
+  signal?: AbortSignal,
+): Promise<string | null> {
+  signal?.throwIfAborted()
   for (const root of roots(options)) {
+    signal?.throwIfAborted()
     try {
       for (const file of model.files) {
-        await verifiedFile(root, model.id + '/' + file.name, file.sha256, { bytes: file.bytes })
+        signal?.throwIfAborted()
+        await verifiedFile(root, model.id + '/' + file.name, file.sha256, { bytes: file.bytes, signal })
       }
       return root
     } catch {
+      signal?.throwIfAborted()
       // An incomplete user copy must not shadow a valid bundled pack.
     }
   }

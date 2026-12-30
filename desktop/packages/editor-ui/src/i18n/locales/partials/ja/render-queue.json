@@ -1,6 +1,7 @@
 {
   "export": {
     "renderQueue": {
+      "exportsLoadError": "書き出したファイルを読み込めませんでした。",
       "title": "レンダリングキュー",
       "dialogTitle": "エクスポート",
       "tabQueue": "キュー",

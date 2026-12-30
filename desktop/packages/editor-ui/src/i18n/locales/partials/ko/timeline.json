@@ -491,6 +491,32 @@
       "sequence": "시퀀스",
       "compound": "복합",
       "compoundClip": "복합 클립"
+    },
+    "sequenceTabs": {
+      "main": "메인",
+      "options": "시퀀스 옵션",
+      "rename": "이름 바꾸기",
+      "close": "탭 닫기",
+      "delete": "시퀀스 삭제",
+      "new": "새 시퀀스",
+      "confirm": "‘{{name}}’ 시퀀스를 삭제할까요?",
+      "removedClips": "이 시퀀스를 참조하는 클립도 삭제됩니다. 이 작업은 실행 취소할 수 있습니다."
+    },
+    "propertyFilter": {
+      "label": "속성 필터",
+      "all": "모든 속성",
+      "animated": "애니메이션 속성"
+    },
+    "staticClip": {
+      "text": "텍스트",
+      "emptyText": "빈 텍스트",
+      "subtitles": "자막",
+      "cues_one": "자막({{count}}개)",
+      "cues_other": "자막({{count}}개)",
+      "adjustment": "조정 레이어",
+      "effects_one": "효과 {{count}}개",
+      "effects_other": "효과 {{count}}개",
+      "noEffects": "효과 없음"
     }
   }
 }

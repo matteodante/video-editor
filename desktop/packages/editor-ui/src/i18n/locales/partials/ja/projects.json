@@ -59,6 +59,7 @@
       "canUndo": "数秒間はこの操作を元に戻せます。"
     },
     "card": {
+      "actions": "{{name}} の操作",
       "openInEditor": "エディターで開く",
       "editSettings": "設定を編集",
       "duplicate": "複製",

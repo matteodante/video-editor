@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { EditorCommand } from '@editor/host-bridge'
 import { useTranslation } from 'react-i18next'
 import { Plus, SlidersHorizontal, Trash2 } from 'lucide-react'
@@ -62,6 +62,7 @@ function ControlNameInput({
   onRename: (name: string) => void
 }) {
   const { t } = useTranslation()
+  const cancelingRef = useRef(false)
   const [draft, setDraft] = useState(control.name)
   useEffect(() => setDraft(control.name), [control.name])
   const commit = () => {
@@ -73,10 +74,15 @@ function ControlNameInput({
     <Input
       value={draft}
       onChange={(event) => setDraft(event.target.value)}
-      onBlur={commit}
+      onBlur={() => {
+        if (!cancelingRef.current) commit()
+        cancelingRef.current = false
+      }}
       onKeyDown={(event) => {
         if (event.key === 'Enter') event.currentTarget.blur()
         if (event.key === 'Escape') {
+          event.stopPropagation()
+          cancelingRef.current = true
           setDraft(control.name)
           event.currentTarget.blur()
         }
@@ -105,8 +111,9 @@ function ControlValueEditor({
         <NumberInput
           value={control.value}
           onChange={(value) => onChange({ ...control, value })}
-          label={valueLabel}
+          aria-label={valueLabel}
           step={0.1}
+          className="flex-1 min-w-0!"
         />
       )
     case 'angle':
@@ -114,16 +121,17 @@ function ControlValueEditor({
         <NumberInput
           value={control.value}
           onChange={(value) => onChange({ ...control, value })}
-          label={valueLabel}
+          aria-label={valueLabel}
           unit="°"
           step={1}
+          className="flex-1 min-w-0!"
         />
       )
     case 'point':
     case 'point3d': {
       const axes = control.kind === 'point' ? ['X', 'Y'] : ['X', 'Y', 'Z']
       return (
-        <div className="flex min-w-0 flex-1 gap-1">
+        <div className="flex min-w-0 flex-1 flex-wrap gap-1">
           {axes.map((axis, index) => (
             <NumberInput
               key={axis}
@@ -133,8 +141,9 @@ function ControlValueEditor({
                 next[index] = value
                 onChange({ ...control, value: next } as ExpressionControl)
               }}
-              label={`${valueLabel} ${axis}`}
-              unit={axis}
+              aria-label={`${valueLabel} ${axis}`}
+              label={axis}
+              className="flex-1 basis-16 min-w-0!"
               step={1}
             />
           ))}
@@ -154,7 +163,7 @@ function ControlValueEditor({
         <ColorPicker
           color={controlColorToHex(control.value)}
           allowAlpha
-          label={valueLabel}
+          ariaLabel={valueLabel}
           onChange={(hex) => {
             const value = hexToControlColor(hex)
             if (value) onChange({ ...control, value })
@@ -230,7 +239,10 @@ function ControlRow({
           <Trash2 className="h-3 w-3" />
         </Button>
       </div>
-      <PropertyRow label={t('expressions.controls.valueLabel')}>
+      <PropertyRow
+        label={t('expressions.controls.valueLabel')}
+        layout={['point', 'point3d', 'color'].includes(control.kind) ? 'stacked' : 'field'}
+      >
         <ControlValueEditor control={control} layers={layers} onChange={save} />
       </PropertyRow>
     </div>

@@ -28,13 +28,20 @@ import {
 } from '../../utils/composition-clip-summary'
 import { hasLinkedAudioCompanion } from '@/shared/utils/linked-media'
 import { formatSignedFrameDelta } from '@/shared/utils/time-utils'
-import { isGifUrl, isWebpUrl } from '@/shared/utils/media-utils'
 import { useTimelineContentPixelsPerSecond } from '../../contexts/timeline-zoom-context'
-import { clipSourceOffsetSeconds } from '@/studio/speed'
+import {
+  WAVEFORM_MIN_WIDTH_PX,
+  FILMSTRIP_MIN_WIDTH_PX,
+  LazyClipFilmstrip,
+  RENDER_BUFFER,
+  VideoClipVisualContent,
+  AudioClipVisualContent,
+  ImageClipVisualContent,
+  type MediaTimelineItem,
+  type ClipContentProps,
+} from './media-clip-visuals'
 
 const EMPTY_COMPOSITION_LOOKUP: Record<string, never> = {}
-const WAVEFORM_MIN_WIDTH_PX = 12
-const FILMSTRIP_MIN_WIDTH_PX = 20
 const MEDIA_LABEL_MIN_WIDTH_PX = 28
 const MEDIA_LINK_ICON_MIN_WIDTH_PX = 48
 const MEDIA_LINKED_LABEL_MIN_WIDTH_PX = 56
@@ -48,21 +55,6 @@ const MEDIA_LOD_VISUAL = 1 << 0
 const MEDIA_LOD_LINK_ICON = 1 << 1
 const MEDIA_LOD_LABEL = 1 << 2
 const MEDIA_LOD_SYNC_OFFSET = 1 << 3
-const LazyClipFilmstrip = lazy(() =>
-  import('../clip-filmstrip').then((module) => ({
-    default: module.ClipFilmstrip,
-  })),
-)
-const LazyImageFilmstrip = lazy(() =>
-  import('../clip-filmstrip/image-filmstrip').then((module) => ({
-    default: module.ImageFilmstrip,
-  })),
-)
-const LazyClipWaveform = lazy(() =>
-  import('../clip-waveform').then((module) => ({
-    default: module.ClipWaveform,
-  })),
-)
 const LazyCompoundClipWaveform = lazy(() =>
   import('../clip-waveform/compound-clip-waveform').then((module) => ({
     default: module.CompoundClipWaveform,
@@ -168,21 +160,6 @@ function CompositionFilmstripSegment({
   )
 }
 
-const RENDER_BUFFER = 1.03
-
-interface ClipContentProps {
-  item: TimelineItem
-  clipLeftFrames: number
-  clipWidthFrames: number
-  fps: number
-  isCompactWidth?: boolean
-  isLinked?: boolean
-  preferImmediateRendering?: boolean
-  audioWaveformScale?: number
-  linkedSyncOffsetFrames?: number | null
-  isDetailEligible?: boolean
-}
-
 interface ClipTitleTextProps {
   label: string
   badge?: ReactNode
@@ -266,272 +243,16 @@ function MediaClipLabel({
   )
 }
 
-type MediaTimelineItem = Extract<TimelineItem, { type: 'video' | 'audio' | 'image' }> & {
-  mediaId: string
-}
-
-interface MediaClipGeometry {
-  clipWidth: number
-  renderWidth: number
-  pixelsPerSecond: number
-  showVisualContent: boolean
-  clipVisibility: ReturnType<typeof useClipVisibility>
-}
-
-function useMediaClipGeometry({
-  clipLeftFrames,
-  clipWidthFrames,
-  fps,
-  preferImmediateRendering,
-  minVisualWidthPx,
-}: Pick<
-  ClipContentProps,
-  'clipLeftFrames' | 'clipWidthFrames' | 'fps' | 'preferImmediateRendering'
-> & {
-  minVisualWidthPx: number
-}): MediaClipGeometry {
-  const pixelsPerSecond = useTimelineContentPixelsPerSecond(preferImmediateRendering)
-  const clipLeftPx = useMemo(
-    () => (fps > 0 ? (clipLeftFrames / fps) * pixelsPerSecond : 0),
-    [clipLeftFrames, fps, pixelsPerSecond],
-  )
-  const clipWidth = useMemo(
-    () => Math.max(0, fps > 0 ? (clipWidthFrames / fps) * pixelsPerSecond : 0),
-    [clipWidthFrames, fps, pixelsPerSecond],
-  )
-  const clipVisibility = useClipVisibility(clipLeftPx, clipWidth, pixelsPerSecond)
-
-  return {
-    clipWidth,
-    renderWidth: Math.ceil(clipWidth * RENDER_BUFFER),
-    pixelsPerSecond,
-    showVisualContent: clipWidth >= minVisualWidthPx,
-    clipVisibility,
-  }
-}
-
-interface MediaSourceTiming {
-  sourceStart: number
-  sourceEnd: number | undefined
-  sourceDuration: number
-  trimStart: number
-  speed: number
-  isReversed: boolean
-  sourceOffsetAt: ((clipSeconds: number) => number) | undefined
-}
-
-function useMediaSourceTiming(item: MediaTimelineItem, fps: number): MediaSourceTiming {
-  const sourceFps = useMediaLibraryStore(
-    useCallback(
-      (s) => {
-        const media = s.mediaById[item.mediaId]
-        return media?.fps || fps
-      },
-      [item.mediaId, fps],
-    ),
-  )
-  const mediaDuration = useMediaLibraryStore(
-    useCallback((s) => s.mediaById[item.mediaId]?.duration || 0, [item.mediaId]),
-  )
-  const sourceDurationFrames = Math.max(1, item.sourceDuration ?? item.durationInFrames)
-  const sourceStartFrames = Math.max(0, item.sourceStart ?? 0)
-  const sourceDuration = mediaDuration > 0 ? mediaDuration : sourceDurationFrames / sourceFps
-  const sourceStart =
-    mediaDuration > 0
-      ? (sourceStartFrames / sourceDurationFrames) * mediaDuration
-      : sourceStartFrames / sourceFps
-  const sourceEndFrames = item.sourceEnd
-  const sourceEnd =
-    sourceEndFrames === undefined
-      ? undefined
-      : mediaDuration > 0
-        ? (sourceEndFrames / sourceDurationFrames) * mediaDuration
-        : sourceEndFrames / sourceFps
-
-  const { type, speedCurve, sourceFrameOffset, speed, isReversed } = item
-  const sourceOffsetAt = useMemo(
-    () =>
-      clipSourceOffsetSeconds(
-        { type, speedCurve, sourceFrameOffset, sourceFps: item.sourceFps, speed, isReversed },
-        fps,
-      ),
-    [type, speedCurve, sourceFrameOffset, item.sourceFps, speed, isReversed, fps],
-  )
-
-  return {
-    sourceStart,
-    sourceEnd,
-    sourceDuration,
-    trimStart: (item.trimStart ?? 0) / fps,
-    speed: item.speed ?? 1,
-    isReversed: item.isReversed === true,
-    sourceOffsetAt,
-  }
-}
-
-const VideoClipVisualContent = memo(function VideoClipVisualContent({
-  item,
-  clipLeftFrames,
-  clipWidthFrames,
-  fps,
-  preferImmediateRendering = false,
-}: Omit<ClipContentProps, 'item'> & { item: MediaTimelineItem & { type: 'video' } }) {
-  const showVideoFilmstrips = useSettingsStore(
-    (s) => s.showFilmstrips && s.enableFilmstripExtraction,
-  )
-  const geometry = useMediaClipGeometry({
-    clipLeftFrames,
-    clipWidthFrames,
-    fps,
-    preferImmediateRendering,
-    minVisualWidthPx: FILMSTRIP_MIN_WIDTH_PX,
-  })
-  const source = useMediaSourceTiming(item, fps)
-
-  if (!geometry.showVisualContent || !showVideoFilmstrips) {
-    return null
-  }
-
-  return (
-    <div className="relative overflow-hidden flex-1 min-h-0">
-      <Suspense fallback={null}>
-        <LazyClipFilmstrip
-          mediaId={item.mediaId}
-          clipWidth={geometry.clipWidth}
-          renderWidth={geometry.renderWidth}
-          sourceStart={source.sourceStart}
-          sourceEnd={source.sourceEnd}
-          sourceDuration={source.sourceDuration}
-          trimStart={source.trimStart}
-          speed={source.speed}
-          sourceOffsetAt={source.sourceOffsetAt}
-          isReversed={source.isReversed}
-          fps={fps}
-          isVisible={geometry.clipVisibility.isVisible}
-          visibleStartRatio={geometry.clipVisibility.visibleStartRatio}
-          visibleEndRatio={geometry.clipVisibility.visibleEndRatio}
-          pixelsPerSecond={geometry.pixelsPerSecond}
-          preferImmediateRendering={preferImmediateRendering}
-        />
-      </Suspense>
-    </div>
-  )
-})
-
-const AudioClipVisualContent = memo(function AudioClipVisualContent({
-  item,
-  clipLeftFrames,
-  clipWidthFrames,
-  fps,
-  preferImmediateRendering = false,
-  audioWaveformScale = 1,
-}: Omit<ClipContentProps, 'item'> & { item: MediaTimelineItem & { type: 'audio' } }) {
-  const showWaveforms = useSettingsStore((s) => s.showWaveforms)
-  const geometry = useMediaClipGeometry({
-    clipLeftFrames,
-    clipWidthFrames,
-    fps,
-    preferImmediateRendering,
-    minVisualWidthPx: WAVEFORM_MIN_WIDTH_PX,
-  })
-  const source = useMediaSourceTiming(item, fps)
-
-  if (!geometry.showVisualContent || !showWaveforms) {
-    return null
-  }
-
-  return (
-    <div className="relative overflow-hidden bg-waveform-gradient flex-1 min-h-0">
-      <div
-        className="absolute inset-0"
-        style={{
-          transform: `scaleY(var(--timeline-audio-waveform-scale, ${audioWaveformScale}))`,
-          transformOrigin: '50% 50%',
-        }}
-      >
-        <Suspense fallback={null}>
-          <LazyClipWaveform
-            mediaId={item.mediaId}
-            clipWidth={geometry.clipWidth}
-            renderWidth={geometry.renderWidth}
-            sourceStart={source.sourceStart}
-            sourceEnd={source.sourceEnd}
-            sourceDuration={source.sourceDuration}
-            trimStart={source.trimStart}
-            speed={source.speed}
-            sourceOffsetAt={source.sourceOffsetAt}
-            isReversed={source.isReversed}
-            fps={fps}
-            isVisible={geometry.clipVisibility.isVisible}
-            visibleStartRatio={geometry.clipVisibility.visibleStartRatio}
-            visibleEndRatio={geometry.clipVisibility.visibleEndRatio}
-            pixelsPerSecond={geometry.pixelsPerSecond}
-            liveTimelineZoom
-          />
-        </Suspense>
-      </div>
-    </div>
-  )
-})
-
-const ImageClipVisualContent = memo(function ImageClipVisualContent({
-  item,
-  clipLeftFrames,
-  clipWidthFrames,
-  fps,
-  preferImmediateRendering = false,
-}: Omit<ClipContentProps, 'item'> & { item: MediaTimelineItem & { type: 'image' } }) {
-  const showFilmstrips = useSettingsStore((s) => s.showFilmstrips)
-  const geometry = useMediaClipGeometry({
-    clipLeftFrames,
-    clipWidthFrames,
-    fps,
-    preferImmediateRendering,
-    minVisualWidthPx: FILMSTRIP_MIN_WIDTH_PX,
-  })
-  const source = useMediaSourceTiming(item, fps)
-  const mediaMimeType = useMediaLibraryStore.getState().mediaById[item.mediaId]?.mimeType
-  const isAnimatedGif = mediaMimeType === 'image/gif' || isGifUrl(item.src)
-  const isAnimatedWebp = mediaMimeType === 'image/webp' || isWebpUrl(item.src)
-
-  if (!geometry.showVisualContent || !showFilmstrips) {
-    return null
-  }
-
-  return (
-    <div className="relative overflow-hidden flex-1 min-h-0">
-      <Suspense fallback={null}>
-        <LazyImageFilmstrip
-          mediaId={item.mediaId}
-          isAnimated={isAnimatedGif || isAnimatedWebp}
-          animationFormat={isAnimatedWebp ? 'webp' : 'gif'}
-          clipWidth={geometry.clipWidth}
-          renderWidth={geometry.renderWidth}
-          isVisible={geometry.clipVisibility.isVisible}
-          src={item.src}
-          sourceStart={source.sourceStart}
-          sourceDuration={source.sourceDuration}
-          trimStart={source.trimStart}
-          speed={source.speed}
-          fps={fps}
-          visibleStartRatio={geometry.clipVisibility.visibleStartRatio}
-          visibleEndRatio={geometry.clipVisibility.visibleEndRatio}
-          pixelsPerSecond={geometry.pixelsPerSecond}
-        />
-      </Suspense>
-    </div>
-  )
-})
-
 const StaticClipContent = memo(function StaticClipContent({ item }: { item: TimelineItem }) {
   perfMarkRender('ClipContent')
+  const { t } = useTranslation()
 
   if (item.type === 'text') {
     return (
       <div className="absolute inset-0 flex flex-col justify-center px-1.5 py-0.5 overflow-hidden leading-none">
-        <div className="text-[10px] text-muted-foreground truncate leading-tight">Text</div>
+        <div className="text-[10px] text-muted-foreground truncate leading-tight">{t('timeline.staticClip.text')}</div>
         <div className="text-[11px] font-medium truncate leading-tight">
-          {getTextItemPlainText(item) || 'Empty text'}
+          {getTextItemPlainText(item) || t('timeline.staticClip.emptyText')}
         </div>
       </div>
     )
@@ -543,10 +264,10 @@ const StaticClipContent = memo(function StaticClipContent({ item }: { item: Time
     return (
       <div className="absolute inset-0 flex flex-col justify-center px-1.5 py-0.5 overflow-hidden leading-none">
         <div className="text-[10px] text-muted-foreground truncate leading-tight">
-          {`Subtitles (${cueCount} cue${cueCount === 1 ? '' : 's'})`}
+          {t('timeline.staticClip.cues', { count: cueCount })}
         </div>
         <div className="text-[11px] font-medium truncate leading-tight">
-          {firstCueText || item.label || 'Subtitles'}
+          {firstCueText || item.label || t('timeline.staticClip.subtitles')}
         </div>
       </div>
     )
@@ -557,12 +278,12 @@ const StaticClipContent = memo(function StaticClipContent({ item }: { item: Time
     return (
       <div className="absolute inset-0 flex flex-col justify-center px-1.5 py-0.5 overflow-hidden leading-none">
         <div className="text-[10px] text-muted-foreground truncate leading-tight">
-          Adjustment Layer
+          {t('timeline.staticClip.adjustment')}
         </div>
         <div className="text-[11px] font-medium truncate leading-tight">
           {enabledEffectsCount > 0
-            ? `${enabledEffectsCount} effect${enabledEffectsCount > 1 ? 's' : ''}`
-            : 'No effects'}
+            ? t('timeline.staticClip.effects', { count: enabledEffectsCount })
+            : t('timeline.staticClip.noEffects')}
         </div>
       </div>
     )

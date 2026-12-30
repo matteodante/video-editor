@@ -17,7 +17,7 @@ interface GifSectionProps {
   items: TimelineItem[]
 }
 
-function isAnimatedImageItem(item: TimelineItem): item is ImageItem {
+export function isAnimatedImageItem(item: TimelineItem): item is ImageItem {
   if (item.type !== 'image') return false
   const label = item.label?.toLowerCase() ?? ''
   return label.endsWith('.gif') || label.endsWith('.webp')

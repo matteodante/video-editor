@@ -24,6 +24,17 @@
     "modifiedFromDefaults": "기본값에서 변경됨",
     "resetParameterToDefault": "{{parameter}}을(를) 기본값으로 재설정"
   },
+  "builtInPresets": {
+    "trigger-wave-layer": "펄스파 레이어",
+    "crt": "브라운관",
+    "retro-tv": "레트로 TV",
+    "vintage": "빈티지",
+    "noir": "누아르",
+    "cold": "차가운 색감",
+    "warm": "따뜻한 색감",
+    "dramatic": "드라마틱",
+    "faded": "빛바랜 색감"
+  },
   "section": {
     "addEffect": "효과 추가",
     "disableAll": "모두 비활성화",

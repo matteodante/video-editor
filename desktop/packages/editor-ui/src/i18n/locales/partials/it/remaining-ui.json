@@ -145,7 +145,8 @@
       "moreColorsTitle": "Altri colori",
       "findColor": "Trova le scene di questo colore ({{percent}}% della libreria)",
       "findSimilar": "Trova le scene con una tavolozza simile",
-      "pickedSwatch": "Campione scelto"
+      "pickedSwatch": "Campione scelto",
+      "noneIndexed": "Nessuna palette indicizzata"
     },
     "scene": {
       "previewAndDragHint": "Clicca per vedere l'anteprima nel monitor sorgente - trascina per aggiungere alla timeline"

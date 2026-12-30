@@ -1,6 +1,7 @@
 {
   "export": {
     "renderQueue": {
+      "exportsLoadError": "Die exportierten Dateien konnten nicht geladen werden.",
       "title": "Render-Warteschlange",
       "dialogTitle": "Exporte",
       "tabQueue": "Warteschlange",

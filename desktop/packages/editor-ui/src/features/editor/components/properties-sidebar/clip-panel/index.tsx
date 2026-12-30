@@ -72,7 +72,7 @@ import { FillSection } from './fill-section'
 import { FollowSection } from './follow-section'
 import { VideoSection } from './video-section'
 import { TimeRemapSection } from './time-remap-section'
-import { GifSection } from './gif-section'
+import { GifSection, isAnimatedImageItem } from './gif-section'
 import { LottieSection } from './lottie-section'
 import { ShapeSection } from './shape-section'
 import { ShapeModifiersSection } from './shape-modifiers-section'
@@ -317,13 +317,9 @@ export function computeClipTabActiveDots(params: {
   return { transform, content, effects, vfx3d, motion, audio }
 }
 
-function isGifItem(item: TimelineItem): boolean {
-  return item.type === 'image' && (item.label?.toLowerCase().endsWith('.gif') ?? false)
-}
-
 function computeItemTypeInfo(items: TimelineItem[]) {
   const types = new Set(items.map((item) => item.type))
-  const hasGifItems = items.some(isGifItem)
+  const hasGifItems = items.some(isAnimatedImageItem)
 
   return {
     hasVisualItems:
@@ -1164,14 +1160,11 @@ const ClipPanelCore = memo(function ClipPanelCore({
                     type="button"
                     data-testid="browse-effects-presets-button"
                     onClick={handleBrowseEffects}
-                    className="inline-flex shrink-0 items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground hover:text-foreground hover:bg-secondary/60 transition-colors cursor-pointer"
+                    title={t('editor.clipPanel.browseEffectsAndPresets')}
+                    className="inline-flex min-w-0 max-w-[65%] items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground hover:text-foreground hover:bg-secondary/60 transition-colors cursor-pointer"
                   >
                     <Search className="h-3 w-3 shrink-0" />
-                    <span>
-                      {t('editor.clipPanel.browseEffectsAndPresets', {
-                        defaultValue: 'Browse Effects & Presets',
-                      })}
-                    </span>
+                    <span className="truncate">{t('editor.clipPanel.browseEffectsAndPresets')}</span>
                   </button>
                 </div>
                 {hasAdjustmentItems && (

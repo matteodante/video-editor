@@ -1,3 +1,6 @@
+import { clipSourceOffsetSeconds, drawnSourceSeconds } from '@/studio/speed'
+import type { MiniFilmTileClip } from './types'
+
 const MAX_CACHE_ENTRIES = 256
 const TILE_WIDTH = 160
 const TILE_HEIGHT = 90
@@ -5,22 +8,63 @@ const TILE_HEIGHT = 90
 const tileUrlCache = new Map<string, string>()
 const inFlight = new Map<string, Promise<string | null>>()
 
-/**
- * Quantizes a trimmed clip's start time to a 50ms grid while keeping it at or
- * after the real start (never flooring up to 1 s earlier into a black leader).
- */
+// Match the timeline filmstrip's source mapping. A reverse clip starts one
+// source frame before its exclusive out point, irrespective of playback speed.
+export function clipStartFrameRange(
+  clip: MiniFilmTileClip,
+  projectFps: number,
+  mediaDuration: number,
+  mediaFps: number,
+) {
+  const fps = Math.max(1, projectFps)
+  const sourceFps = clip.sourceFps || mediaFps || fps
+  const frameSeconds = mediaDuration > 0 && clip.sourceDuration
+    ? mediaDuration / clip.sourceDuration
+    : 1 / sourceFps
+  const effectiveStart = Math.max(0, (clip.sourceStart ?? 0) * frameSeconds + clip.trimStartFrames / fps)
+  const sourceOffsetAt = clipSourceOffsetSeconds({ ...clip, sourceFps }, fps)
+  const forward = (clipSeconds: number) => drawnSourceSeconds({
+    clipSeconds, effectiveStart, effectiveEnd: effectiveStart,
+    speed: clip.speed ?? 1, isReversed: false, sourceOffsetAt,
+  })
+  const end = clip.sourceEnd === undefined
+    ? forward(clip.durationInFrames / fps)
+    : clip.sourceEnd * frameSeconds
+  const sourceDurationSeconds = mediaDuration > 0 ? mediaDuration : (clip.sourceDuration
+    ? clip.sourceDuration * frameSeconds
+    : end)
+  const clipEndSeconds = Math.min(end, sourceDurationSeconds)
+  const startSeconds = clip.isReversed
+    ? Math.max(effectiveStart, clipEndSeconds - frameSeconds)
+    : forward(0)
+  return { startSeconds, clipEndSeconds, sourceDurationSeconds }
+}
+
 export function resolveClipStartTileTimestamp(
   startSeconds: number,
   sourceDurationSeconds: number,
+  clipEndSeconds = sourceDurationSeconds,
 ): number {
-  const safeStart = Number.isFinite(startSeconds) ? Math.max(0, startSeconds) : 0
-  const maxTs =
-    Number.isFinite(sourceDurationSeconds) && sourceDurationSeconds > 0
-      ? Math.max(0, sourceDurationSeconds - 0.01)
-      : safeStart
-  const clamped = Math.min(safeStart, maxTs)
-  const quantized = Math.ceil(clamped * 20 - 1e-9) / 20
-  return Math.min(Math.max(0, quantized), maxTs)
+  const start = Number.isFinite(startSeconds) ? Math.max(0, startSeconds) : 0
+  const end = Math.min(
+    sourceDurationSeconds > 0 ? sourceDurationSeconds : Infinity,
+    clipEndSeconds > 0 ? clipEndSeconds : Infinity,
+  )
+  if (start >= end) return Math.max(0, end - 0.01)
+  const quantized = Math.max(start, Math.ceil(start * 20 - 1e-9) / 20)
+  // There may be no 50 ms grid point inside a single mounted frame.
+  return quantized < end ? quantized : start
+}
+
+// Native filmstrip paths contain only the supplied id, time and dimensions.
+// Give a relink its own directory so a late decode cannot overwrite the new tile.
+export function clipFrameSourceKey(mediaId: string, diskPath: string, revision: string): string {
+  const source = JSON.stringify([diskPath, revision])
+  let hash = 0x811c9dc5
+  for (let i = 0; i < source.length; i++) {
+    hash = Math.imul(hash ^ source.charCodeAt(i), 0x01000193)
+  }
+  return `${mediaId}-${(hash >>> 0).toString(16)}`
 }
 
 /**
@@ -46,12 +90,15 @@ export async function getExactClipStartFrameUrl(
   diskPath: string,
   startSeconds: number,
   sourceDurationSeconds: number,
+  clipEndSeconds = sourceDurationSeconds,
+  revision = '',
 ): Promise<string | null> {
   const mediaBridge = typeof window !== 'undefined' ? window.editorHost?.media : undefined
   if (!mediaBridge?.extractFilmstrip || !diskPath) return null
 
-  const ts = resolveClipStartTileTimestamp(startSeconds, sourceDurationSeconds)
-  const cacheKey = `${mediaId}:${Math.round(ts * 1000)}`
+  const ts = resolveClipStartTileTimestamp(startSeconds, sourceDurationSeconds, clipEndSeconds)
+  const sourceKey = clipFrameSourceKey(mediaId, diskPath, revision)
+  const cacheKey = `${sourceKey}:${ts}`
   const cached = tileUrlCache.get(cacheKey)
   if (cached) {
     tileUrlCache.delete(cacheKey)
@@ -65,7 +112,7 @@ export async function getExactClipStartFrameUrl(
   const job = (async (): Promise<string | null> => {
     try {
       const tiles = await mediaBridge.extractFilmstrip(
-        mediaId,
+        sourceKey,
         diskPath,
         [ts],
         TILE_WIDTH,

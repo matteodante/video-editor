@@ -4,7 +4,29 @@
       "viewer": {
         "unavailable": "La riproduzione video nativa non è disponibile",
         "openFailed": "Impossibile aprire questa clip per la riproduzione"
-      }
+      },
+      "title": "Sorgente: {{name}}",
+      "close": "Chiudi monitor sorgente",
+      "videoDestination": "Destinazione video",
+      "audioDestination": "Destinazione audio",
+      "auto": "Auto",
+      "createOnEdit": "Crea durante il montaggio",
+      "videoPatch": "Assegnazione video sorgente",
+      "audioPatch": "Assegnazione audio sorgente",
+      "on": "Attiva",
+      "off": "Disattiva",
+      "playRange": "Riproduci da In a Out",
+      "markIn": "Segna attacco (I)",
+      "markOut": "Segna stacco (O)",
+      "clear": "Cancella attacco e stacco (Alt+X)",
+      "insert": "Inserisci (,)",
+      "overwrite": "Sovrascrivi (.)",
+      "start": "Vai all’inizio (Home)",
+      "prev": "Fotogramma precedente (Freccia sinistra)",
+      "play": "Riproduci (Spazio)",
+      "pause": "Pausa (Spazio)",
+      "next": "Fotogramma successivo (Freccia destra)",
+      "end": "Vai alla fine (Fine)"
     }
   }
 }

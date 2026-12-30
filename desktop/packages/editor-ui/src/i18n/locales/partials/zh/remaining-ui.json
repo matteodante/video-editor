@@ -145,7 +145,8 @@
       "moreColorsTitle": "更多颜色",
       "findColor": "查找此颜色的场景（占媒体库的 {{percent}}%）",
       "findSimilar": "查找具有相似调色板的场景",
-      "pickedSwatch": "选取的色样"
+      "pickedSwatch": "选取的色样",
+      "noneIndexed": "未索引调色板"
     },
     "scene": {
       "previewAndDragHint": "点击在源监视器中预览 - 拖动以添加到时间线"

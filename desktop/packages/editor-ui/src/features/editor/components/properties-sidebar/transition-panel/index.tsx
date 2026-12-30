@@ -1,6 +1,6 @@
-import { useMemo, useCallback, useEffect, useRef, useState, type CSSProperties } from 'react'
+import { useMemo, useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { createPortal } from 'react-dom'
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { i18n } from '@/i18n'
 import { Button } from '@/components/ui/button'
 import { Trash2, Zap, RotateCcw, ChevronDown } from 'lucide-react'
@@ -27,6 +27,8 @@ import {
   getTransitionConfigsByCategory,
 } from '@/features/editor/utils/transition-ui-config'
 import { getMaxTransitionDurationForHandles } from '@/features/editor/deps/timeline-utils'
+
+const IGNORE_LIVE_CHANGE = () => {}
 
 function rgbArrayToHex(value: unknown): string {
   if (!Array.isArray(value)) return '#000000'
@@ -297,9 +299,6 @@ export function TransitionPanel() {
 
   const [presetPickerOpen, setPresetPickerOpen] = useState(false)
   const [presetSearchQuery, setPresetSearchQuery] = useState('')
-  const presetTriggerRef = useRef<HTMLButtonElement>(null)
-  const presetPanelRef = useRef<HTMLDivElement>(null)
-  const [presetPanelStyle, setPresetPanelStyle] = useState<CSSProperties>({})
   const filteredPresentationConfigGroups = useMemo(() => {
     const query = presetSearchQuery.trim().toLowerCase()
     if (!query) return presentationConfigGroups
@@ -319,23 +318,9 @@ export function TransitionPanel() {
       .filter(([, configs]) => configs.length > 0)
   }, [presentationConfigGroups, presetSearchQuery])
 
-  const openPresetPicker = useCallback(() => {
-    if (presetTriggerRef.current) {
-      const rect = presetTriggerRef.current.getBoundingClientRect()
-      setPresetPanelStyle({
-        position: 'fixed',
-        top: `${rect.bottom + 4}px`,
-        left: `${rect.left}px`,
-        width: `${rect.width}px`,
-      })
-    }
-    setPresetPickerOpen(true)
-  }, [])
-
   const closePresetPicker = useCallback(() => {
     setPresetPickerOpen(false)
     setPresetSearchQuery('')
-    presetTriggerRef.current?.blur()
   }, [])
 
   const selectPresentationPreset = useCallback(
@@ -345,31 +330,6 @@ export function TransitionPanel() {
     },
     [closePresetPicker, handlePresentationPresetChange],
   )
-
-  useEffect(() => {
-    if (!presetPickerOpen) return
-
-    const handlePointerDown = (event: PointerEvent) => {
-      if (
-        presetPanelRef.current?.contains(event.target as Node) ||
-        presetTriggerRef.current?.contains(event.target as Node)
-      ) {
-        return
-      }
-      closePresetPicker()
-    }
-
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') closePresetPicker()
-    }
-
-    document.addEventListener('pointerdown', handlePointerDown)
-    document.addEventListener('keydown', handleKeyDown)
-    return () => {
-      document.removeEventListener('pointerdown', handlePointerDown)
-      document.removeEventListener('keydown', handleKeyDown)
-    }
-  }, [closePresetPicker, presetPickerOpen])
 
   const handleDurationChange = useCallback(
     (durationInFrames: number) => {
@@ -517,85 +477,84 @@ export function TransitionPanel() {
           label={t('editor.transitionPanel.preset')}
           tooltip={t('editor.transitionPanel.presetTooltip')}
         >
-          <div className="w-full">
-            <Button
-              ref={presetTriggerRef}
-              variant="outline"
-              size="sm"
-              role="combobox"
-              aria-expanded={presetPickerOpen}
-              className="h-7 w-full justify-between px-2 text-xs font-normal"
-              onClick={() => (presetPickerOpen ? closePresetPicker() : openPresetPicker())}
-              onKeyDown={(event) => {
-                if (event.key === 'ArrowDown' || event.key === 'Enter' || event.key === ' ') {
-                  event.preventDefault()
-                  openPresetPicker()
-                }
-              }}
+          <Popover
+            open={presetPickerOpen}
+            onOpenChange={(open) => open ? setPresetPickerOpen(true) : closePresetPicker()}
+          >
+            <PopoverTrigger asChild>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                role="combobox"
+                aria-expanded={presetPickerOpen}
+                className="h-7 w-full min-w-0 justify-between px-2 text-xs font-normal"
+                onKeyDown={(event) => {
+                  if (event.key === 'ArrowDown') {
+                    event.preventDefault()
+                    setPresetPickerOpen(true)
+                  }
+                }}
+              >
+                <span className="truncate">{currentPresentationLabel}</span>
+                <ChevronDown className="ml-2 h-3.5 w-3.5 shrink-0 opacity-50" />
+              </Button>
+            </PopoverTrigger>
+            <PopoverContent
+              align="start"
+              collisionPadding={8}
+              className="flex max-h-[var(--radix-popover-content-available-height)] w-[max(240px,var(--radix-popover-trigger-width))] max-w-[var(--radix-popover-content-available-width)] flex-col overflow-hidden p-0"
             >
-              <span className="truncate">{currentPresentationLabel}</span>
-              <ChevronDown className="ml-2 h-3.5 w-3.5 shrink-0 opacity-50" />
-            </Button>
-            {presetPickerOpen &&
-              createPortal(
-                <div
-                  ref={presetPanelRef}
-                  style={presetPanelStyle}
-                  className="z-50 rounded-md border bg-popover text-popover-foreground shadow-md animate-in fade-in-0 zoom-in-95 slide-in-from-top-2"
-                >
-                  <div className="border-b border-border p-1.5">
-                    <input
-                      type="search"
-                      aria-label={t('editor.transitionPanel.searchTransitions')}
-                      value={presetSearchQuery}
-                      onChange={(event) => setPresetSearchQuery(event.currentTarget.value)}
-                      placeholder={t('editor.transitionPanel.searchTransitions')}
-                      className="h-7 w-full rounded-md border border-input bg-background px-2 text-xs text-foreground outline-none placeholder:text-muted-foreground focus-visible:ring-1 focus-visible:ring-ring"
-                      autoFocus
-                    />
-                  </div>
-                  <div className="max-h-[460px] overflow-y-auto overflow-x-hidden p-1">
-                    {filteredPresentationConfigGroups.map(([category, configs], index) => (
-                      <div key={category}>
-                        {index > 0 && <div className="-mx-1 my-1 h-px bg-muted" />}
-                        <div className="px-2 py-1 text-xs font-medium text-muted-foreground">
-                          {TRANSITION_CATEGORY_INFO[category]
-                            ? t(TRANSITION_CATEGORY_INFO[category].titleKey)
-                            : category}
-                        </div>
-                        {configs.map((config) => {
-                          const value = getPresentationOptionValue(config)
-                          const selected =
-                            currentPresentationConfig &&
-                            getPresentationOptionValue(currentPresentationConfig) === value
+              <div className="border-b border-border p-1.5">
+                <input
+                  type="search"
+                  aria-label={t('editor.transitionPanel.searchTransitions')}
+                  value={presetSearchQuery}
+                  onChange={(event) => setPresetSearchQuery(event.currentTarget.value)}
+                  placeholder={t('editor.transitionPanel.searchTransitions')}
+                  className="h-7 w-full rounded-md border border-input bg-background px-2 text-xs text-foreground outline-none placeholder:text-muted-foreground focus-visible:ring-1 focus-visible:ring-ring"
+                />
+              </div>
+              <div className="min-h-0 max-h-[460px] overflow-y-auto overflow-x-hidden p-1">
+                {filteredPresentationConfigGroups.map(([category, configs], index) => (
+                  <div key={category}>
+                    {index > 0 && <div className="-mx-1 my-1 h-px bg-muted" />}
+                    <div className="px-2 py-1 text-xs font-medium text-muted-foreground">
+                      {TRANSITION_CATEGORY_INFO[category]
+                        ? t(TRANSITION_CATEGORY_INFO[category].titleKey)
+                        : category}
+                    </div>
+                    {configs.map((config) => {
+                      const value = getPresentationOptionValue(config)
+                      const selected =
+                        currentPresentationConfig &&
+                        getPresentationOptionValue(currentPresentationConfig) === value
 
-                          return (
-                            <button
-                              key={value}
-                              type="button"
-                              aria-selected={selected}
-                              className={cn(
-                                'relative flex w-full cursor-default select-none items-center rounded-sm px-2 py-1.5 text-xs outline-none hover:bg-accent hover:text-accent-foreground',
-                                selected && 'bg-accent text-accent-foreground',
-                              )}
-                              onClick={() => selectPresentationPreset(value)}
-                            >
-                              <span className="truncate">{getPresentationOptionLabel(config)}</span>
-                            </button>
-                          )
-                        })}
-                      </div>
-                    ))}
-                    {filteredPresentationConfigGroups.length === 0 && (
-                      <div className="px-2 py-6 text-center text-xs text-muted-foreground">
-                        {t('editor.transitionPanel.noTransitionsFound')}
-                      </div>
-                    )}
+                      return (
+                        <button
+                          key={value}
+                          type="button"
+                          aria-selected={selected}
+                          className={cn(
+                            'relative flex w-full cursor-default select-none items-center rounded-sm px-2 py-1.5 text-xs outline-none hover:bg-accent hover:text-accent-foreground',
+                            selected && 'bg-accent text-accent-foreground',
+                          )}
+                          onClick={() => selectPresentationPreset(value)}
+                        >
+                          <span className="truncate">{getPresentationOptionLabel(config)}</span>
+                        </button>
+                      )
+                    })}
                   </div>
-                </div>,
-                document.body,
-              )}
-          </div>
+                ))}
+                {filteredPresentationConfigGroups.length === 0 && (
+                  <div className="px-2 py-6 text-center text-xs text-muted-foreground">
+                    {t('editor.transitionPanel.noTransitionsFound')}
+                  </div>
+                )}
+              </div>
+            </PopoverContent>
+          </Popover>
         </PropertyRow>
 
         {/* Duration slider */}
@@ -607,6 +566,7 @@ export function TransitionPanel() {
             <SliderInput
               value={selectedTransition.durationInFrames}
               onChange={handleDurationChange}
+              onLiveChange={IGNORE_LIVE_CHANGE}
               min={minDuration}
               max={maxDuration}
               step={1}
@@ -730,7 +690,7 @@ export function TransitionPanel() {
                 <SliderInput
                   value={getNumberParameterValue(selectedTransition.properties, parameter)}
                   onChange={(value) => handleParameterChange(parameter, value)}
-                  onLiveChange={(value) => handleParameterChange(parameter, value)}
+                  onLiveChange={IGNORE_LIVE_CHANGE}
                   min={parameter.min ?? 0}
                   max={parameter.max ?? 1}
                   step={parameter.step ?? 1}
@@ -743,7 +703,7 @@ export function TransitionPanel() {
                   <ColorPicker
                     color={getColorParameterValue(selectedTransition.properties, parameter)}
                     onChange={(color) => handleParameterChange(parameter, color)}
-                    onLiveChange={(color) => handleParameterChange(parameter, color)}
+                    ariaLabel={t('editor.transitionPanel.paramColorAria', { label: parameter.label })}
                   />
                 </div>
               )}

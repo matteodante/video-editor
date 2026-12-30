@@ -1,5 +1,6 @@
 {
   "particles": {
+    "enable": "Activer les particules",
     "title": "Particules GPU 3D",
     "maxCountBadge": "max {{count}}",
     "presets": {

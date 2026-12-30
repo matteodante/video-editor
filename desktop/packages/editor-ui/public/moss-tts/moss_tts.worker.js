@@ -8,7 +8,7 @@ const MODEL_STORE_KEY = 'freecut-moss-tts';
 let runtimePromise = null;
 let tokenizerWorker = null;
 let tokenizerRequestCounter = 0;
-let activeDownloadController = null;
+const downloads = new Map();
 const pendingTokenizerRequests = new Map();
 
 function postToMain(payload, transfer = undefined) {
@@ -85,12 +85,14 @@ async function getRuntimeFactory() {
 async function getRuntime({ requestId, threadCount = 4, warmup = false }) {
   if (!runtimePromise) {
     runtimePromise = (async () => {
-      const createBrowserOnnxTtsRuntime = await getRuntimeFactory();
-      const store = ensureModelStoreLoaded();
       const downloadController = new AbortController();
-      activeDownloadController = downloadController;
+      downloads.set(requestId, downloadController);
       let ensured;
+      let createBrowserOnnxTtsRuntime;
       try {
+        createBrowserOnnxTtsRuntime = await getRuntimeFactory();
+        downloadController.signal.throwIfAborted();
+        const store = ensureModelStoreLoaded();
         ensured = await store.ensureExternalBrowserOnnxModels({
           key: MODEL_STORE_KEY,
           signal: downloadController.signal,
@@ -112,11 +114,10 @@ async function getRuntime({ requestId, threadCount = 4, warmup = false }) {
           },
         });
       } finally {
-        if (activeDownloadController === downloadController) {
-          activeDownloadController = null;
-        }
+        downloads.delete(requestId);
       }
 
+      downloadController.signal.throwIfAborted();
       const runtime = createBrowserOnnxTtsRuntime();
       await runtime.configure({
         modelPath: ensured.managedPath,
@@ -276,8 +277,7 @@ self.addEventListener('message', (event) => {
       }
 
       if (payload.action === 'cancel') {
-        activeDownloadController?.abort();
-        activeDownloadController = null;
+        downloads.get(payload.targetRequestId)?.abort();
         postToMain({
           type: 'response',
           requestId,
@@ -288,8 +288,8 @@ self.addEventListener('message', (event) => {
       }
 
       if (payload.action === 'dispose') {
-        activeDownloadController?.abort();
-        activeDownloadController = null;
+        for (const controller of downloads.values()) controller.abort();
+        downloads.clear();
         tokenizerWorker?.terminate();
         tokenizerWorker = null;
         runtimePromise = null;

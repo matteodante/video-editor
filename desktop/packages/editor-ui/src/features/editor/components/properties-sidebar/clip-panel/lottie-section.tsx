@@ -424,16 +424,16 @@ export function LottieSection({ items }: { items: TimelineItem[] }) {
         </div>
       </PropertyRow>
 
-      <PropertyRow label={t('editor.lottieSection.reverse')}>
+      <PropertyRow layout="inline" label={t('editor.lottieSection.reverse')}>
         <Switch checked={reversed === true} onCheckedChange={(c) => patchAll({ reversed: c })} />
       </PropertyRow>
 
-      <PropertyRow label={t('editor.lottieSection.loop')}>
+      <PropertyRow layout="inline" label={t('editor.lottieSection.loop')}>
         <Switch checked={loopOn} onCheckedChange={(c) => patchAll({ loop: c })} />
       </PropertyRow>
 
       {loopOn && (
-        <PropertyRow label={t('editor.lottieSection.pingpong')}>
+        <PropertyRow layout="inline" label={t('editor.lottieSection.pingpong')}>
           <Switch
             checked={pingpong === true}
             onCheckedChange={(c) => patchAll({ loopMode: c ? 'pingpong' : 'loop' })}

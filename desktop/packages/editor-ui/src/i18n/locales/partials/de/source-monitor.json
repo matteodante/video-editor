@@ -4,7 +4,29 @@
       "viewer": {
         "unavailable": "Native Videowiedergabe ist nicht verfügbar",
         "openFailed": "Dieser Clip konnte nicht zur Wiedergabe geöffnet werden"
-      }
+      },
+      "title": "Quelle: {{name}}",
+      "close": "Quellmonitor schließen",
+      "videoDestination": "Videoziel",
+      "audioDestination": "Audioziel",
+      "auto": "Auto",
+      "createOnEdit": "Beim Einfügen erstellen",
+      "videoPatch": "Videoquellspur zuordnen",
+      "audioPatch": "Audioquellspur zuordnen",
+      "on": "Ein",
+      "off": "Aus",
+      "playRange": "Von In bis Out abspielen",
+      "markIn": "In-Punkt setzen (I)",
+      "markOut": "Out-Punkt setzen (O)",
+      "clear": "In-/Out-Punkte löschen (Alt+X)",
+      "insert": "Einfügen (,)",
+      "overwrite": "Überschreiben (.)",
+      "start": "Zum Anfang (Pos1)",
+      "prev": "Vorheriges Bild (Pfeil links)",
+      "play": "Wiedergabe (Leertaste)",
+      "pause": "Pause (Leertaste)",
+      "next": "Nächstes Bild (Pfeil rechts)",
+      "end": "Zum Ende (Ende)"
     }
   }
 }

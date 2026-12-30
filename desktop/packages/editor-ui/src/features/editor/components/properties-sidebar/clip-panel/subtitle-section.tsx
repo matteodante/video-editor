@@ -20,12 +20,11 @@ import { cn } from '@/shared/ui/cn'
 import type {
   AudioItem,
   SubtitleSegmentItem,
-  TextItem,
   TimelineItem,
   VideoItem,
 } from '@/types/timeline'
 
-import { CaptionStyleControls } from './caption-style-controls'
+import { CaptionStyleControls, type CaptionPatchFactory } from './caption-style-controls'
 import { PropertySection } from '../components'
 
 interface SubtitleSectionProps {
@@ -183,9 +182,9 @@ const VirtualTranscriptSubtitleEditor = memo(function VirtualTranscriptSubtitleE
   const styleItems = useMemo(() => [styleSample], [styleSample])
 
   const applyStylePatch = useCallback(
-    (patch: Partial<SubtitleSegmentItem | TextItem>) => {
+    (resolve: CaptionPatchFactory) => {
       updateTranscriptCaptions(clips, (captions) => ({
-        style: { ...(captions.style ?? {}), ...patch },
+        style: { ...captions.style, ...resolve(captions.style?.transform) },
       }))
     },
     [clips],

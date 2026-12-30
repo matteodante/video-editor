@@ -145,7 +145,8 @@
       "moreColorsTitle": "More colors",
       "findColor": "Find scenes in this color ({{percent}}% of the library)",
       "findSimilar": "Find scenes with a similar palette",
-      "pickedSwatch": "Picked swatch"
+      "pickedSwatch": "Picked swatch",
+      "noneIndexed": "No palette indexed"
     },
     "scene": {
       "previewAndDragHint": "Click to preview in source monitor - drag to add to the timeline"

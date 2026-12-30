@@ -24,6 +24,17 @@
     "modifiedFromDefaults": "Modificato rispetto ai valori predefiniti",
     "resetParameterToDefault": "Ripristina {{parameter}} al valore predefinito"
   },
+  "builtInPresets": {
+    "trigger-wave-layer": "Livello onda a impulso",
+    "crt": "Tubo catodico",
+    "retro-tv": "TV retrò",
+    "vintage": "Vintage",
+    "noir": "Noir",
+    "cold": "Freddo",
+    "warm": "Caldo",
+    "dramatic": "Drammatico",
+    "faded": "Sbiadito"
+  },
   "section": {
     "addEffect": "Aggiungi effetto",
     "disableAll": "Disattiva tutti",

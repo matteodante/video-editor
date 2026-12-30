@@ -166,6 +166,8 @@
       "mkv": "Flexibler Container mit starker Untertitelunterstützung"
     },
     "preflight": {
+      "showAll": "Alle Prüfungen anzeigen",
+      "showLess": "Weniger Prüfungen anzeigen",
       "checking": "Export-Vorabprüfung läuft…",
       "title": "Export-Vorabprüfung",
       "workerPath": "Native Engine",

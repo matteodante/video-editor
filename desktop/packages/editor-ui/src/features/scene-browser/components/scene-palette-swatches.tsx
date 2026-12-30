@@ -1,4 +1,5 @@
 import { memo } from 'react'
+import { useTranslation } from 'react-i18next'
 import { cn } from '@/shared/ui/cn'
 import { labToRgb } from '../utils/color-convert'
 
@@ -27,12 +28,13 @@ export const ScenePaletteSwatches = memo(function ScenePaletteSwatches({
   className,
   onSwatchClick,
 }: ScenePaletteSwatchesProps) {
+  const { t } = useTranslation()
   if (!palette || palette.length === 0) return null
   const interactive = !!onSwatchClick
   return (
     <div
       className={cn('flex items-center gap-0.5', className)}
-      title={`Dominant palette (${palette.length} ${palette.length === 1 ? 'color' : 'colors'})`}
+      title={t('media.palette.dominant', { count: palette.length })}
     >
       {palette.map((swatch, i) => {
         const width = Math.max(6, Math.min(22, Math.round(swatch.weight * 40)))
@@ -52,8 +54,8 @@ export const ScenePaletteSwatches = memo(function ScenePaletteSwatches({
             key={i}
             role="button"
             tabIndex={-1}
-            aria-label="Search by this color"
-            title="Search by this color"
+            aria-label={t('media.palette.search')}
+            title={t('media.palette.search')}
             className={commonClass}
             style={style}
             onClick={(e) => {

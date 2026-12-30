@@ -30,6 +30,7 @@ export interface SelectionState {
   selectedItemIds: string[]
   selectedItemIdSet: Set<string>
   selectedMarkerId: string | null
+  markerSelectionRevision: number
   selectedTransitionId: string | null
   selectedTrackId: string | null
   selectedTrackIds: string[]

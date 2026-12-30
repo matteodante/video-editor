@@ -145,7 +145,8 @@
       "moreColorsTitle": "Daha fazla renk",
       "findColor": "Bu renkte sahneler bul (kitaplığın %{{percent}} kadarı)",
       "findSimilar": "Benzer palete sahip sahneleri bul",
-      "pickedSwatch": "Seçilen örnek"
+      "pickedSwatch": "Seçilen örnek",
+      "noneIndexed": "Palet dizinlenmedi"
     },
     "scene": {
       "previewAndDragHint": "Kaynak monitörde önizlemek için tıklayın - zaman çizelgesine eklemek için sürükleyin"

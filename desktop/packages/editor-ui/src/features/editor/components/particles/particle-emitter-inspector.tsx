@@ -24,14 +24,13 @@ import {
   updateColorStop,
   updateSizeStop,
   type EmitterShapeKind,
-  type ParticleBlendMode,
   type ParticlePresetId,
   type ParticleSystemConfig,
-  type SpriteKind,
   type Vec3,
 } from './types'
 
 export interface ParticleEmitterInspectorProps {
+  readonly embedded?: boolean
   readonly config: ParticleSystemConfig
   readonly onChange: (next: ParticleSystemConfig) => void
   readonly renderKeyframeToggle?: (property: AnimatableProperty, value: number) => ReactNode
@@ -40,6 +39,7 @@ export interface ParticleEmitterInspectorProps {
 }
 
 export function ParticleEmitterInspector({
+  embedded = false,
   config,
   onChange,
   renderKeyframeToggle,
@@ -100,15 +100,8 @@ export function ParticleEmitterInspector({
     commit({ ...config, seed: nextSeed })
   }, [commit, config])
 
-  const handleSpriteKind = useCallback(
-    (spriteKind: SpriteKind) => commit({ ...config, visual: { ...config.visual, spriteKind } }),
-    [commit, config],
-  )
-
-  const handleBlendMode = useCallback(
-    (blendMode: ParticleBlendMode) => commit({ ...config, visual: { ...config.visual, blendMode } }),
-    [commit, config],
-  )
+  const updateVisual = (changes: Partial<ParticleSystemConfig['visual']>) =>
+    commit({ ...config, visual: { ...config.visual, ...changes } })
 
   const updateOriginAxis = useCallback(
     (axis: 0 | 1 | 2, value: number) => {
@@ -126,13 +119,15 @@ export function ParticleEmitterInspector({
   return (
     <div
       data-testid="particle-emitter-inspector"
-      className="flex flex-col gap-3 p-3 text-xs text-foreground"
+      className={`flex flex-col gap-3 text-xs text-foreground${embedded ? '' : ' p-3'}`}
     >
       <div className="flex items-center justify-between">
-        <div className="flex items-center gap-1.5 font-medium">
-          <Sparkles className="h-3.5 w-3.5 text-amber-400" />
-          <span>{t('particles.title')}</span>
-        </div>
+        {!embedded && (
+          <div className="flex items-center gap-1.5 font-medium">
+            <Sparkles className="h-3.5 w-3.5 text-amber-400" />
+            <span>{t('particles.title')}</span>
+          </div>
+        )}
         <span className="text-[10px] text-muted-foreground">
           {t('particles.maxCountBadge', { count: config.maxParticles })}
         </span>
@@ -549,7 +544,7 @@ export function ParticleEmitterInspector({
               variant={config.visual.spriteKind === kind ? 'default' : 'outline'}
               disabled={disabled}
               data-testid={`particle-sprite-${kind}`}
-              onClick={() => handleSpriteKind(kind)}
+              onClick={() => updateVisual({ spriteKind: kind })}
               className="h-7 px-1 text-[10px]"
             >
               {t(`particles.visual.sprites.${kind}`)}
@@ -566,7 +561,7 @@ export function ParticleEmitterInspector({
               variant={config.visual.blendMode === mode ? 'default' : 'outline'}
               disabled={disabled}
               data-testid={`particle-blend-${mode}`}
-              onClick={() => handleBlendMode(mode)}
+              onClick={() => updateVisual({ blendMode: mode })}
               className="h-7 text-[11px]"
             >
               {t(`particles.visual.blendModes.${mode}`)}
@@ -589,10 +584,7 @@ export function ParticleEmitterInspector({
             step={0.05}
             value={[config.visual.motionBlurStretch]}
             onValueChange={([motionBlurStretch]) =>
-              commit({
-                ...config,
-                visual: { ...config.visual, motionBlurStretch: motionBlurStretch ?? 0 },
-              })
+              updateVisual({ motionBlurStretch: motionBlurStretch ?? 0 })
             }
           />
         </div>
@@ -615,12 +607,8 @@ export function ParticleEmitterInspector({
             disabled={disabled || config.visual.sizeOverLife.length >= MAX_CURVE_STOPS}
             data-testid="particle-add-size-stop"
             onClick={() =>
-              commit({
-                ...config,
-                visual: {
-                  ...config.visual,
-                  sizeOverLife: addSizeStop(config.visual.sizeOverLife, 0.5, 10),
-                },
+              updateVisual({
+                sizeOverLife: addSizeStop(config.visual.sizeOverLife, 0.5, 10),
               })
             }
             className="h-6 px-1.5 text-[10px]"
@@ -643,17 +631,13 @@ export function ParticleEmitterInspector({
                 disabled={disabled}
                 value={stopT}
                 onCommit={(v) =>
-                  commit({
-                    ...config,
-                    visual: {
-                      ...config.visual,
-                      sizeOverLife: updateSizeStop(
-                        config.visual.sizeOverLife,
-                        index,
-                        v,
-                        size,
-                      ),
-                    },
+                  updateVisual({
+                    sizeOverLife: updateSizeStop(
+                      config.visual.sizeOverLife,
+                      index,
+                      v,
+                      size,
+                    ),
                   })
                 }
                 className="h-6 w-16 rounded border border-border bg-background px-1.5 text-[11px]"
@@ -665,17 +649,13 @@ export function ParticleEmitterInspector({
                 disabled={disabled}
                 value={size}
                 onCommit={(v) =>
-                  commit({
-                    ...config,
-                    visual: {
-                      ...config.visual,
-                      sizeOverLife: updateSizeStop(
-                        config.visual.sizeOverLife,
-                        index,
-                        stopT,
-                        v,
-                      ),
-                    },
+                  updateVisual({
+                    sizeOverLife: updateSizeStop(
+                      config.visual.sizeOverLife,
+                      index,
+                      stopT,
+                      v,
+                    ),
                   })
                 }
                 className="h-6 w-20 rounded border border-border bg-background px-1.5 text-[11px]"
@@ -687,12 +667,8 @@ export function ParticleEmitterInspector({
                 disabled={disabled || config.visual.sizeOverLife.length <= 1}
                 aria-label={t('particles.visual.removeStop')}
                 onClick={() =>
-                  commit({
-                    ...config,
-                    visual: {
-                      ...config.visual,
-                      sizeOverLife: removeSizeStop(config.visual.sizeOverLife, index),
-                    },
+                  updateVisual({
+                    sizeOverLife: removeSizeStop(config.visual.sizeOverLife, index),
                   })
                 }
                 className="h-6 w-6 p-0"
@@ -720,12 +696,8 @@ export function ParticleEmitterInspector({
             disabled={disabled || config.visual.colorOverLife.length >= MAX_CURVE_STOPS}
             data-testid="particle-add-color-stop"
             onClick={() =>
-              commit({
-                ...config,
-                visual: {
-                  ...config.visual,
-                  colorOverLife: addColorStop(config.visual.colorOverLife, 0.5, [1, 0.8, 0.3, 0.8]),
-                },
+              updateVisual({
+                colorOverLife: addColorStop(config.visual.colorOverLife, 0.5, [1, 0.8, 0.3, 0.8]),
               })
             }
             className="h-6 px-1.5 text-[10px]"
@@ -753,17 +725,13 @@ export function ParticleEmitterInspector({
                 disabled={disabled}
                 value={stopT}
                 onCommit={(v) =>
-                  commit({
-                    ...config,
-                    visual: {
-                      ...config.visual,
-                      colorOverLife: updateColorStop(
-                        config.visual.colorOverLife,
-                        index,
-                        v,
-                        rgba,
-                      ),
-                    },
+                  updateVisual({
+                    colorOverLife: updateColorStop(
+                      config.visual.colorOverLife,
+                      index,
+                      v,
+                      rgba,
+                    ),
                   })
                 }
                 className="h-6 w-16 rounded border border-border bg-background px-1.5 text-[11px]"
@@ -772,15 +740,11 @@ export function ParticleEmitterInspector({
                 disabled={disabled}
                 color={rgba}
                 onChange={(rgb) =>
-                  commit({
-                    ...config,
-                    visual: {
-                      ...config.visual,
-                      colorOverLife: updateColorStop(config.visual.colorOverLife, index, stopT, [
-                        ...rgb,
-                        rgba[3],
-                      ]),
-                    },
+                  updateVisual({
+                    colorOverLife: updateColorStop(config.visual.colorOverLife, index, stopT, [
+                      ...rgb,
+                      rgba[3],
+                    ]),
                   })
                 }
               />
@@ -791,17 +755,13 @@ export function ParticleEmitterInspector({
                 disabled={disabled}
                 value={Number(rgba[3].toFixed(2))}
                 onCommit={(v) =>
-                  commit({
-                    ...config,
-                    visual: {
-                      ...config.visual,
-                      colorOverLife: updateColorStop(config.visual.colorOverLife, index, stopT, [
-                        rgba[0],
-                        rgba[1],
-                        rgba[2],
-                        v,
-                      ]),
-                    },
+                  updateVisual({
+                    colorOverLife: updateColorStop(config.visual.colorOverLife, index, stopT, [
+                      rgba[0],
+                      rgba[1],
+                      rgba[2],
+                      v,
+                    ]),
                   })
                 }
                 className="h-6 w-14 rounded border border-border bg-background px-1.5 text-[11px]"
@@ -813,12 +773,8 @@ export function ParticleEmitterInspector({
                 disabled={disabled || config.visual.colorOverLife.length <= 1}
                 aria-label={t('particles.visual.removeStop')}
                 onClick={() =>
-                  commit({
-                    ...config,
-                    visual: {
-                      ...config.visual,
-                      colorOverLife: removeColorStop(config.visual.colorOverLife, index),
-                    },
+                  updateVisual({
+                    colorOverLife: removeColorStop(config.visual.colorOverLife, index),
                   })
                 }
                 className="h-6 w-6 p-0"

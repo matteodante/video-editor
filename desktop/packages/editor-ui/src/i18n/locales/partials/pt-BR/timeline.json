@@ -491,6 +491,32 @@
       "sequence": "Sequência",
       "compound": "Composto",
       "compoundClip": "Clipe composto"
+    },
+    "sequenceTabs": {
+      "main": "Principal",
+      "options": "Opções da sequência",
+      "rename": "Renomear",
+      "close": "Fechar aba",
+      "delete": "Excluir sequência",
+      "new": "Nova sequência",
+      "confirm": "Excluir a sequência “{{name}}”?",
+      "removedClips": "Os clipes que fazem referência a ela também serão removidos. É possível desfazer esta ação."
+    },
+    "propertyFilter": {
+      "label": "Filtro de propriedades",
+      "all": "Todas as propriedades",
+      "animated": "Propriedades animadas"
+    },
+    "staticClip": {
+      "text": "Texto",
+      "emptyText": "Texto vazio",
+      "subtitles": "Legendas",
+      "cues_one": "Legendas ({{count}} segmento)",
+      "cues_other": "Legendas ({{count}} segmentos)",
+      "adjustment": "Camada de ajuste",
+      "effects_one": "{{count}} efeito",
+      "effects_other": "{{count}} efeitos",
+      "noEffects": "Sem efeitos"
     }
   }
 }

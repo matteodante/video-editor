@@ -16,11 +16,14 @@ import {
 
 type CaptionStylableItem = SubtitleSegmentItem | TextItem
 
+type CaptionPatch = Partial<CaptionStylableItem>
+export type CaptionPatchFactory = (transform: CaptionStylableItem['transform']) => CaptionPatch
+
 interface CaptionStyleControlsProps {
   items: CaptionStylableItem[]
   canvasWidth: number
   canvasHeight: number
-  onApplyPatch?: (patch: Partial<CaptionStylableItem>) => void
+  onApplyPatch?: (resolve: CaptionPatchFactory) => void
 }
 
 export const CaptionStyleControls = memo(function CaptionStyleControls({
@@ -32,23 +35,22 @@ export const CaptionStyleControls = memo(function CaptionStyleControls({
   const { t } = useTranslation()
 
   const applyPatch = useCallback(
-    (patch: Partial<CaptionStylableItem>) => {
+    (patch: CaptionPatch | CaptionPatchFactory) => {
+      const resolve = typeof patch === 'function' ? patch : () => patch
       if (onApplyPatch) {
-        onApplyPatch(patch)
+        onApplyPatch(resolve)
         return
       }
-      updateItems(items.map(({ id }) => ({ id, updates: patch })))
+      updateItems(items.map(({ id, transform }) => ({ id, updates: resolve(transform) })))
     },
     [items, onApplyPatch],
   )
 
   const applyPreset = useCallback(
     (preset: CaptionStylePreset) => {
-      const baseTransform = items[0]?.transform
-      const resolved = resolveCaptionStylePatch(preset, canvasWidth, canvasHeight, baseTransform)
-      applyPatch(resolved as Partial<CaptionStylableItem>)
+      applyPatch((transform) => resolveCaptionStylePatch(preset, canvasWidth, canvasHeight, transform))
     },
-    [applyPatch, canvasHeight, canvasWidth, items],
+    [applyPatch, canvasHeight, canvasWidth],
   )
 
   const sample = items[0]
@@ -64,9 +66,9 @@ export const CaptionStyleControls = memo(function CaptionStyleControls({
   const verticalRange = Math.max(1, Math.round(canvasHeight / 2))
 
   const updateVerticalPosition = (value: number) => {
-    applyPatch({
+    applyPatch((transform) => ({
       transform: {
-        ...(sample.transform ?? {
+        ...(transform ?? {
           x: 0,
           y: 0,
           width: 0,
@@ -76,7 +78,7 @@ export const CaptionStyleControls = memo(function CaptionStyleControls({
         }),
         y: value,
       },
-    } as Partial<CaptionStylableItem>)
+    }))
   }
 
   return (

@@ -118,7 +118,9 @@
       "loadingSubtitle": "Carregando subtítulo",
       "loadingTitle": "Carregando mídia…",
       "importButton": "Importar mídia",
-      "folderDropUnsupported": "Pastas ainda não são compatíveis. Solte arquivos de mídia diretamente."
+      "folderDropUnsupported": "Pastas ainda não são compatíveis. Solte arquivos de mídia diretamente.",
+      "noMatches": "Nenhuma mídia encontrada",
+      "clearFilters": "Limpar filtros"
     },
     "info": {
       "codec": "Codificador",
@@ -361,6 +363,11 @@
       },
       "openInSource": "Abrir no monitor de origem",
       "showOriginal": "Mostrar original"
+    },
+    "palette": {
+      "dominant_one": "Paleta dominante ({{count}} cor)",
+      "dominant_other": "Paleta dominante ({{count}} cores)",
+      "search": "Buscar por esta cor"
     }
   }
 }

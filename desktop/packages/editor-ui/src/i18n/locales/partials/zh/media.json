@@ -118,7 +118,9 @@
       "loadingSubtitle": "正在准备媒体…",
       "loadingTitle": "正在加载媒体…",
       "importButton": "导入媒体",
-      "folderDropUnsupported": "尚不支持文件夹。请直接拖放媒体文件。"
+      "folderDropUnsupported": "尚不支持文件夹。请直接拖放媒体文件。",
+      "noMatches": "没有匹配的媒体",
+      "clearFilters": "清除筛选条件"
     },
     "info": {
       "codec": "编解码器",
@@ -361,6 +363,11 @@
       },
       "openInSource": "在源监视器中打开",
       "showOriginal": "显示原片"
+    },
+    "palette": {
+      "dominant_one": "主色板（{{count}} 种颜色）",
+      "dominant_other": "主色板（{{count}} 种颜色）",
+      "search": "按此颜色搜索"
     }
   }
 }

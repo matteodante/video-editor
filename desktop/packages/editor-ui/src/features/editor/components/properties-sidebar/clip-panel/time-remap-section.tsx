@@ -71,7 +71,7 @@ export function TimeRemapSection({ items }: { items: TimelineItem[] }) {
 
   return (
     <PropertySection title={label} icon={Timer} defaultOpen={true}>
-      <PropertyRow label={t('timeRemap.remap')}>
+      <PropertyRow layout="inline" label={t('timeRemap.remap')}>
         <Switch
           checked={enabled}
           onCheckedChange={handleToggle}

@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { AlertCircle, CheckCircle2 } from 'lucide-react'
 import {
@@ -21,6 +22,7 @@ function severityTextClass(severity: ExportPreflightCheck['severity']): string {
 
 export function ExportPreflightPanel({ preflight }: { preflight: ExportPreflightResult | null }) {
   const { t } = useTranslation()
+  const [expanded, setExpanded] = useState(false)
 
   if (!preflight) {
     return (
@@ -31,8 +33,11 @@ export function ExportPreflightPanel({ preflight }: { preflight: ExportPreflight
   }
 
   const summarySeverity = summarizePreflightSeverity(preflight.checks)
-  const visibleChecks = preflight.checks.filter((check) => check.severity !== 'ok').slice(0, 4)
-  const checksToRender = visibleChecks.length > 0 ? visibleChecks : preflight.checks.slice(0, 2)
+  const priority = { error: 0, warning: 1, info: 2, ok: 3 }
+  const failures = preflight.checks.filter((check) => check.severity !== 'ok')
+    .sort((a, b) => priority[a.severity] - priority[b.severity])
+  const limit = Math.max(4, failures.filter((check) => check.severity === 'error').length)
+  const checksToRender = failures.length ? (expanded ? failures : failures.slice(0, limit)) : preflight.checks.slice(0, 2)
 
   return (
     <div className="space-y-2 rounded-lg border border-border bg-muted/20 p-3">
@@ -68,6 +73,12 @@ export function ExportPreflightPanel({ preflight }: { preflight: ExportPreflight
             )}
           </div>
         ))}
+        {failures.length > limit && (
+          <button type="button" className="text-xs underline" aria-expanded={expanded}
+            onClick={() => setExpanded(!expanded)}>
+            {expanded ? t('export.preflight.showLess') : t('export.preflight.showAll')}
+          </button>
+        )}
       </div>
     </div>
   )

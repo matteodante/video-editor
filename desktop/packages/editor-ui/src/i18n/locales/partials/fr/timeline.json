@@ -491,6 +491,32 @@
       "sequence": "Séquence",
       "compound": "Composé",
       "compoundClip": "Plan composé"
+    },
+    "sequenceTabs": {
+      "main": "Principale",
+      "options": "Options de séquence",
+      "rename": "Renommer",
+      "close": "Fermer l’onglet",
+      "delete": "Supprimer la séquence",
+      "new": "Nouvelle séquence",
+      "confirm": "Supprimer la séquence « {{name}} » ?",
+      "removedClips": "Les clips qui y font référence seront également supprimés. Cette action peut être annulée."
+    },
+    "propertyFilter": {
+      "label": "Filtre des propriétés",
+      "all": "Toutes les propriétés",
+      "animated": "Propriétés animées"
+    },
+    "staticClip": {
+      "text": "Texte",
+      "emptyText": "Texte vide",
+      "subtitles": "Sous-titres",
+      "cues_one": "Sous-titres ({{count}} segment)",
+      "cues_other": "Sous-titres ({{count}} segments)",
+      "adjustment": "Calque de réglage",
+      "effects_one": "{{count}} effet",
+      "effects_other": "{{count}} effets",
+      "noEffects": "Aucun effet"
     }
   }
 }

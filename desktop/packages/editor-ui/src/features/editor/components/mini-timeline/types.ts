@@ -1,3 +1,4 @@
+import type { ClipTiming } from '@/studio/speed'
 import type { TimelineItem } from '@/types/timeline'
 
 export interface MiniTimelineClip {
@@ -8,7 +9,7 @@ export interface MiniTimelineClip {
   label: string
 }
 
-export interface MiniFilmTileClip {
+export interface MiniFilmTileClip extends ClipTiming {
   id: string
   type: TimelineItem['type']
   label: string
@@ -16,9 +17,7 @@ export interface MiniFilmTileClip {
   mediaId?: string
   from: number
   durationInFrames: number
-  sourceStartFrames: number
-  sourceDurationFrames: number
-  sourceFps: number
+  sourceDuration?: number
   trimStartFrames: number
   thumbnailUrl?: string
 }

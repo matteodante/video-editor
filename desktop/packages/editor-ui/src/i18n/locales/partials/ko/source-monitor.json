@@ -4,7 +4,29 @@
       "viewer": {
         "unavailable": "네이티브 비디오 재생을 사용할 수 없습니다",
         "openFailed": "이 클립을 재생용으로 열 수 없습니다"
-      }
+      },
+      "title": "소스: {{name}}",
+      "close": "소스 모니터 닫기",
+      "videoDestination": "비디오 대상",
+      "audioDestination": "오디오 대상",
+      "auto": "자동",
+      "createOnEdit": "편집 시 생성",
+      "videoPatch": "비디오 소스 패치",
+      "audioPatch": "오디오 소스 패치",
+      "on": "켜짐",
+      "off": "꺼짐",
+      "playRange": "시작점부터 종료점까지 재생",
+      "markIn": "시작점 표시 (I)",
+      "markOut": "종료점 표시 (O)",
+      "clear": "시작점 및 종료점 지우기 (Alt+X)",
+      "insert": "삽입 (,)",
+      "overwrite": "덮어쓰기 (.)",
+      "start": "처음으로 이동 (Home)",
+      "prev": "이전 프레임 (왼쪽 화살표)",
+      "play": "재생 (스페이스바)",
+      "pause": "일시 정지 (스페이스바)",
+      "next": "다음 프레임 (오른쪽 화살표)",
+      "end": "끝으로 이동 (End)"
     }
   }
 }

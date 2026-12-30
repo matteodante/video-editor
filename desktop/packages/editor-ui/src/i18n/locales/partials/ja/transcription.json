@@ -1,6 +1,7 @@
 {
   "transcription": {
     "download": {
+      "loadedProgress": "{{loaded}} / {{total}}",
       "title": "音声モデルをダウンロード",
       "body": "文字起こしはこのコンピューター上で {{model}} を使って実行されます。モデルは「ダウンロード」をクリックしたときに一度だけダウンロードされ、このコンピューターに保存されます。",
       "modelLabel": "モデル",

@@ -24,6 +24,17 @@
     "modifiedFromDefaults": "デフォルトから変更済み",
     "resetParameterToDefault": "{{parameter}} をデフォルトにリセット"
   },
+  "builtInPresets": {
+    "trigger-wave-layer": "パルス波レイヤー",
+    "crt": "ブラウン管",
+    "retro-tv": "レトロテレビ",
+    "vintage": "ヴィンテージ",
+    "noir": "ノワール",
+    "cold": "寒色",
+    "warm": "暖色",
+    "dramatic": "ドラマチック",
+    "faded": "色あせ"
+  },
   "section": {
     "addEffect": "エフェクトを追加",
     "disableAll": "すべて無効化",

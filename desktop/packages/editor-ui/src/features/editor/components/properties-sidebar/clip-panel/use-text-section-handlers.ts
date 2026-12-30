@@ -14,7 +14,7 @@ import {
   type TextStylePresetId,
 } from './text-style-presets'
 import { isTitleSize } from './text-lines'
-import { TEXT_EFFECT_PRESETS } from './text-section-constants'
+import { EMPTY_TEXT_SHADOW, EMPTY_TEXT_STROKE, TEXT_EFFECT_PRESETS } from './text-section-constants'
 import type { TextSharedValues } from './text-section-shared-values'
 import {
   buildSpanLayout,
@@ -37,8 +37,6 @@ export interface TextSectionHandlerParams {
   textItems: TextItem[]
   itemIds: string[]
   sharedValues: TextSharedValues | null
-  baseShadow: NonNullable<TextItem['textShadow']>
-  baseStroke: NonNullable<TextItem['stroke']>
   supportedFontWeightOptions: readonly { readonly value: TextItem['fontWeight'] }[]
   canvas: CanvasSettings
   setPropertiesPreviewNew: (previews: Record<string, ItemPropertiesPreview>) => void
@@ -49,8 +47,6 @@ export function useTextSectionHandlers({
   textItems,
   itemIds,
   sharedValues,
-  baseShadow,
-  baseStroke,
   supportedFontWeightOptions,
   canvas,
   setPropertiesPreviewNew,
@@ -356,134 +352,124 @@ export function useTextSectionHandlers({
     [storeNumber],
   )
 
-  const handleShadowColorLiveChange = useCallback(
-    (value: string) => {
-      setTextPropertiesPreview({
-        textShadow: normalizeTextShadow({
-          ...baseShadow,
-          color: value,
-        }),
-      })
+  // Preview and commit merge only the edited field into each title's own style.
+  const changeEffect = useCallback(
+    (
+      patch: (item: TextItem) => Pick<TextItem, 'textShadow' | 'stroke'>,
+      action: 'preview' | 'commit' | { property: AnimatableProperty; value: number },
+    ) => {
+      if (action === 'preview') {
+        setPropertiesPreviewNew(Object.fromEntries(textItems.map((item) => [item.id, patch(item)])))
+        return
+      }
+      const store = (ids: readonly string[]) => {
+        const targets = new Set(ids)
+        updateItems(textItems.filter((item) => targets.has(item.id)).map((item) => ({
+          id: item.id,
+          updates: patch(item),
+        })))
+      }
+      if (action === 'commit') store(itemIds)
+      else storeTypedValue(itemIds, action.property, action.value, store)
+      finalizePreviewChange()
     },
-    [baseShadow, setTextPropertiesPreview],
+    [finalizePreviewChange, itemIds, setPropertiesPreviewNew, textItems],
+  )
+
+  const handleShadowColorLiveChange = useCallback(
+    (value: string) => changeEffect(
+      (item) => ({ textShadow: normalizeTextShadow({ ...EMPTY_TEXT_SHADOW, ...item.textShadow, color: value }) }),
+      'preview',
+    ),
+    [changeEffect],
   )
 
   const handleShadowColorChange = useCallback(
-    (value: string) => {
-      updateTextItems({
-        textShadow: normalizeTextShadow({
-          ...baseShadow,
-          color: value,
-        }),
-      })
-      finalizePreviewChange()
-    },
-    [baseShadow, finalizePreviewChange, updateTextItems],
+    (value: string) => changeEffect(
+      (item) => ({ textShadow: normalizeTextShadow({ ...EMPTY_TEXT_SHADOW, ...item.textShadow, color: value }) }),
+      'commit',
+    ),
+    [changeEffect],
   )
 
   const handleShadowOffsetXLiveChange = useCallback(
-    (value: number) => {
-      setTextPropertiesPreview({
-        textShadow: normalizeTextShadow({
-          ...baseShadow,
-          offsetX: value,
-        }),
-      })
-    },
-    [baseShadow, setTextPropertiesPreview],
+    (value: number) => changeEffect(
+      (item) => ({ textShadow: normalizeTextShadow({ ...EMPTY_TEXT_SHADOW, ...item.textShadow, offsetX: value }) }),
+      'preview',
+    ),
+    [changeEffect],
   )
 
   const handleShadowOffsetXChange = useCallback(
-    (value: number) =>
-      storeNumber('textShadowOffsetX', value, {
-        textShadow: normalizeTextShadow({ ...baseShadow, offsetX: value }),
-      }),
-    [baseShadow, storeNumber],
+    (value: number) => changeEffect(
+      (item) => ({ textShadow: normalizeTextShadow({ ...EMPTY_TEXT_SHADOW, ...item.textShadow, offsetX: value }) }),
+      { property: 'textShadowOffsetX', value },
+    ),
+    [changeEffect],
   )
 
   const handleShadowOffsetYLiveChange = useCallback(
-    (value: number) => {
-      setTextPropertiesPreview({
-        textShadow: normalizeTextShadow({
-          ...baseShadow,
-          offsetY: value,
-        }),
-      })
-    },
-    [baseShadow, setTextPropertiesPreview],
+    (value: number) => changeEffect(
+      (item) => ({ textShadow: normalizeTextShadow({ ...EMPTY_TEXT_SHADOW, ...item.textShadow, offsetY: value }) }),
+      'preview',
+    ),
+    [changeEffect],
   )
 
   const handleShadowOffsetYChange = useCallback(
-    (value: number) =>
-      storeNumber('textShadowOffsetY', value, {
-        textShadow: normalizeTextShadow({ ...baseShadow, offsetY: value }),
-      }),
-    [baseShadow, storeNumber],
+    (value: number) => changeEffect(
+      (item) => ({ textShadow: normalizeTextShadow({ ...EMPTY_TEXT_SHADOW, ...item.textShadow, offsetY: value }) }),
+      { property: 'textShadowOffsetY', value },
+    ),
+    [changeEffect],
   )
 
   const handleShadowBlurLiveChange = useCallback(
-    (value: number) => {
-      setTextPropertiesPreview({
-        textShadow: normalizeTextShadow({
-          ...baseShadow,
-          blur: value,
-        }),
-      })
-    },
-    [baseShadow, setTextPropertiesPreview],
+    (value: number) => changeEffect(
+      (item) => ({ textShadow: normalizeTextShadow({ ...EMPTY_TEXT_SHADOW, ...item.textShadow, blur: value }) }),
+      'preview',
+    ),
+    [changeEffect],
   )
 
   const handleShadowBlurChange = useCallback(
-    (value: number) =>
-      storeNumber('textShadowBlur', value, {
-        textShadow: normalizeTextShadow({ ...baseShadow, blur: value }),
-      }),
-    [baseShadow, storeNumber],
+    (value: number) => changeEffect(
+      (item) => ({ textShadow: normalizeTextShadow({ ...EMPTY_TEXT_SHADOW, ...item.textShadow, blur: value }) }),
+      { property: 'textShadowBlur', value },
+    ),
+    [changeEffect],
   )
 
   const handleStrokeWidthLiveChange = useCallback(
-    (value: number) => {
-      setTextPropertiesPreview({
-        stroke: normalizeTextStroke({
-          ...baseStroke,
-          width: value,
-        }),
-      })
-    },
-    [baseStroke, setTextPropertiesPreview],
+    (value: number) => changeEffect(
+      (item) => ({ stroke: normalizeTextStroke({ ...EMPTY_TEXT_STROKE, ...item.stroke, width: value }) }),
+      'preview',
+    ),
+    [changeEffect],
   )
 
   const handleStrokeWidthChange = useCallback(
-    (value: number) =>
-      storeNumber('strokeWidth', value, {
-        stroke: normalizeTextStroke({ ...baseStroke, width: value }),
-      }),
-    [baseStroke, storeNumber],
+    (value: number) => changeEffect(
+      (item) => ({ stroke: normalizeTextStroke({ ...EMPTY_TEXT_STROKE, ...item.stroke, width: value }) }),
+      { property: 'strokeWidth', value },
+    ),
+    [changeEffect],
   )
 
   const handleStrokeColorLiveChange = useCallback(
-    (value: string) => {
-      setTextPropertiesPreview({
-        stroke: normalizeTextStroke({
-          ...baseStroke,
-          color: value,
-        }),
-      })
-    },
-    [baseStroke, setTextPropertiesPreview],
+    (value: string) => changeEffect(
+      (item) => ({ stroke: normalizeTextStroke({ ...EMPTY_TEXT_STROKE, ...item.stroke, color: value }) }),
+      'preview',
+    ),
+    [changeEffect],
   )
 
   const handleStrokeColorChange = useCallback(
-    (value: string) => {
-      updateTextItems({
-        stroke: normalizeTextStroke({
-          ...baseStroke,
-          color: value,
-        }),
-      })
-      finalizePreviewChange()
-    },
-    [baseStroke, finalizePreviewChange, updateTextItems],
+    (value: string) => changeEffect(
+      (item) => ({ stroke: normalizeTextStroke({ ...EMPTY_TEXT_STROKE, ...item.stroke, color: value }) }),
+      'commit',
+    ),
+    [changeEffect],
   )
 
   const handleApplyTextEffectPreset = useCallback(

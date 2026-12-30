@@ -1,6 +1,7 @@
 {
   "export": {
     "renderQueue": {
+      "exportsLoadError": "Could not load exported files.",
       "title": "Render queue",
       "dialogTitle": "Exports",
       "tabQueue": "Render queue",

@@ -98,6 +98,7 @@ export function ShapeStrokeControls({
         <ColorPicker
           label={t('editor.shapeSection.strokeColor')}
           color={strokeColor || DEFAULT_STROKE_COLOR}
+          mixed={strokeColor === undefined}
           onChange={onStrokeColorChange}
           onLiveChange={onStrokeColorLiveChange}
           onLiveCancel={clearPreview}

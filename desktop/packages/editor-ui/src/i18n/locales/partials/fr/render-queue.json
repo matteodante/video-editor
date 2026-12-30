@@ -1,6 +1,7 @@
 {
   "export": {
     "renderQueue": {
+      "exportsLoadError": "Impossible de charger les fichiers exportés.",
       "title": "File de rendu",
       "dialogTitle": "Exports",
       "tabQueue": "File de rendu",

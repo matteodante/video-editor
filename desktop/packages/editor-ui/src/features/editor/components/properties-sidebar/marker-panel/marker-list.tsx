@@ -1,4 +1,4 @@
-import { useMemo, useCallback } from 'react'
+import { useMemo, useCallback, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { MapPin, Trash2 } from 'lucide-react'
 import {
@@ -20,6 +20,8 @@ export function MarkerList({ defaultOpen = true }: { defaultOpen?: boolean }) {
   const markers = useMarkersStore((s) => s.markers)
   const fps = useTimelineSettingsStore((s) => s.fps)
   const selectedMarkerId = useSelectionStore((s) => s.selectedMarkerId)
+  const markerSelectionRevision = useSelectionStore((s) => s.markerSelectionRevision)
+  const activeRow = useRef<HTMLButtonElement>(null)
   const selectMarker = useSelectionStore((s) => s.selectMarker)
   const clearSelection = useSelectionStore((s) => s.clearSelection)
   const setCurrentFrame = usePlaybackStore((s) => s.setCurrentFrame)
@@ -64,7 +66,7 @@ export function MarkerList({ defaultOpen = true }: { defaultOpen?: boolean }) {
       title={t('editor.markerList.title')}
       icon={MapPin}
       defaultOpen={defaultOpen}
-      forceOpenKey={selectedMarkerId}
+      forceOpenKey={selectedMarkerId ? `${selectedMarkerId}:${markerSelectionRevision}` : null}
     >
       {sortedMarkers.length === 0 ? (
         <div className="px-2 py-3 text-center">
@@ -87,6 +89,7 @@ export function MarkerList({ defaultOpen = true }: { defaultOpen?: boolean }) {
                 >
                   <button
                     type="button"
+                    ref={isActive ? activeRow : undefined}
                     aria-expanded={isActive}
                     onClick={() => handleToggleSelect(marker.id, marker.frame)}
                     className="flex-1 min-w-0 flex items-center gap-2 h-full pl-2 pr-1 text-left"
@@ -102,16 +105,26 @@ export function MarkerList({ defaultOpen = true }: { defaultOpen?: boolean }) {
                       {formatTimecodeCompact(marker.frame, fps)}
                     </span>
                   </button>
-                  <button
-                    type="button"
-                    onClick={(e) => handleRemove(e, marker.id)}
-                    className="shrink-0 grid place-items-center w-6 h-full rounded-r-md text-muted-foreground opacity-0 group-hover:opacity-100 focus-visible:opacity-100 hover:text-destructive transition-opacity"
-                    aria-label={t('editor.markerList.remove')}
-                  >
-                    <Trash2 className="w-3 h-3" />
-                  </button>
+                  {!isActive && (
+                    <button
+                      type="button"
+                      onClick={(e) => handleRemove(e, marker.id)}
+                      className="shrink-0 grid place-items-center w-6 h-full rounded-r-md text-muted-foreground opacity-0 group-hover:opacity-100 focus-visible:opacity-100 hover:text-destructive transition-opacity"
+                      aria-label={t('editor.markerList.remove')}
+                    >
+                      <Trash2 className="w-3 h-3" />
+                    </button>
+                  )}
                 </div>
-                {isActive && <InlineMarkerEditor markerId={marker.id} />}
+                {isActive && (
+                  <InlineMarkerEditor
+                    markerId={marker.id}
+                    onClose={() => {
+                      activeRow.current?.focus()
+                      clearSelection()
+                    }}
+                  />
+                )}
               </div>
             )
           })}

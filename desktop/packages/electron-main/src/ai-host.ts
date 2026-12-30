@@ -1,6 +1,7 @@
 import type { BrowserWindow, Dialog, IpcMain, IpcMainInvokeEvent } from 'electron'
-import { existsSync } from 'node:fs'
+import { constants as fsConstants, existsSync } from 'node:fs'
 import * as fs from 'node:fs/promises'
+import { setTimeout as delay } from 'node:timers/promises'
 import path from 'node:path'
 import type {
   MemoryReservation,
@@ -124,6 +125,7 @@ async function fetchHttps(
   signal: AbortSignal,
   doFetch: typeof fetch,
   allowedHosts: readonly string[],
+  offset: number,
 ): Promise<Response> {
   let current = new URL(url)
   for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
@@ -133,7 +135,11 @@ async function fetchHttps(
     if (!isAllowedModelHost(current.hostname, allowedHosts)) {
       throw new Error(`refusing a model download from disallowed host: ${current.hostname}`)
     }
-    const res = await doFetch(current, { redirect: 'manual', signal })
+    const headers: Record<string, string> = { 'Accept-Encoding': 'identity' }
+    if (offset > 0) headers.Range = `bytes=${offset}-`
+    const res = await doFetch(current, { redirect: 'manual', signal, headers }).catch((error) => {
+      throw new TransferError(String(error), { cause: error })
+    })
     const location = res.status >= 300 && res.status < 400 ? res.headers.get('location') : null
     if (!location) return res
     await res.body?.cancel()
@@ -142,13 +148,27 @@ async function fetchHttps(
   throw new Error(`too many redirects downloading ${url}`)
 }
 
-/** Streams `url` into `partPath` with host and byte-size enforcement. Any failure or abort deletes `partPath`. */
+class TransferError extends Error {}
+
+export async function writeAll(
+  file: { write(data: Uint8Array): Promise<{ bytesWritten: number }> },
+  data: Uint8Array,
+): Promise<void> {
+  for (let offset = 0; offset < data.length;) {
+    const { bytesWritten } = await file.write(data.subarray(offset))
+    if (bytesWritten <= 0) throw new Error('Model download write made no progress')
+    offset += bytesWritten
+  }
+}
+
+/** Resume partial transfers only. The engine verifies the completed file before install. */
 export async function downloadToPart(options: {
   readonly url: string
   readonly partPath: string
   readonly signal: AbortSignal
   readonly fetch?: typeof fetch
   readonly maxBytes?: number
+  readonly expectedBytes?: number
   readonly allowedHosts?: readonly string[]
   readonly onBytes?: (receivedBytes: number) => void
 }): Promise<void> {
@@ -158,41 +178,90 @@ export async function downloadToPart(options: {
   if (!Number.isFinite(maxBytes) || maxBytes < 0) {
     throw new Error(`invalid download size limit: ${maxBytes}`)
   }
-  try {
-    const res = await fetchHttps(options.url, signal, options.fetch ?? fetch, allowedHosts)
-    if (!res.ok || !res.body) throw new Error(`download failed with HTTP ${res.status}: ${options.url}`)
-    const declaredLength = res.headers.get('content-length')
-    if (declaredLength !== null && declaredLength.trim() !== '') {
-      const parsedLength = Number(declaredLength)
-      if (Number.isFinite(parsedLength) && parsedLength > maxBytes) {
-        await res.body.cancel().catch(() => {})
-        throw new Error(`download exceeds maximum size (${parsedLength} > ${maxBytes} bytes): ${options.url}`)
-      }
-    }
-    await fs.mkdir(path.dirname(partPath), { recursive: true })
-    const file = await fs.open(partPath, 'w')
+  await fs.mkdir(path.dirname(partPath), { recursive: true })
+  for (let attempt = 0; ; attempt++) {
+    const idle = new AbortController()
+    const active = AbortSignal.any([signal, idle.signal])
+    const timer = setTimeout(() => idle.abort(new Error('Model download timed out')), 45_000)
+    let reader: ReadableStreamDefaultReader<Uint8Array> | undefined
     try {
-      const reader = res.body.getReader()
-      let received = 0
-      for (;;) {
-        const { done, value } = await reader.read()
-        if (done) break
-        if (received + value.byteLength > maxBytes) {
-          await reader.cancel().catch(() => {})
-          throw new Error(
-            `download exceeds maximum size (${received + value.byteLength} > ${maxBytes} bytes): ${options.url}`,
-          )
-        }
-        await file.write(value)
-        received += value.byteLength
-        options.onBytes?.(received)
+      active.throwIfAborted()
+      const stat = await fs.lstat(partPath).catch((err: NodeJS.ErrnoException) => {
+        if (err.code !== 'ENOENT') throw err
+        return undefined
+      })
+      if (stat && (!stat.isFile() || stat.nlink !== 1)) throw new Error('Invalid partial model file')
+      const offset = stat && stat.size < maxBytes ? stat.size : 0
+      const res = await fetchHttps(options.url, active, options.fetch ?? fetch, allowedHosts, offset)
+      reader = res.body?.getReader()
+      if (res.status === 416 && offset) {
+        await fs.rm(partPath, { force: true })
+        throw new TransferError('Invalid partial model range')
       }
+      if (!res.ok || !reader) {
+        const message = `download failed with HTTP ${res.status}: ${options.url}`
+        if ([408, 429, 500, 502, 503, 504].includes(res.status)) throw new TransferError(message)
+        throw new Error(message)
+      }
+      // A server ignoring Range returns a full 200 response. Never append that response.
+      let received = 0
+      let expected = options.expectedBytes
+      if (res.status === 206) {
+        const range = /^bytes (\d+)-(\d+)\/(\d+)$/.exec(res.headers.get('content-range') ?? '')
+        if (!range || Number(range[1]) !== offset || Number(range[2]) + 1 !== Number(range[3]) ||
+            Number(range[3]) > maxBytes || (expected !== undefined && Number(range[3]) !== expected)) {
+          throw new Error('Invalid model download Content-Range')
+        }
+        received = offset
+        expected = Number(range[3])
+      }
+      const length = res.headers.get('content-length')
+      if (length !== null) {
+        const trimmedLength = length.trim()
+        if (!/^\d+$/.test(trimmedLength)) throw new Error('Invalid model download Content-Length')
+        const total = received + Number(trimmedLength)
+        if (total > maxBytes) throw new Error(`download exceeds maximum size (${total} > ${maxBytes} bytes)`)
+        expected ??= total
+      }
+      if (!received && stat) await fs.unlink(partPath)
+      const appendFlags = fsConstants.O_WRONLY | fsConstants.O_APPEND | (fsConstants.O_NOFOLLOW ?? 0)
+      const file = received ? await fs.open(partPath, appendFlags) : await fs.open(partPath, 'wx')
+      try {
+        if (received && (await file.stat()).size !== received) {
+          throw new TransferError('Partial model file changed during resume')
+        }
+        for (;;) {
+          active.throwIfAborted()
+          timer.refresh()
+          const { done, value } = await reader.read().catch((error) => {
+            throw new TransferError(String(error), { cause: error })
+          })
+          if (done) break
+          received += value.byteLength
+          if (received > maxBytes) throw new Error(`download exceeds maximum size (${received} > ${maxBytes} bytes)`)
+          await writeAll(file, value)
+          options.onBytes?.(received)
+        }
+        if (expected !== undefined && received !== expected) throw new TransferError('Incomplete model download')
+      } finally {
+        await file.close()
+      }
+      active.throwIfAborted()
+      return
+    } catch (error) {
+      if (signal.aborted || (!(error instanceof TransferError) && !idle.signal.aborted)) {
+        await fs.rm(partPath, { force: true })
+        throw signal.aborted ? new Error(DOWNLOAD_CANCELLED) : error
+      }
+      if (attempt >= 2) throw idle.signal.aborted ? idle.signal.reason : error
     } finally {
-      await file.close()
+      clearTimeout(timer)
+      await reader?.cancel().catch(() => {})
     }
-  } catch (err) {
-    await fs.rm(partPath, { force: true })
-    throw signal.aborted ? new Error(DOWNLOAD_CANCELLED) : err
+    await delay(250 * 2 ** attempt, undefined, { signal }).catch(async () => {
+      await fs.rm(partPath, { force: true }).catch(() => {})
+      throw new Error(DOWNLOAD_CANCELLED)
+    })
   }
 }
 
@@ -231,8 +300,10 @@ export async function downloadModel(options: LocalPackOptions & {
       signal,
       fetch: options.fetch,
       maxBytes: file.bytes,
+      expectedBytes: file.bytes,
       onBytes: (received) => report(installedBytes + received, false),
     })
+    if (signal.aborted) throw new Error(DOWNLOAD_CANCELLED)
     await host.visionInstallPart(modelsRoot, modelId, file.name)
     installedBytes += file.bytes
     report(installedBytes, true)
@@ -278,6 +349,7 @@ export function registerAiIpc(options: LocalPackOptions & {
 }): void {
   const { ipcMain, getHost, modelsRoot, bundledModelsDir, runtimePath } = options
   const downloads = new Map<string, AbortController>()
+  const transcriptions = new Map<string, AbortController>()
 
   ipcMain.handle(AI_MODELS_CHANNEL, async (): Promise<TranscriptionModel[]> => {
     const models = await requireHost(getHost).visionModels(modelsRoot)
@@ -325,29 +397,37 @@ export function registerAiIpc(options: LocalPackOptions & {
   )
   ipcMain.handle(AI_TRANSCRIBE_CHANNEL, async (event, request: TranscribeRequest): Promise<NativeTranscript> => {
     const host = requireHost(getHost)
-    let packRoot = modelsRoot
-    if (options.offlineOnly) {
-      const model = (await host.visionModels(modelsRoot)).find((candidate) => candidate.id === request.modelId)
-      const root = model && await resolveLocalModelPack(options, model)
-      if (!root) throw new Error('Offline mode requires a verified local speech model pack')
-      packRoot = root
-    }
     const { jobId } = request
-    let polling = false
-    const timer = setInterval(() => {
-      if (polling) return
-      polling = true
-      host
-        .transcribeProgress(jobId)
-        .then((progress) => {
-          if (progress) sendProgress(event, AI_TRANSCRIBE_PROGRESS_CHANNEL, jobId, progress as TranscribeProgress)
-        })
-        .catch(() => {})
-        .finally(() => {
-          polling = false
-        })
-    }, TRANSCRIBE_POLL_MS)
+    if (transcriptions.has(jobId)) throw new Error('Transcription job already running')
+    const controller = new AbortController()
+    transcriptions.set(jobId, controller)
+    const { signal } = controller
+    let timer: ReturnType<typeof setInterval> | undefined
     try {
+      let packRoot = modelsRoot
+      if (options.offlineOnly) {
+        const model = (await host.visionModels(modelsRoot)).find((candidate) => candidate.id === request.modelId)
+        signal.throwIfAborted()
+        const root = model && await resolveLocalModelPack(options, model, signal)
+        signal.throwIfAborted()
+        if (!root) throw new Error('Offline mode requires a verified local speech model pack')
+        packRoot = root
+      }
+      let polling = false
+      timer = setInterval(() => {
+        if (polling) return
+        polling = true
+        host
+          .transcribeProgress(jobId)
+          .then((progress) => {
+            if (progress) sendProgress(event, AI_TRANSCRIBE_PROGRESS_CHANNEL, jobId, progress as TranscribeProgress)
+          })
+          .catch(() => {})
+          .finally(() => {
+            polling = false
+          })
+      }, TRANSCRIBE_POLL_MS)
+      signal.throwIfAborted()
       const transcript = await host.transcribeMedia({
         jobId,
         path: path.resolve(request.absPath),
@@ -359,10 +439,12 @@ export function registerAiIpc(options: LocalPackOptions & {
       })
       return JSON.parse(transcript) as NativeTranscript
     } finally {
+      transcriptions.delete(jobId)
       clearInterval(timer)
     }
   })
   ipcMain.handle(AI_TRANSCRIBE_CANCEL_CHANNEL, async (_e, jobId: string): Promise<void> => {
+    transcriptions.get(jobId)?.abort(new Error('cancelled'))
     await requireHost(getHost).transcribeCancel(jobId)
   })
   ipcMain.handle(

@@ -37,12 +37,12 @@ export function ShapePathControls({
     <>
       {pathItemId && (
         <>
-          <PropertyRow label={t('editor.shapeSection.path')}>
-            <div className="flex items-center gap-2 w-full">
+          <PropertyRow layout="stacked" label={t('editor.shapeSection.path')}>
+            <div className="flex flex-col gap-1 w-full">
               <Button
                 variant={isEditingPath ? 'default' : 'outline'}
                 size="sm"
-                className="h-7 text-xs gap-1.5"
+                className="min-h-7 h-auto whitespace-normal py-1 text-xs gap-1.5"
                 onClick={() => {
                   if (isEditingPath) {
                     stopEditing()
@@ -55,7 +55,7 @@ export function ShapePathControls({
                 {isEditingPath ? t('common.done') : t('editor.shapeSection.editPath')}
               </Button>
               {!isMaskOnly && (
-                <Button variant="outline" size="sm" className="h-7 text-xs" onClick={onReversePath}>
+                <Button variant="outline" size="sm" className="min-h-7 h-auto whitespace-normal py-1 text-xs" onClick={onReversePath}>
                   {t('editor.shapeSection.reversePath')}
                 </Button>
               )}
@@ -63,12 +63,12 @@ export function ShapePathControls({
           </PropertyRow>
           {showPathClosure && (
             <>
-              <PropertyRow label={t('editor.shapeSection.pathClosure')}>
+              <PropertyRow layout="stacked" label={t('editor.shapeSection.pathClosure')}>
                 <div className="grid w-full grid-cols-2 gap-1">
                   <Button
                     variant={pathClosed === false ? 'secondary' : 'ghost'}
                     size="sm"
-                    className="h-7 text-xs"
+                    className="min-h-7 h-auto whitespace-normal py-1 text-xs"
                     onClick={() => onPathClosedChange(false)}
                   >
                     {t('editor.shapeSection.openPath')}
@@ -76,7 +76,7 @@ export function ShapePathControls({
                   <Button
                     variant={pathClosed === true ? 'secondary' : 'ghost'}
                     size="sm"
-                    className="h-7 text-xs"
+                    className="min-h-7 h-auto whitespace-normal py-1 text-xs"
                     onClick={() => onPathClosedChange(true)}
                   >
                     {t('editor.shapeSection.closedPath')}
@@ -93,11 +93,11 @@ export function ShapePathControls({
             </>
           )}
           {isEditingPath && !isMaskOnly && pathClosed === true && (
-            <PropertyRow label={t('editor.shapeSection.firstVertex')}>
+            <PropertyRow layout="stacked" label={t('editor.shapeSection.firstVertex')}>
               <Button
                 variant="outline"
                 size="sm"
-                className="h-7 text-xs"
+                className="min-h-7 h-auto whitespace-normal py-1 text-xs"
                 disabled={selectedVertexIndex === null}
                 onClick={onSetFirstVertex}
               >

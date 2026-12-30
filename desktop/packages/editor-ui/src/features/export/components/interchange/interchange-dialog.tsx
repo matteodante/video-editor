@@ -101,10 +101,22 @@ export function TimelineInterchangeDialog({
   const [warnings, setWarnings] = useState<InterchangeWarning[]>([...initialWarnings])
   const [status, setStatus] = useState<TransferStatus>({ kind: 'idle' })
   const prevOpenRef = useRef(false)
+  const request = useRef(0)
+  const inFlightRef = useRef(false)
+  const busy = status.kind === 'busy'
+
+  useEffect(() => () => {
+    request.current++
+    inFlightRef.current = false
+  }, [])
 
   useEffect(() => {
     const wasOpen = prevOpenRef.current
     prevOpenRef.current = open
+    if (!open) {
+      request.current++
+      inFlightRef.current = false
+    }
     if (!open || wasOpen) return
     setMode(initialMode)
     setFormat(initialFormat)
@@ -118,6 +130,9 @@ export function TimelineInterchangeDialog({
     INTERCHANGE_FORMATS.find((f) => f.id === format) ?? INTERCHANGE_FORMATS[0]!
 
   const handleRun = async () => {
+    if (inFlightRef.current) return
+    inFlightRef.current = true
+    const token = ++request.current
     setStatus({ kind: 'busy' })
     setWarnings([])
     try {
@@ -133,6 +148,7 @@ export function TimelineInterchangeDialog({
           sampleRate,
           includeEmbeddedAudio,
         })
+        if (token !== request.current) return
         if (!result) {
           setStatus({ kind: 'idle' })
           return
@@ -151,6 +167,7 @@ export function TimelineInterchangeDialog({
           defaultHeight,
           dropFrame: activeDescriptor.supportsDropFrame ? dropFrame : false,
         })
+        if (token !== request.current) return
         if (!result) {
           setStatus({ kind: 'idle' })
           return
@@ -164,18 +181,26 @@ export function TimelineInterchangeDialog({
         })
       }
     } catch (err) {
+      if (token !== request.current) return
       setStatus({ kind: 'error', message: errorMessageOf(err) })
+    } finally {
+      if (token === request.current) inFlightRef.current = false
     }
   }
 
   const handleOpenImported = async () => {
-    if (status.kind !== 'done' || !status.projectJson || !onOpenImportedProject) return
+    if (inFlightRef.current || status.kind !== 'done' || !status.projectJson || !onOpenImportedProject) return
+    inFlightRef.current = true
+    const token = ++request.current
     setStatus({ kind: 'busy' })
     try {
       await onOpenImportedProject(status.projectJson, status.name)
-      onClose()
+      if (token === request.current) onClose()
     } catch (err) {
+      if (token !== request.current) return
       setStatus({ kind: 'error', message: errorMessageOf(err) })
+    } finally {
+      if (token === request.current) inFlightRef.current = false
     }
   }
 
@@ -207,16 +232,17 @@ export function TimelineInterchangeDialog({
           value={mode}
           onValueChange={(value) => {
             if (value === 'import' || value === 'export') {
+              setWarnings([])
               setMode(value)
               setStatus({ kind: 'idle' })
             }
           }}
         >
           <TabsList className="grid w-full grid-cols-2" data-testid="interchange-mode-tabs">
-            <TabsTrigger value="export" data-testid="interchange-tab-export">
+            <TabsTrigger disabled={busy} value="export" data-testid="interchange-tab-export">
               {t('interchange.modes.export')}
             </TabsTrigger>
-            <TabsTrigger value="import" data-testid="interchange-tab-import">
+            <TabsTrigger disabled={busy} value="import" data-testid="interchange-tab-import">
               {t('interchange.modes.import')}
             </TabsTrigger>
           </TabsList>
@@ -228,6 +254,7 @@ export function TimelineInterchangeDialog({
               {t('interchange.formatLabel')}
             </Label>
             <Select
+              disabled={busy}
               value={format}
               onValueChange={(value) => {
                 if (
@@ -236,6 +263,8 @@ export function TimelineInterchangeDialog({
                   value === 'edl' ||
                   value === 'aaf'
                 ) {
+                  setWarnings([])
+                  setStatus({ kind: 'idle' })
                   setFormat(value)
                 }
               }}

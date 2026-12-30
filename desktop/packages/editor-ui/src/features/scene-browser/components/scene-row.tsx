@@ -60,7 +60,7 @@ function SceneRowBase({ scene, mediaName, match }: SceneRowBaseProps) {
       if (colorMode) {
         setReference({
           sceneId: `swatch-${Math.round(swatch.l)}-${Math.round(swatch.a)}-${Math.round(swatch.b)}`,
-          label: 'Picked swatch',
+          label: t('sceneBrowser.palette.pickedSwatch'),
           palette: [{ l: swatch.l, a: swatch.a, b: swatch.b, weight: 1 }],
         })
         return
@@ -70,7 +70,7 @@ function SceneRowBase({ scene, mediaName, match }: SceneRowBaseProps) {
       setReference(null)
       setQuery(family)
     },
-    [colorMode, setQuery, setReference],
+    [colorMode, setQuery, setReference, t],
   )
 
   const handleFindSimilarPalette = useCallback(
@@ -207,7 +207,7 @@ function SceneRowBase({ scene, mediaName, match }: SceneRowBaseProps) {
               </>
             ) : (
               <span className="text-[10px] text-muted-foreground/60">
-                No palette indexed
+                {t('sceneBrowser.palette.noneIndexed')}
               </span>
             )}
           </div>

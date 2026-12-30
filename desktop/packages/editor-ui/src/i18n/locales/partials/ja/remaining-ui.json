@@ -145,7 +145,8 @@
       "moreColorsTitle": "その他の色",
       "findColor": "この色のシーンを検索（ライブラリの {{percent}}%）",
       "findSimilar": "似たパレットのシーンを検索",
-      "pickedSwatch": "選択したスウォッチ"
+      "pickedSwatch": "選択したスウォッチ",
+      "noneIndexed": "パレット未登録"
     },
     "scene": {
       "previewAndDragHint": "クリックでソースモニターでプレビュー - ドラッグでタイムラインに追加"

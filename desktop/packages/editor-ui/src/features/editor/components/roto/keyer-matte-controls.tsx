@@ -31,7 +31,7 @@ function KeyerViewSelector({
       <Label className="text-[11px] font-medium text-muted-foreground">
         {t('roto.keyer.viewModeLabel')}
       </Label>
-      <div className="grid grid-cols-3 gap-1" role="radiogroup" aria-label={t('roto.keyer.viewModeLabel')}>
+      <div className="grid grid-cols-[1fr_1.5fr_1fr] gap-1" role="radiogroup" aria-label={t('roto.keyer.viewModeLabel')}>
         {KEYER_VIEW_MODES.map((mode) => {
           const active = viewMode === mode
           return (
@@ -44,7 +44,7 @@ function KeyerViewSelector({
               role="radio"
               aria-checked={active}
               data-testid={`keyer-view-${mode}`}
-              className="h-7 px-2 text-[11px]"
+              className="h-auto min-h-7 min-w-0 whitespace-normal [overflow-wrap:anywhere] px-1 py-1 text-[11px] leading-tight"
               onClick={() => onChange(mode)}
             >
               {t(`roto.keyer.views.${mode}`)}

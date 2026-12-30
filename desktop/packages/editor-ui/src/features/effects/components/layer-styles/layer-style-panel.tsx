@@ -129,6 +129,7 @@ export const LayerStylePanel = memo(function LayerStylePanel({
               return (
                 <PropertyRow key={field.labelKey} label={label} className={rowClass}>
                   <ColorPicker
+                    ariaLabel={label}
                     color={style[field.param]}
                     onChange={(value) => updateLayerStyle(item.id, style.id, { [field.param]: value })}
                     allowAlpha

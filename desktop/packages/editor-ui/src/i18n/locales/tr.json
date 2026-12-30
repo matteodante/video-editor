@@ -3,6 +3,7 @@
     "dockPanel": "Paneli sabitle"
   },
   "common": {
+    "back": "Geri",
     "save": "Kaydet",
     "cancel": "İptal",
     "delete": "Sil",

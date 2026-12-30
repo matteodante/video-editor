@@ -59,7 +59,7 @@ describe('ShapeModifierInspector & stack helpers', () => {
     expect(stack.some((m) => m.id === 'id-zigZag')).toBe(false)
   })
 
-  it('renders empty state and Add Modifier buttons for all 6 operators', () => {
+  it('keeps the operator picker closed until Add Modifier is pressed', () => {
     const html = renderToStaticMarkup(
       <ShapeModifierInspector
         modifiers={[]}
@@ -69,7 +69,7 @@ describe('ShapeModifierInspector & stack helpers', () => {
     expect(html).toContain('data-testid="shape-modifier-inspector"')
     expect(html).toContain('data-testid="shape-modifiers-empty"')
     for (const kind of SHAPE_MODIFIER_KINDS) {
-      expect(html).toContain(`data-testid="add-modifier-${kind}"`)
+      expect(html).not.toContain(`data-testid="add-modifier-${kind}"`)
     }
   })
 

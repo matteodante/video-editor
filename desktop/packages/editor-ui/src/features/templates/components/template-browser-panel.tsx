@@ -40,12 +40,12 @@ function TemplateRow({
   const { t } = useTranslation()
   return (
     <li
-      className="flex items-center gap-2 rounded-md border border-border/60 px-2 py-1.5"
+      className="@container flex items-center gap-2 rounded-md border border-border/60 px-2 py-1.5"
       data-testid={testId}
     >
       <LayoutTemplate className="h-4 w-4 shrink-0 text-muted-foreground" />
       <div className="min-w-0 flex-1">
-        <div className="truncate text-xs text-foreground">{name}</div>
+        <div className="truncate text-xs text-foreground" title={name}>{name}</div>
         <div className="text-[10px] tabular-nums text-muted-foreground">
           {t('templates.controlCount', { count: controlCount })}
         </div>
@@ -158,11 +158,12 @@ function TemplateBrowserPanelComponent() {
                     type="button"
                     className={actionClass}
                     onClick={() => addToTimeline(template.compositionId, template.name)}
+                    aria-label={t('templates.addToTimeline')}
                     title={t('templates.addToTimeline')}
                     data-testid={`template-add-${template.compositionId}`}
                   >
                     <Plus className="h-3.5 w-3.5" />
-                    {t('templates.addToTimeline')}
+                    <span className="hidden @min-[340px]:inline">{t('templates.addToTimeline')}</span>
                   </button>
                   {workspace && templatePackage && (
                     <button
@@ -222,6 +223,7 @@ function TemplateBrowserPanelComponent() {
                       className={actionClass}
                       disabled={busyKey !== null}
                       onClick={() => void importPackage(entry)}
+                      aria-label={t('templates.import')}
                       title={t('templates.import')}
                       data-testid={`template-import-${entry.fileName}`}
                     >
@@ -230,7 +232,7 @@ function TemplateBrowserPanelComponent() {
                       ) : (
                         <PackageOpen className="h-3.5 w-3.5" />
                       )}
-                      {t('templates.import')}
+                      <span className="hidden @min-[340px]:inline">{t('templates.import')}</span>
                     </button>
                   </TemplateRow>
                 ))}

@@ -4,7 +4,29 @@
       "viewer": {
         "unavailable": "ネイティブ動画再生は利用できません",
         "openFailed": "このクリップを再生用に開けませんでした"
-      }
+      },
+      "title": "ソース：{{name}}",
+      "close": "ソースモニターを閉じる",
+      "videoDestination": "映像の出力先",
+      "audioDestination": "音声の出力先",
+      "auto": "自動",
+      "createOnEdit": "編集時に作成",
+      "videoPatch": "映像のソースパッチ",
+      "audioPatch": "音声のソースパッチ",
+      "on": "オン",
+      "off": "オフ",
+      "playRange": "イン点からアウト点まで再生",
+      "markIn": "イン点を設定 (I)",
+      "markOut": "アウト点を設定 (O)",
+      "clear": "イン点とアウト点を消去 (Alt+X)",
+      "insert": "挿入 (,)",
+      "overwrite": "上書き (.)",
+      "start": "先頭へ移動 (Home)",
+      "prev": "前のフレーム (左矢印)",
+      "play": "再生 (スペース)",
+      "pause": "一時停止 (スペース)",
+      "next": "次のフレーム (右矢印)",
+      "end": "末尾へ移動 (End)"
     }
   }
 }

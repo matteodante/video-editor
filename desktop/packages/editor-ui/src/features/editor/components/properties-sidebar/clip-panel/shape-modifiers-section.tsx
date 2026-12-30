@@ -34,8 +34,7 @@ export const ShapeModifiersSection = memo(function ShapeModifiersSection({
   items,
 }: ShapeModifiersSectionProps) {
   const { t } = useTranslation()
-  const primary = items[0]
-  const isShape = primary?.type === 'shape'
+  const primary = items.find((item) => item.type === 'shape')
   const itemId = primary?.id ?? ''
 
   const activeCompositionId = useCompositionNavigationStore((s) => s.activeCompositionId)
@@ -80,7 +79,7 @@ export const ShapeModifiersSection = memo(function ShapeModifiersSection({
     <PropertySection
       title={t('shapes.modifiers.title')}
       icon={Compass}
-      defaultOpen={isShape || modifiers.length > 0}
+      defaultOpen
     >
       <div className="px-1 py-1" data-testid="clip-shape-modifiers-section">
         <ShapeModifierInspector

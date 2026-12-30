@@ -104,7 +104,7 @@ const logger = createLogger('MediaSidebar')
 const TEXT_TEMPLATE_PREVIEW_SHELL =
   'w-full aspect-video rounded-sm border border-border bg-slate-950'
 
-function renderTextTemplatePreview(preset?: TextStylePreset) {
+function renderTextTemplatePreview(text: string, preset?: TextStylePreset) {
   if (!preset) {
     return (
       <div
@@ -112,7 +112,7 @@ function renderTextTemplatePreview(preset?: TextStylePreset) {
       >
         <Type className="w-3.5 h-3.5 text-muted-foreground/80" />
         <div className="text-[9px] leading-none tracking-wide text-muted-foreground/80 uppercase">
-          Text
+          {text}
         </div>
       </div>
     )
@@ -305,9 +305,6 @@ const TEXT_TEMPLATE_GROUPS: ReadonlyArray<{
   { key: 'two', labelKey: 'editor.mediaSidebar.textGroupTwoSpans' },
   { key: 'three', labelKey: 'editor.mediaSidebar.textGroupThreeSpans' },
 ]
-
-const DEFAULT_TEXT_TEMPLATE_LABEL = 'Text'
-const ADD_TEXT_TEMPLATE_LABEL = 'Add Text'
 
 export const MediaSidebar = memo(function MediaSidebar() {
   const { t } = useTranslation()
@@ -821,7 +818,7 @@ export const MediaSidebar = memo(function MediaSidebar() {
                               draggable={true}
                               onDragStart={handleTemplateDragStart({
                                 itemType: 'text',
-                                label: DEFAULT_TEXT_TEMPLATE_LABEL,
+                                label: t('editor.mediaSidebar.text'),
                               })}
                               onDragEnd={handleTemplateDragEnd}
                               onClick={() => {
@@ -830,9 +827,9 @@ export const MediaSidebar = memo(function MediaSidebar() {
                               }}
                               className="flex flex-col items-center gap-1 p-1.5 rounded-md border border-border bg-secondary/30 hover:bg-secondary/50 hover:border-primary/50 transition-[transform,background-color,border-color,color] duration-150 active:scale-[0.98] group"
                             >
-                              {renderTextTemplatePreview()}
+                              {renderTextTemplatePreview(t('editor.mediaSidebar.text'))}
                               <span className="text-[9px] text-muted-foreground group-hover:text-foreground text-center leading-tight w-full">
-                                {ADD_TEXT_TEMPLATE_LABEL}
+                                {t('editor.mediaSidebar.addText')}
                               </span>
                             </button>
                           ) : null}
@@ -856,7 +853,7 @@ export const MediaSidebar = memo(function MediaSidebar() {
                                 'transition-[transform,background-color,border-color,color] duration-150 active:scale-[0.98] group',
                               )}
                             >
-                              {renderTextTemplatePreview(preset)}
+                              {renderTextTemplatePreview(t('editor.mediaSidebar.text'), preset)}
                               <span className="text-[9px] text-muted-foreground group-hover:text-foreground text-center leading-tight w-full">
                                 {preset.label}
                               </span>

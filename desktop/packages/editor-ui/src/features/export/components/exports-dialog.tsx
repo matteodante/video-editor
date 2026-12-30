@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   Dialog,
@@ -164,20 +164,26 @@ function ExportsList({ projectId }: { projectId: string }) {
   const { t } = useTranslation()
   const [entries, setEntries] = useState<ExportFileEntry[] | null>(null)
   const [loading, setLoading] = useState(false)
+  const [loadError, setLoadError] = useState(false)
+  const request = useRef(0)
   const completedCount = useRenderQueueStore(
     (s) => s.jobs.filter((j) => j.status === 'completed').length,
   )
   const folder = workspaceFolderName()
 
   const load = useCallback(async () => {
+    const token = ++request.current
     setLoading(true)
     try {
-      setEntries(await listExportFiles(projectId))
+      const files = await listExportFiles(projectId)
+      if (token !== request.current) return
+      setLoadError(false)
+      setEntries(files)
     } catch (err) {
       log.error('Failed to list exports', err)
-      setEntries([])
+      if (token === request.current) setLoadError(true)
     } finally {
-      setLoading(false)
+      if (token === request.current) setLoading(false)
     }
   }, [projectId])
 
@@ -205,7 +211,11 @@ function ExportsList({ projectId }: { projectId: string }) {
       </div>
 
       <div className="max-h-[50vh] overflow-y-auto pr-1">
-        {entries === null ? (
+        {loadError ? (
+          <p role="alert" className="py-10 text-center text-sm text-destructive">
+            {t('export.renderQueue.exportsLoadError')}
+          </p>
+        ) : entries === null ? (
           <div className="flex items-center justify-center gap-2 py-10 text-sm text-muted-foreground">
             <Loader2 className="h-4 w-4 animate-spin" />
             {t('common.loading')}

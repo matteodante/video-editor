@@ -3,6 +3,7 @@
     "dockPanel": "Ancrer le panneau"
   },
   "common": {
+    "back": "Retour",
     "save": "Enregistrer",
     "cancel": "Annuler",
     "delete": "Supprimer",

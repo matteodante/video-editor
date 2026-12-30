@@ -17,8 +17,8 @@ export function ExportSettingsView(props: ExportSettingsViewProps) {
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden" data-testid="export-settings-view">
       <div className="min-h-0 flex-1 overflow-y-auto py-3 pr-1">
-        <div className="grid gap-5 lg:grid-cols-[310px_minmax(0,1fr)]">
-          <div className="space-y-3.5">
+        <div className="grid gap-5 lg:grid-cols-[minmax(240px,32%)_minmax(0,1fr)]">
+          <div className="min-w-0 space-y-3.5 [overflow-wrap:anywhere]">
             {props.sequencePicker.options.length > 1 && (
               <ExportSequencePicker {...props.sequencePicker} />
             )}

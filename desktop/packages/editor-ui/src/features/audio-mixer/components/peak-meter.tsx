@@ -11,6 +11,10 @@ const BAR_FALL_PER_SECOND = 1.6
 const SEGMENTS =
   'repeating-linear-gradient(to top, black 0px, black 3px, transparent 3px, transparent 4px)'
 
+export function peakHoldBottom(fraction: number): string {
+  return `max(0px, calc(${fraction * 100}% - 2px))`
+}
+
 interface Channel {
   target: number
   bar: number
@@ -49,7 +53,7 @@ export const PeakMeter = memo(function PeakMeter({
       const bar = barRefs[i]?.current
       const peak = peakRefs[i]?.current
       if (bar) bar.style.transform = `scaleY(${ch.bar})`
-      if (peak) peak.style.bottom = `${ch.peak * 100}%`
+      if (peak) peak.style.bottom = peakHoldBottom(ch.peak)
       if (ch.bar > 0.001 || ch.peak > 0.001) moving = true
     })
     if (moving) {

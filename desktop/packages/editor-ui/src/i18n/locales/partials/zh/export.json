@@ -166,6 +166,8 @@
       "mkv": "灵活容器，字幕支持出色"
     },
     "preflight": {
+      "showAll": "显示所有检查项",
+      "showLess": "收起检查项",
       "checking": "正在检查导出预检…",
       "title": "导出预检",
       "workerPath": "原生引擎",

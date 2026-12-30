@@ -1,6 +1,7 @@
 {
   "transcription": {
     "download": {
+      "loadedProgress": "{{loaded}} / {{total}}",
       "title": "下载语音模型",
       "body": "转录在这台电脑上使用 {{model}} 运行。模型只会在你点击“下载”后下载一次，并保留在这台电脑上。",
       "modelLabel": "模型",

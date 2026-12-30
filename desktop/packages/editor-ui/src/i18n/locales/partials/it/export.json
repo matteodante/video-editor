@@ -146,8 +146,8 @@
       },
       "presetProres4444Alpha": "ProRes 4444 (Alfa)",
       "presetWebmVp9Alpha": "WebM VP9 (Alfa)",
-      "presetOpenExr16f": "Sequenza OpenEXR 16-bit Half",
-      "presetOpenExr32f": "Sequenza OpenEXR 32-bit Float",
+      "presetOpenExr16f": "OpenEXR 16 bit (half)",
+      "presetOpenExr32f": "OpenEXR 32 bit (float)",
       "presetPngSequence16": "Sequenza PNG 16-bit RGBA",
       "presetDnxHrHq": "DNxHR HQ",
       "presetDnxHrHqx": "DNxHR HQX 10-bit",
@@ -166,6 +166,8 @@
       "mkv": "Contenitore flessibile con ottimo supporto ai sottotitoli"
     },
     "preflight": {
+      "showAll": "Mostra tutti i controlli",
+      "showLess": "Mostra meno controlli",
       "checking": "Controllo preliminare dell'esportazione…",
       "title": "Controllo preliminare dell'esportazione",
       "workerPath": "Motore nativo",

@@ -59,6 +59,7 @@
       "canUndo": "몇 초 동안 이 작업을 취소할 수 있습니다."
     },
     "card": {
+      "actions": "{{name}} 작업",
       "openInEditor": "편집기에서 열기",
       "editSettings": "설정 편집",
       "duplicate": "복제",

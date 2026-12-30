@@ -118,7 +118,9 @@
       "loadingSubtitle": "Loading Subtitle",
       "loadingTitle": "Loading media…",
       "importButton": "Import media",
-      "folderDropUnsupported": "Folders are not supported yet. Drop media files directly."
+      "folderDropUnsupported": "Folders are not supported yet. Drop media files directly.",
+      "noMatches": "No matching media",
+      "clearFilters": "Clear filters"
     },
     "info": {
       "codec": "Codec",
@@ -361,6 +363,11 @@
       },
       "openInSource": "Open in source monitor",
       "showOriginal": "Show original"
+    },
+    "palette": {
+      "dominant_one": "Dominant palette ({{count}} color)",
+      "dominant_other": "Dominant palette ({{count}} colors)",
+      "search": "Search by this color"
     }
   }
 }

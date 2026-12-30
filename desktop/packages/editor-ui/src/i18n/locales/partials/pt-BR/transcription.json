@@ -1,6 +1,7 @@
 {
   "transcription": {
     "download": {
+      "loadedProgress": "{{loaded}} de {{total}}",
       "title": "Baixar o modelo de voz",
       "body": "A transcrição roda neste computador com {{model}}. O modelo é baixado uma única vez, só depois que você clicar em Baixar, e fica neste computador.",
       "modelLabel": "Modelo",

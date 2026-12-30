@@ -181,6 +181,15 @@ export function isDeliveryPresetId(id: string): id is DeliveryPresetId {
   return DELIVERY_PRESETS.some((p) => p.id === id)
 }
 
+export function matchingDeliveryPreset(
+  id: DeliveryPresetId | null,
+  codec: ExportSettings['codec'],
+  container: ClientVideoContainer,
+): DeliveryPreset | null {
+  const preset = getDeliveryPreset(id)
+  return preset?.uiCodec === codec && preset.uiContainer === container ? preset : null
+}
+
 export function getDeliveryPreset(id: string | null | undefined): DeliveryPreset | null {
   if (!id) return null
   return DELIVERY_PRESETS.find((p) => p.id === id) ?? null

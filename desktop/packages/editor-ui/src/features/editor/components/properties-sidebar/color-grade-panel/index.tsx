@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Diamond, Palette, Sparkles } from 'lucide-react'
 import { useShallow } from 'zustand/react/shallow'
@@ -26,7 +26,7 @@ export const ColorGradePanel = memo(function ColorGradePanel({
   layout = 'sidebar',
 }: ColorGradePanelProps) {
   const { t } = useTranslation()
-  const dockRef = useRef<HTMLDivElement>(null)
+  const [dockElement, setDockElement] = useState<HTMLDivElement | null>(null)
   const [dockWidth, setDockWidth] = useState<number>(() =>
     typeof window !== 'undefined' ? window.innerWidth : 1440,
   )
@@ -52,18 +52,28 @@ export const ColorGradePanel = memo(function ColorGradePanel({
 
   useEffect(() => {
     if (layout !== 'dock') return
-    const el = dockRef.current
+    const el = dockElement
     if (!el) return
+    let frame: number | undefined
     const updateWidth = () => {
       const next = Math.round(el.clientWidth)
       if (next > 0) setDockWidth(next)
     }
     updateWidth()
     if (typeof ResizeObserver === 'undefined') return
-    const observer = new ResizeObserver(updateWidth)
+    const observer = new ResizeObserver(() => {
+      if (frame !== undefined) window.cancelAnimationFrame(frame)
+      frame = window.requestAnimationFrame(() => {
+        frame = undefined
+        updateWidth()
+      })
+    })
     observer.observe(el)
-    return () => observer.disconnect()
-  }, [layout])
+    return () => {
+      if (frame !== undefined) window.cancelAnimationFrame(frame)
+      observer.disconnect()
+    }
+  }, [dockElement, layout])
 
   const handleCreateAdjustmentLayer = useCallback(() => {
     addAdjustmentLayer(undefined, t('editor.colorPanel.adjustmentLayerLabel'))
@@ -99,7 +109,7 @@ export const ColorGradePanel = memo(function ColorGradePanel({
     if (isCompactDock) {
       return (
         <div
-          ref={dockRef}
+          ref={setDockElement}
           className="grid h-full min-h-0 min-w-0 grid-cols-[minmax(0,11fr)_minmax(0,9fr)] gap-2 overflow-hidden"
         >
           <div className={sectionClassName}>
@@ -178,7 +188,7 @@ export const ColorGradePanel = memo(function ColorGradePanel({
 
     return (
       <div
-        ref={dockRef}
+        ref={setDockElement}
         className="grid h-full min-h-0 min-w-0 grid-cols-[minmax(0,10fr)_minmax(0,3fr)_minmax(0,7fr)] gap-2 overflow-hidden"
       >
         <div className={sectionClassName}>

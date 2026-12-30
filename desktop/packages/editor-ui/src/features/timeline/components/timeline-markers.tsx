@@ -246,18 +246,28 @@ export const TimelineMarkers = memo(function TimelineMarkers({
     updateViewport()
     scrollLeftRef.current = scrollContainer.scrollLeft
 
-    const resizeObserver = new ResizeObserver(updateViewport)
+    let viewportRaf = 0
+    const scheduleViewportUpdate = () => {
+      if (viewportRaf) return
+      viewportRaf = window.requestAnimationFrame(() => {
+        viewportRaf = 0
+        updateViewport()
+      })
+    }
+
+    const resizeObserver = new ResizeObserver(scheduleViewportUpdate)
     resizeObserver.observe(scrollContainer)
     resizeObserver.observe(containerRef.current)
     scrollContainer.addEventListener('scroll', updateScroll, { passive: true })
-    window.addEventListener('resize', updateViewport)
+    window.addEventListener('resize', scheduleViewportUpdate)
     document.addEventListener('visibilitychange', handleVisibilityChange)
     rulerCanvas?.addEventListener('contextrestored', handleContextRestored)
 
     return () => {
+      if (viewportRaf) window.cancelAnimationFrame(viewportRaf)
       resizeObserver.disconnect()
       scrollContainer.removeEventListener('scroll', updateScroll)
-      window.removeEventListener('resize', updateViewport)
+      window.removeEventListener('resize', scheduleViewportUpdate)
       document.removeEventListener('visibilitychange', handleVisibilityChange)
       rulerCanvas?.removeEventListener('contextrestored', handleContextRestored)
       if (rafIdRef.current !== null) {

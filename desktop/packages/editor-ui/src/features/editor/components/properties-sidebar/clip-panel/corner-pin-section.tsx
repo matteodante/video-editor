@@ -154,7 +154,7 @@ export const CornerPinSection = memo(function CornerPinSection({ items }: Corner
 
       {/* Corner inputs - 4 rows with X/Y for each corner */}
       {(Object.keys(CORNER_LABELS) as CornerKey[]).map((corner) => (
-        <PropertyRow key={corner} label={CORNER_LABELS[corner]}>
+        <PropertyRow key={corner} label={CORNER_LABELS[corner]} layout="stacked">
           <div className="flex items-center gap-1 w-full">
             <NumberInput
               value={cornerPin[corner][0]}
@@ -163,7 +163,7 @@ export const CornerPinSection = memo(function CornerPinSection({ items }: Corner
               max={2000}
               step={1}
               unit="x"
-              className="flex-1 min-w-0"
+              className="flex-1 min-w-0!"
             />
             <NumberInput
               value={cornerPin[corner][1]}
@@ -172,7 +172,7 @@ export const CornerPinSection = memo(function CornerPinSection({ items }: Corner
               max={2000}
               step={1}
               unit="y"
-              className="flex-1 min-w-0"
+              className="flex-1 min-w-0!"
             />
           </div>
         </PropertyRow>

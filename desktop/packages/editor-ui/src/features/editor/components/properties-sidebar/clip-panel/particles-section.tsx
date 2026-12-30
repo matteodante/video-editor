@@ -673,10 +673,10 @@ export const ParticlesSection = memo(function ParticlesSection({ items }: Partic
       icon={Sparkles}
       defaultOpen={enabled}
     >
-      <div className="space-y-2 px-1 py-1" data-testid="clip-particles-section">
+      <div className="space-y-2" data-testid="clip-particles-section">
         <div className="flex items-center justify-between gap-2">
           <Label htmlFor={`particles-enable-${itemId}`} className="text-[11px] text-muted-foreground">
-            {t('particles.title')}
+            {t('particles.enable')}
           </Label>
           <Switch
             id={`particles-enable-${itemId}`}
@@ -687,6 +687,7 @@ export const ParticlesSection = memo(function ParticlesSection({ items }: Partic
         </div>
         {enabled && (
           <ParticleEmitterInspector
+            embedded
             config={shownConfig}
             onChange={handleChange}
             renderKeyframeToggle={renderKeyframeToggle}

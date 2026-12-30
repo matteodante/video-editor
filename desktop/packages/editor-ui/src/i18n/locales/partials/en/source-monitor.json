@@ -4,7 +4,29 @@
       "viewer": {
         "unavailable": "Native video playback is unavailable",
         "openFailed": "Couldn't open this clip for playback"
-      }
+      },
+      "title": "Source: {{name}}",
+      "close": "Close source monitor",
+      "videoDestination": "Video destination",
+      "audioDestination": "Audio destination",
+      "auto": "Auto",
+      "createOnEdit": "Create on edit",
+      "videoPatch": "Video source patch",
+      "audioPatch": "Audio source patch",
+      "on": "On",
+      "off": "Off",
+      "playRange": "Play In to Out",
+      "markIn": "Mark In (I)",
+      "markOut": "Mark Out (O)",
+      "clear": "Clear In/Out (Alt+X)",
+      "insert": "Insert (,)",
+      "overwrite": "Overwrite (.)",
+      "start": "Go to start (Home)",
+      "prev": "Previous frame (Left Arrow)",
+      "play": "Play (Space)",
+      "pause": "Pause (Space)",
+      "next": "Next frame (Right Arrow)",
+      "end": "Go to end (End)"
     }
   }
 }

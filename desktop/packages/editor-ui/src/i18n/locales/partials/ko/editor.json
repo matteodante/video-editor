@@ -390,7 +390,6 @@
       "layer": "레이어"
     },
     "markerPanel": {
-      "notFound": "마커를 찾을 수 없습니다",
       "title": "마커",
       "frame": "프레임",
       "time": "시간",
@@ -722,7 +721,6 @@
       "resetSoftness": "부드러움 재설정",
       "resetSpeed": "속도 재설정",
       "resetToZero": "0으로 재설정",
-      "speedCurve": "곡선…",
       "softness": "부드러움",
       "speed": "속도",
       "motionBlur": "모션 블러",

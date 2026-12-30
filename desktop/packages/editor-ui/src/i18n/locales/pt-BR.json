@@ -3,6 +3,7 @@
     "dockPanel": "Encaixar painel"
   },
   "common": {
+    "back": "Voltar",
     "save": "Salvar",
     "cancel": "Cancelar",
     "delete": "Excluir",

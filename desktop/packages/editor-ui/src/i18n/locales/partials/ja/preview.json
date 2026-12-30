@@ -134,6 +134,26 @@
     "gizmo": {
       "sourceLayerFallback": "ソースレイヤー",
       "positionLinkedGuidance": "位置は {{source}} にリンクされています。移動するにはレイヤーで {{source}} を選択するか、位置のリンク操作からリンクを解除してください。"
+    },
+    "scopes": {
+      "title": "カラースコープ",
+      "select": "スコープ",
+      "close": "カラースコープを閉じる",
+      "waveform": "波形",
+      "parade": "RGBパレード",
+      "vectorscope": "ベクトルスコープ",
+      "histogram": "ヒストグラム",
+      "error": "エラー",
+      "idle": "待機中"
+    },
+    "path": {
+      "first": "プレビューをクリックして最初の点を配置します。",
+      "more_one": "あと {{count}} 点追加すると終了できます。",
+      "more_other": "あと {{count}} 点追加すると終了できます。",
+      "backspace": "Backspace で最後の点を削除します。",
+      "select": "点を選択してコーナー点またはベジェ点に変換します。",
+      "selected": "点 {{index}} を選択中",
+      "selectedCount": "選択中の点：{{count}}"
     }
   }
 }

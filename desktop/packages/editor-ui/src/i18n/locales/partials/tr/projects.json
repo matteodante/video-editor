@@ -59,6 +59,7 @@
       "canUndo": "Bunu birkaç saniye içinde geri alabilirsiniz."
     },
     "card": {
+      "actions": "{{name}} için işlemler",
       "openInEditor": "Editörde Aç",
       "editSettings": "Ayarları Düzenle",
       "duplicate": "Çoğalt",

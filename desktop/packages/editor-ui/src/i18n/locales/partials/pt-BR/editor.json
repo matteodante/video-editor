@@ -390,7 +390,6 @@
       "layer": "Camada"
     },
     "markerPanel": {
-      "notFound": "Marcador não encontrado",
       "title": "Marcador",
       "frame": "Quadro",
       "time": "Tempo",
@@ -722,7 +721,6 @@
       "resetSoftness": "Redefinir suavidade",
       "resetSpeed": "Redefinir velocidade",
       "resetToZero": "Redefinir para zero",
-      "speedCurve": "Curva…",
       "softness": "Suavidade",
       "speed": "Velocidade",
       "motionBlur": "Desfoque de movimento",

@@ -117,6 +117,9 @@ export function ShapeSection({ items }: ShapeSectionProps) {
             />
           </SelectTrigger>
           <SelectContent>
+            {sharedValues.shapeType === 'path' && (
+              <SelectItem value="path" className="text-xs">{t('editor.shapeSection.path')}</SelectItem>
+            )}
             {SHAPE_TYPE_OPTIONS.map((shape) => (
               <SelectItem key={shape.value} value={shape.value} className="text-xs">
                 {t(shape.labelKey)}

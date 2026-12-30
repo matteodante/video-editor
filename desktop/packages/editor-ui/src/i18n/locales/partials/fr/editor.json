@@ -390,7 +390,6 @@
       "layer": "Calque"
     },
     "markerPanel": {
-      "notFound": "Marqueur introuvable",
       "title": "Marqueur",
       "frame": "Image",
       "time": "Temps",
@@ -722,7 +721,6 @@
       "resetSoftness": "Réinitialiser la douceur",
       "resetSpeed": "Réinitialiser la vitesse",
       "resetToZero": "Remettre a zéro",
-      "speedCurve": "Courbe…",
       "softness": "Douceur",
       "speed": "Vitesse",
       "motionBlur": "Flou de mouvement",

@@ -977,6 +977,15 @@ The SIL OFL 1.1 font subsets in `crates/editor-text/tests/fonts/` are third-part
 | `desktop/packages/editor-ui/src/features/editor/components/properties-sidebar/transition-panel/transition-bezier-popover.test.tsx` | `v2` | Vitest specs for TransitionBezierPopover drag-end commit, close flush, and toolbar-safe popover layout |
 | `desktop/packages/editor-ui/src/features/audio-mixer/components/master-strip.test.tsx` | `v2` | Vitest specs for MasterStrip pointercancel pre-drag restoration and single-commit release |
 | `desktop/packages/editor-ui/src/studio/media/path-media.ts` | `v2` | Desktop path-linked media URL resolver and store registration subscriber |
+| `desktop/packages/editor-ui/src/features/audio-mixer/components/peak-meter.test.ts` | `v2` | Vitest specs for PeakMeter full-scale 0 dBFS peak-hold positioning inside overflow-hidden containers |
+| `desktop/packages/editor-ui/src/features/editor/components/properties-sidebar/clip-panel/multi-selection.test.tsx` | `v2` | Vitest specs for shape, text, caption, and shape-modifier multi-selection non-overwrite invariants |
+| `desktop/packages/editor-ui/src/features/editor/components/properties-sidebar/inspector-controls.test.tsx` | `v2` | Vitest specs for ColorPicker CSS Color 4/alpha/mixed parsing, Esc cancel, TransitionPanel, and EffectThumbnail non-identity previews |
+| `desktop/packages/editor-ui/src/features/editor/services/moss-tts-service.test.ts` | `v2` | Vitest specs for MOSS TTS worker error/messageerror/timeout recovery, OPFS verification, and early abort |
+| `desktop/packages/editor-ui/src/features/export/components/export-preflight-panel.test.tsx` | `v2` | Vitest specs for ExportPreflightPanel severity ordering, error visibility, and expand/collapse toggle |
+| `desktop/packages/editor-ui/src/features/media-library/components/media-grid-actions.ts` | `v2` | Shared media-grid Source Monitor compatibility predicate and Shift+click range selection helper |
+| `desktop/packages/editor-ui/src/features/media-library/components/media-grid-actions.test.ts` | `v2` | Vitest specs for glTF Source Monitor guard and filtered Shift+click anchor fallback |
+| `desktop/packages/editor-ui/src/features/projects/components/project-list.test.tsx` | `v2` | Vitest specs for ProjectList debounce reset, dialog shortcut guard, frozen delete targets, and card keyboard focus |
+| `desktop/packages/editor-ui/src/features/timeline/components/timeline-item/media-clip-visuals.tsx` | `v2` | Extracted timeline video/audio/caption visual body helper keeping clip-content under the TS line cap |
 | `scripts/` | `v2` | |
 | `scripts/build-text-test-fonts.py` | `v2` | builds the `editor-text` test fonts: SIL OFL 1.1 subsets of pinned Fontsource npm tarballs (SHA-256 checked) and two colour bitmap fonts drawn from code |
 | `scripts/fetch-beat-model.sh` | `v2` | fetches the pinned "Beat This!" small ONNX model and its licence into `vendor/models/beat-this-small/`, checking each SHA-256 |

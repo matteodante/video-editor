@@ -24,6 +24,17 @@
     "modifiedFromDefaults": "Modificado respecto a los valores predeterminados",
     "resetParameterToDefault": "Restablecer {{parameter}} al valor predeterminado"
   },
+  "builtInPresets": {
+    "trigger-wave-layer": "Capa de onda de impulso",
+    "crt": "Tubo de rayos catódicos",
+    "retro-tv": "TV retro",
+    "vintage": "Vintage",
+    "noir": "Cine negro",
+    "cold": "Frío",
+    "warm": "Cálido",
+    "dramatic": "Dramático",
+    "faded": "Desvaído"
+  },
   "section": {
     "addEffect": "Agregar efecto",
     "disableAll": "Desactivar todos",

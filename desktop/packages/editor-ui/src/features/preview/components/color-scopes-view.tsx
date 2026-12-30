@@ -1,5 +1,6 @@
 import { memo, useCallback, useEffect, useRef, useState } from 'react'
-import { Activity } from 'lucide-react'
+import { useTranslation } from 'react-i18next'
+import { Activity, X } from 'lucide-react'
 import type { ScopeModeId } from '@editor/host-bridge'
 import { cn } from '@/shared/ui/cn'
 import {
@@ -17,17 +18,12 @@ const STACK_LAYOUT_STORAGE_KEY = 'timeline:scopes:stackLayout'
 type ScopeViewMode = 'rgb' | 'r' | 'g' | 'b' | 'luma'
 type StackScopeView = 'waveform' | 'parade' | 'vectorscope' | 'histogram'
 
-const STACK_SCOPE_VIEWS: ReadonlyArray<{ value: StackScopeView; label: string }> = [
-  { value: 'waveform', label: 'Waveform' },
-  { value: 'parade', label: 'Parade' },
-  { value: 'vectorscope', label: 'Vectorscope' },
-  { value: 'histogram', label: 'Histogram' },
-]
+const STACK_SCOPE_VIEWS: StackScopeView[] = ['waveform', 'parade', 'vectorscope', 'histogram']
 
 function loadStackView(): StackScopeView {
   try {
     const v = localStorage.getItem(STACK_LAYOUT_STORAGE_KEY)
-    if (STACK_SCOPE_VIEWS.some((view) => view.value === v)) return v as StackScopeView
+    if (STACK_SCOPE_VIEWS.some((view) => view === v)) return v as StackScopeView
   } catch {
     /* ignore */
   }
@@ -98,15 +94,18 @@ function ScopeModeBar({
 
 interface ColorScopesViewProps {
   open: boolean
+  onClose?: () => void
   embedded?: boolean
   embeddedLayout?: 'grid' | 'stack'
 }
 
 export const ColorScopesView = memo(function ColorScopesView({
   open,
+  onClose,
   embedded = false,
   embeddedLayout = 'grid',
 }: ColorScopesViewProps) {
+  const { t } = useTranslation()
   const host = window.editorHost
   const [status, setStatus] = useState<'idle' | 'live' | 'error'>('idle')
   const [waveformMode, setWaveformMode] = useState<ScopeViewMode>('luma')
@@ -169,48 +168,55 @@ export const ColorScopesView = memo(function ColorScopesView({
     <div
       className={cn(
         embedded
-          ? 'h-full rounded-md border border-border bg-background p-2'
+          ? 'flex min-h-0 min-w-0 flex-1 flex-col h-full bg-background p-2'
           : 'absolute bottom-3 right-3 z-20 rounded-md border border-border bg-background/95 backdrop-blur-sm shadow-lg p-2 pointer-events-none',
       )}
     >
-      <div className="flex items-center justify-between mb-2">
-        <div className="flex items-center gap-2">
-          <div className="text-[10px] uppercase tracking-wide text-muted-foreground">Scopes</div>
+      <div className="flex items-center justify-between gap-1 mb-2 shrink-0">
+        <div className="flex min-w-0 items-center gap-2">
+          <div className="truncate text-[10px] uppercase tracking-wide text-muted-foreground">
+            {t('preview.scopes.title')}
+          </div>
           {isEmbeddedStackLayout && (
             <Select
               value={stackView}
               onValueChange={(value) => setStackView(value as StackScopeView)}
             >
               <SelectTrigger
-                aria-label="Scope"
-                className="h-5 w-[104px] gap-1 rounded border-border/70 px-1.5 py-0 text-[10px]"
+                aria-label={t('preview.scopes.select')}
+                className="h-5 min-w-0 max-w-[130px] gap-1 rounded border-border/70 px-1.5 py-0 text-[10px]"
               >
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
                 {STACK_SCOPE_VIEWS.map((view) => (
-                  <SelectItem key={view.value} value={view.value} className="text-xs">
-                    {view.label}
+                  <SelectItem key={view} value={view} className="text-xs">
+                    {t(`preview.scopes.${view}`)}
                   </SelectItem>
                 ))}
               </SelectContent>
             </Select>
           )}
         </div>
-        <div className="flex items-center gap-1 text-[10px] text-muted-foreground">
+        <div className="flex shrink-0 items-center gap-1 whitespace-nowrap text-[10px] text-muted-foreground">
           <Activity
             className={`w-3 h-3 ${status === 'live' ? 'text-emerald-500' : status === 'error' ? 'text-red-500' : ''}`}
           />
-          {status === 'live' ? 'gpu' : status === 'error' ? 'err' : 'idle'}
+          {status === 'live' ? 'GPU' : t(`preview.scopes.${status}`)}
+          {onClose && (
+            <button type="button" onClick={onClose} aria-label={t('preview.scopes.close')}
+              className="shrink-0 rounded p-1 hover:bg-muted">
+              <X className="h-3.5 w-3.5" />
+            </button>
+          )}
         </div>
       </div>
       {embedded ? (
         embeddedLayout === 'stack' ? (
-          <div className="h-[calc(100%-22px)] min-h-0 flex flex-col gap-2">
+          <div className="flex-1 min-h-0 flex flex-col gap-2">
             {showWaveform && (
               <div className="flex min-h-0 flex-1 flex-col">
-                <div className="mb-1 flex items-center justify-between">
-                  <div className="text-[10px] text-muted-foreground">Waveform</div>
+                <div className="mb-1 flex justify-end">
                   <ScopeModeBar mode={waveformMode} onChange={setWaveformMode} />
                 </div>
                 <ScopeCanvasFrame
@@ -230,7 +236,6 @@ export const ColorScopesView = memo(function ColorScopesView({
 
             {showParade && (
               <div className="flex min-h-0 flex-1 flex-col">
-                <div className="text-[10px] mb-1 text-muted-foreground">RGB Parade</div>
                 <ScopeCanvasFrame
                   containerRef={paradeContainerRef}
                   kind="parade"
@@ -248,7 +253,6 @@ export const ColorScopesView = memo(function ColorScopesView({
 
             {showVectorscope && (
               <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-                <div className="text-[10px] mb-1 text-muted-foreground">Vectorscope</div>
                 <ScopeCanvasFrame
                   containerRef={vectorscopeContainerRef}
                   kind="vectorscope"
@@ -266,8 +270,7 @@ export const ColorScopesView = memo(function ColorScopesView({
 
             {showHistogram && (
               <div className="flex min-h-0 flex-1 flex-col">
-                <div className="mb-1 flex items-center justify-between">
-                  <div className="text-[10px] text-muted-foreground">Histogram</div>
+                <div className="mb-1 flex justify-end">
                   <ScopeModeBar mode={histogramMode} onChange={setHistogramMode} />
                 </div>
                 <ScopeCanvasFrame
@@ -286,11 +289,11 @@ export const ColorScopesView = memo(function ColorScopesView({
             )}
           </div>
         ) : (
-          <div className="h-[calc(100%-22px)] min-h-0 flex gap-3">
+          <div className="flex-1 min-h-0 flex gap-3">
             <div className="min-w-0 flex-1 grid grid-cols-2 gap-3 auto-rows-fr">
               <div className="flex min-h-0 flex-col">
                 <div className="flex items-center justify-between mb-1">
-                  <div className="text-[10px] text-muted-foreground">Waveform</div>
+                  <div className="text-[10px] text-muted-foreground">{t('preview.scopes.waveform')}</div>
                 </div>
                 <ScopeCanvasFrame
                   containerRef={waveformContainerRef}
@@ -306,7 +309,7 @@ export const ColorScopesView = memo(function ColorScopesView({
                 </ScopeCanvasFrame>
               </div>
               <div className="flex min-h-0 flex-col">
-                <div className="text-[10px] mb-1 text-muted-foreground">RGB Parade</div>
+                <div className="text-[10px] mb-1 text-muted-foreground">{t('preview.scopes.parade')}</div>
                 <ScopeCanvasFrame
                   containerRef={paradeContainerRef}
                   kind="parade"
@@ -322,7 +325,7 @@ export const ColorScopesView = memo(function ColorScopesView({
               </div>
               <div className="col-span-2 flex min-h-0 flex-col">
                 <div className="flex items-center justify-between mb-1">
-                  <div className="text-[10px] text-muted-foreground">Histogram</div>
+                  <div className="text-[10px] text-muted-foreground">{t('preview.scopes.histogram')}</div>
                 </div>
                 <ScopeCanvasFrame
                   containerRef={histogramContainerRef}
@@ -339,7 +342,7 @@ export const ColorScopesView = memo(function ColorScopesView({
               </div>
             </div>
             <div className="basis-[32%] min-w-[220px] max-w-[380px] flex min-h-0 flex-col">
-              <div className="text-[10px] mb-1 text-muted-foreground">Vectorscope</div>
+              <div className="text-[10px] mb-1 text-muted-foreground">{t('preview.scopes.vectorscope')}</div>
               <ScopeCanvasFrame
                 containerRef={vectorscopeContainerRef}
                 kind="vectorscope"
@@ -359,7 +362,7 @@ export const ColorScopesView = memo(function ColorScopesView({
         <div className="grid grid-cols-2 gap-2">
           <div>
             <div className="flex items-center justify-between mb-1">
-              <div className="text-[10px] text-muted-foreground">Waveform</div>
+              <div className="text-[10px] text-muted-foreground">{t('preview.scopes.waveform')}</div>
             </div>
             <ScopeCanvasFrame
               containerRef={waveformContainerRef}
@@ -375,7 +378,7 @@ export const ColorScopesView = memo(function ColorScopesView({
             </ScopeCanvasFrame>
           </div>
           <div>
-            <div className="text-[10px] mb-1 text-muted-foreground">Vectorscope</div>
+            <div className="text-[10px] mb-1 text-muted-foreground">{t('preview.scopes.vectorscope')}</div>
             <ScopeCanvasFrame
               containerRef={vectorscopeContainerRef}
               kind="vectorscope"

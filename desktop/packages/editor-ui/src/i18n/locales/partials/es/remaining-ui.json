@@ -145,7 +145,8 @@
       "moreColorsTitle": "Más colores",
       "findColor": "Buscar escenas en este color ({{percent}}% de la biblioteca)",
       "findSimilar": "Buscar escenas con una paleta similar",
-      "pickedSwatch": "Muestra seleccionada"
+      "pickedSwatch": "Muestra seleccionada",
+      "noneIndexed": "Sin paleta indexada"
     },
     "scene": {
       "previewAndDragHint": "Haz clic para previsualizar en el monitor de origen - arrastra para añadir a la línea de tiempo"

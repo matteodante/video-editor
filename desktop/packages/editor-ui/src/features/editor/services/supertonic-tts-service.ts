@@ -680,59 +680,38 @@ class SupertonicTtsService {
     ] as const
     let completed = 0
     const fileProgress = new Map<string, { loaded: number; total: number }>()
-
-    const trackBytes = (url: string) => (received: number, total: number) => {
-      fileProgress.set(url, { loaded: received, total })
-      let loaded = 0
-      let totalBytes = 0
-      for (const entry of fileProgress.values()) {
-        loaded += entry.loaded
-        totalBytes += entry.total
-      }
-      if (totalBytes > 0) {
-        const loadVerb = offlineOnly() ? 'Loading' : 'Downloading'
-        onProgress?.(
-          `${loadVerb} Supertonic models (${Math.round((loaded / totalBytes) * 100)}%)...`,
-          Math.min(0.99, loaded / totalBytes),
-        )
-      }
+    let lastUpdate = -Infinity
+    let totalBytes = 0
+    const trackBytes = (url: string) => (loaded: number, total: number) => {
+      fileProgress.set(url, { loaded, total })
+      if (fileProgress.size < modelFiles.length || Date.now() - lastUpdate < 100) return
+      const entries = [...fileProgress.values()]
+      if (entries.some((entry) => entry.total <= 0)) return
+      totalBytes ||= entries.reduce((sum, entry) => sum + entry.total, 0)
+      const fraction = Math.min(0.99, entries.reduce((sum, entry) => sum + entry.loaded, 0) / totalBytes)
+      lastUpdate = Date.now()
+      const verb = offlineOnly() ? 'Loading' : 'Downloading'
+      onProgress?.(`${verb} Supertonic models (${Math.round(fraction * 100)}%)...`, fraction)
     }
-
+    const loaded: Partial<SupertonicTtsModels> = {}
     const results = await Promise.allSettled(
       modelFiles.map(async ([key, label, fileName]) => {
         const url = `${ONNX_BASE_URL}/${fileName}`
         const bytes = await fetchOnnxModelBytes(url, trackBytes(url), signal)
-        const session = await ort.InferenceSession.create(bytes, sessionOptions)
+        this.throwIfAborted(signal)
+        loaded[key] = await ort.InferenceSession.create(bytes, sessionOptions)
         completed += 1
         onProgress?.(`Loading Supertonic ${backend.toUpperCase()} (${completed}/4): ${label}...`)
-        return [key, session] as const
       }),
     )
 
-    this.throwIfAborted(signal)
-
     const failure = results.find((r): r is PromiseRejectedResult => r.status === 'rejected')
-    if (failure) {
-      await Promise.allSettled(
-        results.map((r) => (r.status === 'fulfilled' ? r.value[1].release?.() : undefined)),
-      )
-      throw failure.reason
+    if (signal?.aborted || failure) {
+      await Promise.allSettled(Object.values(loaded).map(async (session) => session.release?.()))
+      this.throwIfAborted(signal)
+      throw failure?.reason
     }
-
-    const loaded = {} as Partial<SupertonicTtsModels>
-    for (const result of results) {
-      if (result.status === 'fulfilled') {
-        const [key, session] = result.value
-        loaded[key] = session
-      }
-    }
-
-    return {
-      durationPredictor: loaded.durationPredictor,
-      textEncoder: loaded.textEncoder,
-      vectorEstimator: loaded.vectorEstimator,
-      vocoder: loaded.vocoder,
-    } as SupertonicTtsModels
+    return loaded as SupertonicTtsModels
   }
 
   private async loadModelsWithFallback(

@@ -14,7 +14,7 @@ import {
 } from '@/features/editor/deps/timeline-store'
 import type { TimelineItem } from '@/types/timeline'
 import { useSentValue } from '../../../hooks/use-sent-value'
-import { PropertyRow, PropertySection } from '../components'
+import { PropertySection } from '../components'
 import { isLayer3d } from './composition-3d'
 import { dispatchItemFieldPatch, resolveLatestItemRecord } from './item-patch'
 
@@ -71,24 +71,22 @@ export const AutoOrientSection = memo(function AutoOrientSection({
       icon={Compass}
       defaultOpen={mode !== 'off'}
     >
-      <PropertyRow label={t('shapes.autoOrient.title')}>
-        <Select value={mode} onValueChange={handleChange}>
-          <SelectTrigger
-            className="h-7 text-xs"
-            data-testid="clip-auto-orient-select"
-            aria-label={t('shapes.autoOrient.title')}
-          >
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {offered.map((offer) => (
-              <SelectItem key={offer} value={offer}>
-                {t(`shapes.autoOrient.${offer}`)}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      </PropertyRow>
+      <Select value={mode} onValueChange={handleChange}>
+        <SelectTrigger
+          className="h-7 w-full text-xs"
+          data-testid="clip-auto-orient-select"
+          aria-label={t('shapes.autoOrient.title')}
+        >
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          {offered.map((offer) => (
+            <SelectItem key={offer} value={offer}>
+              {t(`shapes.autoOrient.${offer}`)}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
     </PropertySection>
   )
 })

@@ -40,16 +40,22 @@ function LumaScopeOverlay({ parade, histogram }: { parade: boolean; histogram: b
   return (
     <div aria-hidden="true" className="pointer-events-none absolute inset-0">
       {SCOPE_LUMA_GUIDES.map((level) => {
-        const top = `${100 - level}%`
+        if (histogram && level === 0) return null
+        const top = level === 0 ? 'calc(100% - 1px)' : `${100 - level}%`
         return (
           <div
             key={level}
             className="absolute left-0 right-0 border-t border-slate-400/18"
             style={{ top }}
           >
-            <span className="absolute left-1 -translate-y-1/2 rounded-sm bg-black/45 px-1 font-mono text-[9px] leading-4 text-slate-300/80">
-              {level}
-            </span>
+            {!histogram && (
+              <span className={cn(
+                'absolute left-1 rounded-sm bg-black/45 px-1 font-mono text-[9px] leading-4 text-slate-300/80',
+                level === 100 ? 'top-0' : level === 0 ? 'bottom-0' : '-translate-y-1/2',
+              )}>
+                {level}
+              </span>
+            )}
           </div>
         )
       })}

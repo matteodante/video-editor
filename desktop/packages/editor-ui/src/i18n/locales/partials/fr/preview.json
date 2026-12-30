@@ -134,6 +134,26 @@
     "gizmo": {
       "sourceLayerFallback": "le calque source",
       "positionLinkedGuidance": "La position est liée à {{source}}. Sélectionnez {{source}} dans Calques pour la déplacer ou utilisez le contrôle de lien de Position pour la dissocier."
+    },
+    "scopes": {
+      "title": "Oscilloscopes couleur",
+      "select": "Oscilloscope",
+      "close": "Fermer les oscilloscopes couleur",
+      "waveform": "Forme d’onde",
+      "parade": "Parade RVB",
+      "vectorscope": "Vectorscope",
+      "histogram": "Histogramme",
+      "error": "Erreur",
+      "idle": "En attente"
+    },
+    "path": {
+      "first": "Cliquez dans l’aperçu pour placer le premier point.",
+      "more_one": "Ajoutez encore {{count}} point pour terminer.",
+      "more_other": "Ajoutez encore {{count}} points pour terminer.",
+      "backspace": "Retour arrière supprime le dernier point.",
+      "select": "Sélectionnez un point pour le convertir en angle ou en point de Bézier.",
+      "selected": "Point {{index}} sélectionné",
+      "selectedCount": "Points sélectionnés : {{count}}"
     }
   }
 }

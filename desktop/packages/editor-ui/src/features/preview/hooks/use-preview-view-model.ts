@@ -121,16 +121,26 @@ export function usePreviewViewModel({
 
     updateRect()
 
-    const resizeObserver = new ResizeObserver(updateRect)
+    let frame = 0
+    const scheduleUpdateRect = () => {
+      if (frame) return
+      frame = window.requestAnimationFrame(() => {
+        frame = 0
+        updateRect()
+      })
+    }
+
+    const resizeObserver = new ResizeObserver(scheduleUpdateRect)
     resizeObserver.observe(container)
 
-    window.addEventListener('scroll', updateRect, true)
-    window.addEventListener('resize', updateRect)
+    window.addEventListener('scroll', scheduleUpdateRect, true)
+    window.addEventListener('resize', scheduleUpdateRect)
 
     return () => {
+      if (frame) window.cancelAnimationFrame(frame)
       resizeObserver.disconnect()
-      window.removeEventListener('scroll', updateRect, true)
-      window.removeEventListener('resize', updateRect)
+      window.removeEventListener('scroll', scheduleUpdateRect, true)
+      window.removeEventListener('resize', scheduleUpdateRect)
     }
   }, [suspendOverlay, isMaskEditingActive])
 

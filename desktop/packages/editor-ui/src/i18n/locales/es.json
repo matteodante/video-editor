@@ -3,6 +3,7 @@
     "dockPanel": "Acoplar panel"
   },
   "common": {
+    "back": "Atrás",
     "save": "Guardar",
     "cancel": "Cancelar",
     "delete": "Eliminar",

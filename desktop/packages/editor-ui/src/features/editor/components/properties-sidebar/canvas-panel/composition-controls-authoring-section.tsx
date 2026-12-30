@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useRef, useMemo, useState } from 'react'
 import { Plus, SlidersHorizontal, Trash2 } from 'lucide-react'
 import type { TFunction } from 'i18next'
 import { useTranslation } from 'react-i18next'
@@ -38,6 +38,7 @@ function ControlNameInput({
   control: CompositionControlDefinition
 }) {
   const { t } = useTranslation()
+  const cancelingRef = useRef(false)
   const [draft, setDraft] = useState(control.name)
   useEffect(() => setDraft(control.name), [control.name])
 
@@ -53,6 +54,8 @@ function ControlNameInput({
       return
     }
     if (event.key === 'Escape') {
+      event.stopPropagation()
+      cancelingRef.current = true
       setDraft(control.name)
       event.currentTarget.blur()
     }
@@ -62,7 +65,10 @@ function ControlNameInput({
     <Input
       value={draft}
       onChange={(event) => setDraft(event.target.value)}
-      onBlur={commit}
+      onBlur={() => {
+        if (!cancelingRef.current) commit()
+        cancelingRef.current = false
+      }}
       onKeyDown={handleKeyDown}
       className="h-7 min-w-0 flex-1 text-xs"
       aria-label={t('templates.controls.rename', { name: control.name })}

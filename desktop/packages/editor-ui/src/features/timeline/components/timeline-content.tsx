@@ -134,22 +134,21 @@ function useTrackSectionHasOverflow(
       setHasOverflow(false)
       return
     }
-
+    let frame = 0
     const checkOverflow = () => {
       setHasOverflow(element.scrollHeight > element.clientHeight)
     }
-
-    checkOverflow()
-
-    const resizeObserver = new ResizeObserver(checkOverflow)
-    resizeObserver.observe(element)
-
-    const contentElement = element.firstElementChild
-    if (contentElement instanceof HTMLElement) {
-      resizeObserver.observe(contentElement)
+    const scheduleCheck = () => {
+      if (frame) return
+      frame = window.requestAnimationFrame(() => { frame = 0; checkOverflow() })
     }
-
+    checkOverflow()
+    const resizeObserver = new ResizeObserver(scheduleCheck)
+    resizeObserver.observe(element)
+    const contentElement = element.firstElementChild
+    if (contentElement instanceof HTMLElement) resizeObserver.observe(contentElement)
     return () => {
+      if (frame) window.cancelAnimationFrame(frame)
       resizeObserver.disconnect()
     }
   }, [
@@ -219,7 +218,6 @@ function TrackSectionScrollbarOverlay({
   useEffect(() => {
     const element = scrollRef?.current
     if (!element) return
-
     let scrollFrameId = 0
     const scheduleThumbUpdate = () => {
       if (scrollFrameId !== 0) return
@@ -228,20 +226,12 @@ function TrackSectionScrollbarOverlay({
         withPerfMeasure('tl.raf.scrollThumb', updateThumbPosition)
       })
     }
-
-    const resizeObserver = new ResizeObserver(() => {
-      updateThumbLayout()
-    })
+    const resizeObserver = new ResizeObserver(() => { updateThumbLayout() })
     resizeObserver.observe(element)
     const contentElement = element.firstElementChild
-    if (contentElement instanceof HTMLElement) {
-      resizeObserver.observe(contentElement)
-    }
-
+    if (contentElement instanceof HTMLElement) resizeObserver.observe(contentElement)
     element.addEventListener('scroll', scheduleThumbUpdate, { passive: true })
-
     updateThumbLayout()
-
     return () => {
       if (scrollFrameId !== 0) cancelAnimationFrame(scrollFrameId)
       element.removeEventListener('scroll', scheduleThumbUpdate)
@@ -943,22 +933,27 @@ export const TimelineContent = memo(function TimelineContent({
     const observedContainer = containerRef.current
     const observedTracks = tracksContainerRef.current
     let lastTracksHeight = observedTracks?.clientHeight ?? 0
+    let widthRaf = 0
+    const scheduleUpdateWidth = () => {
+      if (widthRaf) return
+      widthRaf = window.requestAnimationFrame(() => { widthRaf = 0; updateWidth() })
+    }
     const ro = new ResizeObserver((entries) => {
       const shouldMeasure = entries.some((entry) => {
         if (entry.target === observedContainer) return true
         if (entry.target !== observedTracks) return false
-
         const nextHeight = entry.contentRect.height
         if (Math.abs(nextHeight - lastTracksHeight) < 0.5) return false
         lastTracksHeight = nextHeight
         return true
       })
-      if (shouldMeasure) updateWidth()
+      if (shouldMeasure) scheduleUpdateWidth()
     })
     if (observedContainer) ro.observe(observedContainer)
     if (observedTracks) ro.observe(observedTracks)
 
     return () => {
+      if (widthRaf) window.cancelAnimationFrame(widthRaf)
       cancelIdleCallback(idleId)
       if (viewportSyncRafRef.current !== null) {
         cancelAnimationFrame(viewportSyncRafRef.current)

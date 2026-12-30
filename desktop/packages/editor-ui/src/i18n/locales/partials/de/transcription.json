@@ -1,6 +1,7 @@
 {
   "transcription": {
     "download": {
+      "loadedProgress": "{{loaded}} von {{total}}",
       "title": "Sprachmodell herunterladen",
       "body": "Die Transkription läuft auf diesem Computer mit {{model}}. Das Modell wird nur einmal heruntergeladen, erst nachdem du auf Herunterladen klickst, und bleibt auf diesem Computer.",
       "modelLabel": "Modell",

@@ -24,6 +24,17 @@
     "modifiedFromDefaults": "Modificado em relação aos padrões",
     "resetParameterToDefault": "Redefinir {{parameter}} para o padrão"
   },
+  "builtInPresets": {
+    "trigger-wave-layer": "Camada de onda de pulso",
+    "crt": "Tubo de imagem",
+    "retro-tv": "TV retrô",
+    "vintage": "Vintage",
+    "noir": "Filme noir",
+    "cold": "Frio",
+    "warm": "Quente",
+    "dramatic": "Dramático",
+    "faded": "Desbotado"
+  },
   "section": {
     "addEffect": "Adicionar efeito",
     "disableAll": "Desativar tudo",

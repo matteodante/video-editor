@@ -1,6 +1,7 @@
 {
   "transcription": {
     "download": {
+      "loadedProgress": "{{loaded}} / {{total}}",
       "title": "Konuşma modelini indir",
       "body": "Transkripsiyon bu bilgisayarda {{model}} ile çalışır. Model yalnızca bir kez, siz İndir'e tıkladıktan sonra indirilir ve bu bilgisayarda kalır.",
       "modelLabel": "Model",

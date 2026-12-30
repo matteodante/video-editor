@@ -118,7 +118,9 @@
       "loadingSubtitle": "Préparation de vos médias…",
       "loadingTitle": "Chargement des médias…",
       "importButton": "Importer des médias",
-      "folderDropUnsupported": "Les dossiers ne sont pas encore pris en charge. Déposez directement les fichiers multimédias."
+      "folderDropUnsupported": "Les dossiers ne sont pas encore pris en charge. Déposez directement les fichiers multimédias.",
+      "noMatches": "Aucun média correspondant",
+      "clearFilters": "Effacer les filtres"
     },
     "info": {
       "codec": "Codec",
@@ -361,6 +363,11 @@
       },
       "openInSource": "Ouvrir dans le moniteur source",
       "showOriginal": "Afficher l'original"
+    },
+    "palette": {
+      "dominant_one": "Palette dominante ({{count}} couleur)",
+      "dominant_other": "Palette dominante ({{count}} couleurs)",
+      "search": "Rechercher cette couleur"
     }
   }
 }

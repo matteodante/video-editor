@@ -3,6 +3,7 @@
     "dockPanel": "Aggancia pannello"
   },
   "common": {
+    "back": "Indietro",
     "save": "Salva",
     "cancel": "Annulla",
     "delete": "Elimina",

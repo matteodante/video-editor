@@ -390,7 +390,6 @@
       "layer": "レイヤー"
     },
     "markerPanel": {
-      "notFound": "マーカーが見つかりません",
       "title": "マーカー",
       "frame": "フレーム",
       "time": "時間",
@@ -722,7 +721,6 @@
       "resetSoftness": "ソフトさをリセット",
       "resetSpeed": "速度をリセット",
       "resetToZero": "ゼロにリセット",
-      "speedCurve": "カーブ…",
       "softness": "ソフトさ",
       "speed": "速度",
       "motionBlur": "モーションブラー",

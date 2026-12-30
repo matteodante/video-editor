@@ -15,3 +15,4 @@ export {
   setMediaDragData,
   clearMediaDragData,
 } from '@/features/media-library/utils/drag-data-cache'
+export { supportsSourceMonitor } from '@/features/media-library/components/media-grid-actions'

@@ -370,3 +370,226 @@ export const WheelControl = memo(function WheelControl({
     </div>
   )
 })
+
+export function getParamDecimals(step: unknown): number {
+  if (typeof step !== 'number') return 2
+  if (step >= 1) return 0
+  if (step >= 0.01) return 2
+  return 3
+}
+
+const THUMB_WHEEL_CLASS =
+  'mt-1 h-3 w-full cursor-ew-resize appearance-none rounded-full border border-black/80 bg-[repeating-linear-gradient(90deg,rgba(255,255,255,0.22)_0_1px,rgba(0,0,0,0.65)_1px_5px)] shadow-inner disabled:cursor-not-allowed disabled:opacity-60 [&::-moz-range-thumb]:h-3 [&::-moz-range-thumb]:w-3 [&::-moz-range-thumb]:rounded-full [&::-moz-range-thumb]:border [&::-moz-range-thumb]:border-black/80 [&::-moz-range-thumb]:bg-zinc-200 [&::-webkit-slider-thumb]:h-3 [&::-webkit-slider-thumb]:w-3 [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:border [&::-webkit-slider-thumb]:border-black/80 [&::-webkit-slider-thumb]:bg-zinc-200'
+
+export const DockThumbWheel = memo(function DockThumbWheel({
+  ariaLabel,
+  name,
+  value,
+  min,
+  max,
+  step,
+  disabled,
+  onLive,
+  onCommit,
+}: {
+  ariaLabel: string
+  name: string
+  value: number
+  min?: number
+  max?: number
+  step?: number
+  disabled: boolean
+  onLive: (value: string) => void
+  onCommit: (value: string) => void
+}) {
+  const [dragValue, setDragValue] = useState<string | null>(null)
+
+  const commit = (raw: string) => {
+    setDragValue(null)
+    onCommit(raw)
+  }
+
+  return (
+    <input
+      aria-label={ariaLabel}
+      type="range"
+      name={name}
+      value={dragValue ?? value}
+      min={min}
+      max={max}
+      step={step}
+      disabled={disabled}
+      onChange={(event) => {
+        const raw = event.currentTarget.value
+        setDragValue(raw)
+        onLive(raw)
+      }}
+      onPointerUp={(event) => commit(event.currentTarget.value)}
+      onPointerCancel={(event) => commit(event.currentTarget.value)}
+      onKeyDown={(event) => event.stopPropagation()}
+      onKeyUp={(event) => {
+        if (dragValue !== null) commit(event.currentTarget.value)
+      }}
+      onBlur={(event) => {
+        if (dragValue !== null) commit(event.currentTarget.value)
+      }}
+      className={THUMB_WHEEL_CLASS}
+    />
+  )
+})
+
+const SCRUB_THRESHOLD_PX = 3
+
+export const DockNumberInput = memo(function DockNumberInput({
+  ariaLabel,
+  name,
+  value,
+  min,
+  max,
+  step = 1,
+  decimals: decimalsProp,
+  disabled,
+  className,
+  onLive,
+  onCommit,
+}: {
+  ariaLabel?: string
+  name: string
+  value: string
+  min?: number
+  max?: number
+  step?: number
+  decimals?: number
+  disabled: boolean
+  className: string
+  onLive: (raw: string) => void
+  onCommit: (raw: string) => void
+}) {
+  const inputRef = useRef<HTMLInputElement>(null)
+  const [draft, setDraft] = useState<string | null>(null)
+  const draftRef = useRef<string | null>(null)
+  const dragRef = useRef<{ startX: number; startValue: number; scrubbed: boolean } | null>(null)
+
+  const updateDraft = (raw: string | null) => {
+    draftRef.current = raw
+    setDraft(raw)
+  }
+
+  const decimals = decimalsProp ?? getParamDecimals(step)
+
+  const clampValue = (next: number) => {
+    let result = next
+    if (min !== undefined) result = Math.max(min, result)
+    if (max !== undefined) result = Math.min(max, result)
+    return result
+  }
+
+  const commit = (raw: string) => {
+    updateDraft(null)
+    onCommit(raw)
+  }
+
+  const revert = () => {
+    updateDraft(null)
+    onLive(value)
+  }
+
+  const handlePointerDown = (event: React.PointerEvent<HTMLInputElement>) => {
+    if (disabled || event.button !== 0) return
+    if (document.activeElement === inputRef.current) return
+    event.preventDefault()
+    event.currentTarget.setPointerCapture?.(event.pointerId)
+    const parsed = Number(value)
+    dragRef.current = {
+      startX: event.clientX,
+      startValue: Number.isFinite(parsed) ? parsed : 0,
+      scrubbed: false,
+    }
+  }
+
+  const handlePointerMove = (event: React.PointerEvent<HTMLInputElement>) => {
+    const drag = dragRef.current
+    if (!drag) return
+    const dx = event.clientX - drag.startX
+    if (!drag.scrubbed && Math.abs(dx) < SCRUB_THRESHOLD_PX) return
+    drag.scrubbed = true
+    const sensitivity = event.shiftKey ? 0.1 : 1
+    const raw = clampValue(drag.startValue + dx * sensitivity * step).toFixed(decimals)
+    updateDraft(raw)
+    onLive(raw)
+  }
+
+  const handlePointerUp = (event: React.PointerEvent<HTMLInputElement>) => {
+    const drag = dragRef.current
+    dragRef.current = null
+    if (!drag) return
+    if (event.currentTarget.hasPointerCapture?.(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId)
+    }
+    if (drag.scrubbed) {
+      commit(draftRef.current ?? value)
+    } else {
+      inputRef.current?.focus()
+      inputRef.current?.select()
+    }
+  }
+
+  const handlePointerCancel = () => {
+    const drag = dragRef.current
+    dragRef.current = null
+    if (drag?.scrubbed) revert()
+  }
+
+  const stepByKey = (direction: number, fine: boolean) => {
+    const parsed = Number(draftRef.current ?? value)
+    const current = Number.isFinite(parsed) ? parsed : 0
+    const raw = clampValue(current + direction * step * (fine ? 10 : 1)).toFixed(decimals)
+    updateDraft(raw)
+    onLive(raw)
+  }
+
+  return (
+    <input
+      ref={inputRef}
+      aria-label={ariaLabel}
+      type="text"
+      name={name}
+      autoComplete="off"
+      inputMode="decimal"
+      value={draft ?? value}
+      disabled={disabled}
+      onPointerDown={handlePointerDown}
+      onPointerMove={handlePointerMove}
+      onPointerUp={handlePointerUp}
+      onPointerCancel={handlePointerCancel}
+      onChange={(event) => {
+        const raw = event.currentTarget.value
+        updateDraft(raw)
+        onLive(raw)
+      }}
+      onKeyDown={(event) => {
+        event.stopPropagation()
+        if (event.key === 'Enter') {
+          if (draftRef.current !== null) commit(event.currentTarget.value)
+          event.currentTarget.blur()
+        } else if (event.key === 'Escape') {
+          if (draftRef.current !== null) revert()
+          event.currentTarget.blur()
+        } else if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
+          event.preventDefault()
+          stepByKey(event.key === 'ArrowUp' ? 1 : -1, event.shiftKey)
+        }
+      }}
+      onKeyUp={(event) => {
+        if ((event.key === 'ArrowUp' || event.key === 'ArrowDown') && draftRef.current !== null) {
+          commit(event.currentTarget.value)
+        }
+      }}
+      onBlur={(event) => {
+        if (draftRef.current !== null) commit(event.currentTarget.value)
+      }}
+      style={{ touchAction: 'none' }}
+      className={cn('cursor-ew-resize select-none focus:cursor-text focus:select-auto', className)}
+    />
+  )
+})

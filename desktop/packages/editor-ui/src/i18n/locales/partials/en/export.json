@@ -166,6 +166,8 @@
       "mkv": "Flexible container with strong subtitle support"
     },
     "preflight": {
+      "showAll": "Show all checks",
+      "showLess": "Show fewer checks",
       "checking": "Checking export preflight…",
       "title": "Export preflight",
       "workerPath": "Native Engine",

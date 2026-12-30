@@ -40,9 +40,8 @@ function getColorCanvasContext(): CanvasRenderingContext2D | null {
 }
 
 function isSupportedCssColor(ctx: CanvasRenderingContext2D, value: string): boolean {
-  if (typeof CSS !== 'undefined' && typeof CSS.supports === 'function') {
-    return CSS.supports('color', value)
-  }
+  // A detached canvas can resolve currentColor to black without the caller's context.
+  if (/\bcurrentcolor\b|\bvar\(/i.test(value)) return false
   ctx.fillStyle = '#010203'
   ctx.fillStyle = value
   const first = ctx.fillStyle
@@ -51,29 +50,33 @@ function isSupportedCssColor(ctx: CanvasRenderingContext2D, value: string): bool
   return first === ctx.fillStyle
 }
 
-function resolveHexForPicker(color: string): string {
+function resolveHexForPicker(color: string, allowAlpha = false): string {
   const trimmed = color.trim()
   if (!trimmed) return ''
   if (trimmed.startsWith('#')) return trimmed
-  const mapped = LEGACY_CSS_COLOR_HEX[trimmed]
+  const mapped = Object.hasOwn(LEGACY_CSS_COLOR_HEX, trimmed) && LEGACY_CSS_COLOR_HEX[trimmed]
   if (mapped) return mapped
-  const cached = resolvedCssColorCache.get(trimmed)
+  const key = `${allowAlpha ? 'a:' : 'o:'}${trimmed}`
+  const cached = resolvedCssColorCache.get(key)
   if (cached !== undefined) return cached
   const ctx = getColorCanvasContext()
   if (!ctx || !isSupportedCssColor(ctx, trimmed)) return ''
   ctx.clearRect(0, 0, 1, 1)
-  ctx.fillStyle = trimmed
   ctx.fillRect(0, 0, 1, 1)
   const data = ctx.getImageData(0, 0, 1, 1).data
   const toHex = (n: number) => n.toString(16).padStart(2, '0')
-  const hex = `#${toHex(data[0]!)}${toHex(data[1]!)}${toHex(data[2]!)}`
+  const rgb = `#${toHex(data[0]!)}${toHex(data[1]!)}${toHex(data[2]!)}`
+  const alpha = data[3]!
+  const hex = alpha === 0
+    ? (allowAlpha ? '#00000000' : '')
+    : allowAlpha && alpha < 255 ? rgb + toHex(alpha) : rgb
   if (resolvedCssColorCache.size > 256) resolvedCssColorCache.clear()
-  resolvedCssColorCache.set(trimmed, hex)
+  resolvedCssColorCache.set(key, hex)
   return hex
 }
 
 function normalizeHexDraft(color: string, maxDigits: number): string {
-  const hex = resolveHexForPicker(color)
+  const hex = resolveHexForPicker(color, maxDigits === 8)
   return hex.startsWith('#') ? hex.slice(1).replace(NON_HEX_CHARS, '').slice(0, maxDigits) : ''
 }
 
@@ -199,6 +202,7 @@ interface ColorPickerProps {
   disabled?: boolean
   presets?: string[]
   label?: string
+  ariaLabel?: string
   allowAlpha?: boolean
   /** The selected things have different colours: none is shown until one is chosen for all. */
   mixed?: boolean
@@ -214,6 +218,7 @@ export const ColorPicker = memo(function ColorPicker({
   disabled,
   presets,
   label,
+  ariaLabel,
   allowAlpha,
   mixed = false,
 }: ColorPickerProps) {
@@ -301,9 +306,10 @@ export const ColorPicker = memo(function ColorPicker({
     (picked: string | null) => {
       setPicking(false)
       if (!picked) return
-      commitColor(allowAlpha ? withPreservedAlpha(picked, localColor) : picked)
+      const current = showsMixed ? '' : resolveHexForPicker(localColor, true)
+      commitColor(allowAlpha ? withPreservedAlpha(picked, current) : picked)
     },
-    [commitColor, allowAlpha, localColor],
+    [commitColor, allowAlpha, localColor, showsMixed],
   )
 
   const pickerContent = (
@@ -317,6 +323,7 @@ export const ColorPicker = memo(function ColorPicker({
             type="button"
             className={`flex-shrink-0 ${disabled ? 'opacity-50 cursor-not-allowed' : ''}`}
             disabled={disabled}
+            aria-label={ariaLabel ?? label}
             title={t('common.openColorPicker')}
           >
             <div
@@ -356,7 +363,7 @@ export const ColorPicker = memo(function ColorPicker({
             </div>
           )}
           {/* Full color picker */}
-          <PickerSurface color={resolveHexForPicker(localColor)} onChange={handleColorChange} />
+          <PickerSurface color={showsMixed ? '' : resolveHexForPicker(localColor, allowAlpha)} onChange={handleColorChange} />
           {/* Editable hex field */}
           <label className="mt-2 flex items-center gap-0.5 bg-input border border-border rounded px-2 py-1 text-xs font-mono uppercase focus-within:ring-1 focus-within:ring-ring">
             <span className="text-muted-foreground select-none">#</span>

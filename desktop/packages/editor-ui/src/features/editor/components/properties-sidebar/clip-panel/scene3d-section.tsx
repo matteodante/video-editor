@@ -354,7 +354,7 @@ export const Scene3DSection = memo(function Scene3DSection({ items }: Scene3DSec
 
         {/* The inspector offers the same for a 3D layer. */}
         {!layerTransform.is3d && (canCollapseFlat || layerTransform.collapseTransformations) && (
-          <label className="flex items-center gap-1.5 px-2 text-xs">
+          <label className="flex items-center gap-1.5 text-xs">
             <input
               type="checkbox"
               data-testid="clip-collapse-transformations"

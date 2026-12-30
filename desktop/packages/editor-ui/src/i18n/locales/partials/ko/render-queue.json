@@ -1,6 +1,7 @@
 {
   "export": {
     "renderQueue": {
+      "exportsLoadError": "내보낸 파일을 불러올 수 없습니다.",
       "title": "렌더링 대기열",
       "dialogTitle": "내보내기",
       "tabQueue": "대기열",

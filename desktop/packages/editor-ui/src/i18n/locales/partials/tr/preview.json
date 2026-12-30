@@ -134,6 +134,26 @@
     "gizmo": {
       "sourceLayerFallback": "kaynak katman",
       "positionLinkedGuidance": "Konum {{source}} katmanına bağlı. Taşımak için Katmanlar bölümünden {{source}} öğesini seçin veya bağlantıyı kaldırmak için Konum bağlantı denetimini kullanın."
+    },
+    "scopes": {
+      "title": "Renk ölçerler",
+      "select": "Ölçer",
+      "close": "Renk ölçerleri kapat",
+      "waveform": "Dalga biçimi",
+      "parade": "RGB geçidi",
+      "vectorscope": "Vektörskop",
+      "histogram": "Histogram",
+      "error": "Hata",
+      "idle": "Beklemede"
+    },
+    "path": {
+      "first": "İlk noktayı yerleştirmek için önizlemeye tıklayın.",
+      "more_one": "Bitirmek için {{count}} nokta daha ekleyin.",
+      "more_other": "Bitirmek için {{count}} nokta daha ekleyin.",
+      "backspace": "Geri tuşu son noktayı kaldırır.",
+      "select": "Köşe veya Bézier noktasına dönüştürmek için bir nokta seçin.",
+      "selected": "{{index}}. nokta seçildi",
+      "selectedCount": "Seçilen nokta sayısı: {{count}}"
     }
   }
 }

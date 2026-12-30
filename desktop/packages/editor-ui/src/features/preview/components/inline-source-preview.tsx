@@ -5,7 +5,7 @@ import {
   VideoConfigProvider,
   useClock,
 } from '@/features/preview/deps/player-context'
-import { useMediaLibraryStore, getMediaType } from '@/features/preview/deps/media-library'
+import { useMediaLibraryStore, getMediaType, supportsSourceMonitor } from '@/features/preview/deps/media-library'
 import { resolveMediaUrl } from '../utils/media-resolver'
 import { SourceComposition } from './source-composition'
 import { usePlaybackStore } from '@/shared/state/playback'
@@ -102,7 +102,7 @@ const InlineSourcePreviewContent = memo(function InlineSourcePreviewContent({
   }
 
   const mediaType = getMediaType(media.mimeType)
-  if (mediaType === 'unknown' || mediaType === 'gltf') {
+  if (!supportsSourceMonitor(mediaType)) {
     return null
   }
 

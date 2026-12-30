@@ -13,6 +13,7 @@ import {
   DOWNLOAD_CANCELLED,
   downloadModel,
   downloadToPart,
+  writeAll,
   isAllowedModelHost,
   registerAiIpc,
   registerCaptionsIpc,
@@ -26,6 +27,7 @@ import {
   AI_SCENE_CUTS_CHANNEL,
   AI_SONG_BEATS_CHANNEL,
   AI_TRANSCRIBE_CHANNEL,
+  AI_TRANSCRIBE_CANCEL_CHANNEL,
   AI_TRANSCRIBE_PROGRESS_CHANNEL,
   CAPTIONS_OPEN_FILE_CHANNEL,
   CAPTIONS_SAVE_FILE_CHANNEL,
@@ -128,6 +130,33 @@ afterEach(async () => {
 })
 
 describe('downloadToPart', () => {
+  it('handles short writes and rejects a stalled writer', async () => {
+    const output: number[] = []
+    await writeAll({ write: async (data) => {
+      output.push(data[0]!)
+      return { bytesWritten: 1 }
+    } }, bytes(1, 2, 3))
+    expect(output).toEqual([1, 2, 3])
+    await expect(writeAll({ write: async () => ({ bytesWritten: 0 }) }, bytes(1))).rejects.toThrow(/progress/)
+  })
+
+  it('resumes a partial transfer and cancels an unconsumed error response', async () => {
+    const partPath = path.join(tmp, 'partial')
+    await fs.writeFile(partPath, bytes(1, 2))
+    const cancel = vi.fn()
+    let calls = 0
+    await downloadToPart({
+      url: 'https://huggingface.co/m', partPath, signal: new AbortController().signal, maxBytes: 4,
+      fetch: async (_url, init) => {
+        expect(new Headers(init?.headers).get('Range')).toBe('bytes=2-')
+        if (++calls === 1) return new Response(new ReadableStream({ cancel }), { status: 503 })
+        return new Response(bytes(3, 4), { status: 206, headers: { 'Content-Range': 'bytes 2-3/4' } })
+      },
+    })
+    expect(cancel).toHaveBeenCalledOnce()
+    expect([...(await fs.readFile(partPath))]).toEqual([1, 2, 3, 4])
+  })
+
   it('follows allowed https redirects (huggingface.co -> cdn-lfs.hf.co) and reports bytes received', async () => {
     const { fetch, requested } = fakeFetch({
       'https://huggingface.co/onnx-community/a.onnx': redirect('https://cdn-lfs.hf.co/blob/a'),
@@ -458,6 +487,18 @@ describe('removeEarlierWhisperCache', () => {
 })
 
 describe('registerAiIpc', () => {
+  it('remembers cancellation before the local pack is verified', async () => {
+    const ipc = fakeIpc()
+    const transcribeMedia = vi.fn()
+    const host = { visionModels: async () => [{ id: 'm', files: [] }], transcribeMedia, transcribeCancel: vi.fn() }
+    registerAiIpc({ ipcMain: ipc.ipcMain, getHost: () => host as unknown as EngineHost,
+      modelsRoot: tmp, bundledModelsDir: tmp, runtimePath: '/ort', offlineOnly: true })
+    const pending = ipc.invoke(AI_TRANSCRIBE_CHANNEL, { jobId: 'j', modelId: 'm', absPath: '/clip.mp4' })
+    await ipc.invoke(AI_TRANSCRIBE_CANCEL_CHANNEL, 'j')
+    await expect(pending).rejects.toThrow(/cancelled/)
+    expect(transcribeMedia).not.toHaveBeenCalled()
+  })
+
   it('transcribes in the engine with the models root and runtime path, pushing polled progress', async () => {
     const ipc = fakeIpc()
     const requests: unknown[] = []

@@ -3,6 +3,7 @@
     "dockPanel": "パネルをドック"
   },
   "common": {
+    "back": "戻る",
     "save": "保存",
     "cancel": "キャンセル",
     "delete": "削除",

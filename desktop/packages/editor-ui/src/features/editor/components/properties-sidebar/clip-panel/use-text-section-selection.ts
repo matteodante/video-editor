@@ -6,8 +6,6 @@ import { resolveAnimatedTextItem } from '@/features/editor/deps/keyframes'
 import { FONT_CATALOG } from '@/shared/typography/fonts'
 import { getTextItemSpans } from '@/shared/utils/text-item-spans'
 import {
-  EMPTY_TEXT_SHADOW,
-  EMPTY_TEXT_STROKE,
   FONT_WEIGHT_OPTIONS,
   FONT_WEIGHT_VALUES,
   type FontWeightOption,
@@ -20,8 +18,6 @@ export interface TextSectionSelection {
   textItems: TextItem[]
   itemIds: string[]
   sharedValues: TextSharedValues | null
-  baseShadow: NonNullable<TextItem['textShadow']>
-  baseStroke: NonNullable<TextItem['stroke']>
   sharedTextSpans: TextSpan[] | undefined
   activeEditorSpans: TextSpan[]
   firstTextItem: TextItem | undefined
@@ -47,14 +43,6 @@ export function useTextSectionSelection(
     [canvas],
   )
   const shownItems = useShownItems(textItems, itemIds, resolveShown)
-  const baseShadow = useMemo(
-    () => ({ ...EMPTY_TEXT_SHADOW, ...(textItems[0]?.textShadow ?? {}) }),
-    [textItems],
-  )
-  const baseStroke = useMemo(
-    () => ({ ...EMPTY_TEXT_STROKE, ...(textItems[0]?.stroke ?? {}) }),
-    [textItems],
-  )
   const sharedTextSpans = useMemo(() => {
     if (textItems.length === 0) return undefined
     const first = getTextItemSpans(textItems[0]!)
@@ -95,8 +83,6 @@ export function useTextSectionSelection(
     textItems,
     itemIds,
     sharedValues,
-    baseShadow,
-    baseStroke,
     sharedTextSpans,
     activeEditorSpans,
     firstTextItem,

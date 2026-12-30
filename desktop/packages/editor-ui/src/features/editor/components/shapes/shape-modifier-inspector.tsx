@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { ArrowDown, ArrowUp, Layers, Plus, Trash2 } from 'lucide-react'
+import { ArrowDown, ArrowUp, Plus, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
 import { Slider } from '@/components/ui/slider'
@@ -128,49 +128,42 @@ export function ShapeModifierInspector({
 
   return (
     <div className="space-y-3" data-testid="shape-modifier-inspector">
-      {/* Stack Header & Add Modifier Menu */}
       <div className="space-y-2">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-1.5 text-xs font-medium text-foreground">
-            <Layers className="h-3.5 w-3.5 text-muted-foreground" />
-            <span>{t('shapes.modifiers.title')}</span>
-            <span className="text-[10px] text-muted-foreground">({modifiers.length})</span>
-          </div>
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            className="h-6 gap-1 px-2 text-[10px]"
-            data-testid="add-shape-modifier-trigger"
-            disabled={disabled}
-            aria-expanded={addMenuOpen}
-            onClick={() => setAddMenuOpen((open) => !open)}
-          >
-            <Plus className="h-3 w-3" />
-            {t('shapes.modifiers.add')}
-          </Button>
-        </div>
-
-        <div
-          className={addMenuOpen ? 'grid grid-cols-2 gap-1 rounded-md border border-border/60 bg-background/80 p-1.5' : 'flex flex-wrap gap-1'}
-          data-testid="add-shape-modifier-menu"
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          className="min-h-7 h-auto w-full gap-1 whitespace-normal px-2 text-[11px]"
+          data-testid="add-shape-modifier-trigger"
+          disabled={disabled}
+          aria-expanded={addMenuOpen}
+          onClick={() => setAddMenuOpen((open) => !open)}
         >
-          {SHAPE_MODIFIER_KINDS.map((kind) => (
-            <Button
-              key={kind}
-              type="button"
-              size="sm"
-              variant="ghost"
-              className="h-6 justify-start px-2 text-[10px]"
-              data-testid={`add-modifier-${kind}`}
-              disabled={disabled}
-              onClick={() => handleAddModifier(kind)}
-            >
-              <Plus className="mr-1 h-2.5 w-2.5" />
-              {t(`shapes.modifiers.kinds.${kind}`)}
-            </Button>
-          ))}
-        </div>
+          <Plus className="h-3 w-3" />
+          {t('shapes.modifiers.add')}
+        </Button>
+        {addMenuOpen && (
+          <div
+            className="grid grid-cols-1 gap-1 rounded-md border border-border/60 bg-background/80 p-1.5"
+            data-testid="add-shape-modifier-menu"
+          >
+            {SHAPE_MODIFIER_KINDS.map((kind) => (
+              <Button
+                key={kind}
+                type="button"
+                size="sm"
+                variant="ghost"
+                className="h-auto min-h-7 justify-start whitespace-normal px-2 text-[11px]"
+                data-testid={`add-modifier-${kind}`}
+                disabled={disabled}
+                onClick={() => handleAddModifier(kind)}
+              >
+                <Plus className="mr-1 h-2.5 w-2.5" />
+                {t(`shapes.modifiers.kinds.${kind}`)}
+              </Button>
+            ))}
+          </div>
+        )}
       </div>
 
       {/* Modifier Stack Cards */}

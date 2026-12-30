@@ -166,6 +166,8 @@
       "mkv": "Contêiner flexível com ótimo suporte a legendas"
     },
     "preflight": {
+      "showAll": "Mostrar todas as verificações",
+      "showLess": "Mostrar menos verificações",
       "checking": "Verificando pré-requisitos da exportação…",
       "title": "Verificação prévia da exportação",
       "workerPath": "Motor nativo",

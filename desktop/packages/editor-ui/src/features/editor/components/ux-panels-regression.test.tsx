@@ -156,7 +156,7 @@ describe('UX-01 / ARCH-01: mounted 2.1.0 inspector sections render cleanly', () 
     const videoShapeClosedHtml = renderToStaticMarkup(
       <ShapeModifiersSection items={[SAMPLE_VIDEO_ITEM]} />,
     )
-    expect(videoShapeClosedHtml).toContain('data-state="closed"')
+    expect(videoShapeClosedHtml).toBe('')
 
     const scene3dHtml = renderToStaticMarkup(<Scene3DSection items={[SAMPLE_VIDEO_ITEM]} />)
     expect(scene3dHtml).toContain('3D')

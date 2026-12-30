@@ -166,6 +166,8 @@
       "mkv": "자막 지원이 강력한 유연한 컨테이너"
     },
     "preflight": {
+      "showAll": "모든 검사 표시",
+      "showLess": "검사 간략히 표시",
       "checking": "내보내기 사전 점검 중…",
       "title": "내보내기 사전 점검",
       "workerPath": "네이티브 엔진",

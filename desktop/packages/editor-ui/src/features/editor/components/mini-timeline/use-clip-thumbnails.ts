@@ -9,6 +9,8 @@ import { useFilmstrip, type FilmstripFrame } from '@/features/editor/deps/timeli
 import { getWorkspaceRoot } from '@/infrastructure/storage/workspace-fs/root'
 import { mediaSourceByFileName } from '@/infrastructure/storage/workspace-fs/paths'
 import {
+  clipFrameSourceKey,
+  clipStartFrameRange,
   getExactClipStartFrameUrl,
   pickFallbackStartFrameIndex,
   resolveClipStartTileTimestamp,
@@ -16,7 +18,7 @@ import {
 import type { MiniFilmTileClip } from './types'
 
 export function useMediaPosterUrls(mediaIds: readonly string[]): Map<string, string> {
-  const [posterUrls, setPosterUrls] = useState<Map<string, string>>(() => new Map())
+  const [posters, setPosters] = useState<Map<string, { marker: string; url: string }>>(() => new Map())
 
   const thumbnailIds = useMediaLibraryStore(
     useShallow((s) => {
@@ -28,30 +30,39 @@ export function useMediaPosterUrls(mediaIds: readonly string[]): Map<string, str
     }),
   )
 
+  const posterUrls = useMemo(() => {
+    const urls = new Map<string, string>()
+    for (const [id, marker] of Object.entries(thumbnailIds)) {
+      const poster = posters.get(id)
+      if (poster && poster.marker === marker) urls.set(id, poster.url)
+    }
+    return urls
+  }, [thumbnailIds, posters])
+
   useEffect(() => {
-    const missing = Object.entries(thumbnailIds)
-      .filter(([id, thumbnailId]) => thumbnailId && !posterUrls.has(id))
-      .map(([id]) => id)
+    const missing = Object.entries(thumbnailIds).filter(
+      (entry): entry is [string, string] => !!entry[1] && !posterUrls.has(entry[0]),
+    )
     if (missing.length === 0) return
 
     let cancelled = false
     void importMediaLibraryService().then(async ({ mediaLibraryService }) => {
       if (cancelled) return
       const settled = await Promise.allSettled(
-        missing.map(async (id) => [id, await mediaLibraryService.getThumbnailBlobUrl(id)] as const),
+        missing.map(async ([id, marker]) => ({
+          id, marker, url: await mediaLibraryService.getThumbnailBlobUrl(id, marker),
+        })),
       )
       if (cancelled) return
-      const entries = settled.flatMap((result) =>
-        result.status === 'fulfilled' ? [result.value] : [],
-      )
-      setPosterUrls((prev) => {
-        let changed = false
+      setPosters((prev) => {
         const next = new Map(prev)
-        for (const [id, url] of entries) {
-          if (url && !next.has(id)) {
-            next.set(id, url)
-            changed = true
-          }
+        let changed = false
+        for (const result of settled) {
+          if (result.status !== 'fulfilled') continue
+          const { id, marker, url } = result.value
+          if (!url) continue
+          next.set(id, { marker, url })
+          changed = true
         }
         return changed ? next : prev
       })
@@ -91,20 +102,15 @@ export function useClipStartFrameUrl(clip: MiniFilmTileClip, projectFps: number)
     }, [mediaId]),
   )
 
-  const sourceFps = clip.sourceFps > 0 ? clip.sourceFps : mediaFps > 0 ? mediaFps : 30
-  const sourceDurationSeconds =
-    mediaDuration > 0 ? mediaDuration : clip.sourceDurationFrames / sourceFps
-  const sourceStartSeconds =
-    mediaDuration > 0
-      ? (clip.sourceStartFrames / Math.max(1, clip.sourceDurationFrames)) * mediaDuration
-      : clip.sourceStartFrames / sourceFps
-  const startSeconds = Math.max(
-    0,
-    sourceStartSeconds + clip.trimStartFrames / Math.max(1, projectFps),
+  const revision = useMediaLibraryStore((s) => {
+    const m = s.mediaById[mediaId]
+    return JSON.stringify([m?.contentHash, m?.fileLastModified, m?.fileSize, m?.thumbnailId])
+  })
+  const sourceKey = clipFrameSourceKey(mediaId, mediaFilePath ?? '', revision)
+  const { startSeconds, clipEndSeconds, sourceDurationSeconds } = clipStartFrameRange(
+    clip, projectFps, mediaDuration, mediaFps,
   )
-  const clipEndSeconds =
-    startSeconds + clip.durationInFrames / Math.max(1, projectFps)
-  const exactTimestamp = resolveClipStartTileTimestamp(startSeconds, sourceDurationSeconds)
+  const exactTimestamp = resolveClipStartTileTimestamp(startSeconds, sourceDurationSeconds, clipEndSeconds)
   const canUseExactNative =
     isVideo &&
     Boolean(mediaFilePath) &&
@@ -112,13 +118,15 @@ export function useClipStartFrameUrl(clip: MiniFilmTileClip, projectFps: number)
     Boolean(window.editorHost?.media?.extractFilmstrip)
 
   const [exactTile, setExactTile] = useState<{ key: string; url: string } | null>(null)
-  const exactKey = `${mediaId}:${Math.round(exactTimestamp * 1000)}`
+  const exactKey = `${sourceKey}:${exactTimestamp}`
   const exactUrl = exactTile?.key === exactKey ? exactTile.url : null
 
   useEffect(() => {
     if (!canUseExactNative || !mediaFilePath) return
     let cancelled = false
-    void getExactClipStartFrameUrl(mediaId, mediaFilePath, startSeconds, sourceDurationSeconds).then(
+    void getExactClipStartFrameUrl(
+      mediaId, mediaFilePath, startSeconds, sourceDurationSeconds, clipEndSeconds, revision,
+    ).then(
       (url) => {
         if (!cancelled && url) {
           setExactTile({ key: exactKey, url })
@@ -128,18 +136,18 @@ export function useClipStartFrameUrl(clip: MiniFilmTileClip, projectFps: number)
     return () => {
       cancelled = true
     }
-  }, [canUseExactNative, mediaId, mediaFilePath, startSeconds, sourceDurationSeconds, exactKey])
+  }, [canUseExactNative, mediaId, mediaFilePath, startSeconds, sourceDurationSeconds, clipEndSeconds, revision, exactKey])
 
   const useFallbackStrip = isVideo && !canUseExactNative
-  const [resolved, setResolved] = useState<{ mediaId: string; url: string } | null>(null)
-  const blobUrl = resolved?.mediaId === mediaId ? resolved.url : null
+  const [resolved, setResolved] = useState<{ sourceKey: string; url: string } | null>(null)
+  const blobUrl = resolved?.sourceKey === sourceKey ? resolved.url : null
 
   useEffect(() => {
     if (!useFallbackStrip || !mediaId || blobUrl) return
     let cancelled = false
     void resolveMediaUrl(mediaId)
       .then((url) => {
-        if (!cancelled && url) setResolved({ mediaId, url })
+        if (!cancelled && url) setResolved({ sourceKey, url })
       })
       .catch(() => {
         /* extraction simply stays unavailable; poster fallback remains */
@@ -147,7 +155,7 @@ export function useClipStartFrameUrl(clip: MiniFilmTileClip, projectFps: number)
     return () => {
       cancelled = true
     }
-  }, [useFallbackStrip, mediaId, blobUrl])
+  }, [useFallbackStrip, mediaId, blobUrl, sourceKey])
 
   const startIndex = pickFallbackStartFrameIndex(
     startSeconds,
@@ -173,7 +181,7 @@ export function useClipStartFrameUrl(clip: MiniFilmTileClip, projectFps: number)
 
   return useMemo(() => {
     if (exactUrl) return exactUrl
-    if (!frames || frames.length === 0) return null
+    if (!useFallbackStrip || !blobUrl || !frames || frames.length === 0) return null
     let best: FilmstripFrame | null = null
     for (const frame of frames) {
       if (!best || Math.abs(frame.index - startIndex) < Math.abs(best.index - startIndex)) {
@@ -181,5 +189,5 @@ export function useClipStartFrameUrl(clip: MiniFilmTileClip, projectFps: number)
       }
     }
     return best?.url ?? null
-  }, [exactUrl, frames, startIndex])
+  }, [exactUrl, useFallbackStrip, blobUrl, frames, startIndex])
 }

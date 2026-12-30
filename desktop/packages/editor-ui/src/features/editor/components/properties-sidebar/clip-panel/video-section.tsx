@@ -546,7 +546,7 @@ export function VideoSection({ items }: VideoSectionProps) {
               openSpeedCurvePanel(speedCurveTarget.id)
             }}
           >
-            {t('editor.videoSection.speedCurve', { defaultValue: 'Curve…' })}
+            {t('editor.speedCurve.title')}…
           </Button>
         </div>
 

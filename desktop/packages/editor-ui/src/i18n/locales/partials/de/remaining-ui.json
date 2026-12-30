@@ -145,7 +145,8 @@
       "moreColorsTitle": "Weitere Farben",
       "findColor": "Szenen in dieser Farbe finden ({{percent}} % der Bibliothek)",
       "findSimilar": "Szenen mit ?hnlicher Palette finden",
-      "pickedSwatch": "Gewählte Farbe"
+      "pickedSwatch": "Gewählte Farbe",
+      "noneIndexed": "Keine Palette indiziert"
     },
     "scene": {
       "previewAndDragHint": "Klicken zum Anzeigen im Quellmonitor - ziehen, um zur Timeline hinzuzufügen"

@@ -31,6 +31,7 @@ export const useSelectionStore = create<SelectionState & SelectionActions>((set)
   selectedItemIds: [],
   selectedItemIdSet: new Set<string>(),
   selectedMarkerId: null,
+  markerSelectionRevision: 0,
   selectedTransitionId: null,
   selectedTrackId: null,
   selectedTrackIds: [],
@@ -73,15 +74,16 @@ export const useSelectionStore = create<SelectionState & SelectionActions>((set)
       }
     }),
   selectMarker: (id) =>
-    set({
+    set((state) => ({
       selectedMarkerId: id,
+      markerSelectionRevision: id !== null ? state.markerSelectionRevision + 1 : state.markerSelectionRevision,
       selectedTransitionId: null,
       selectedItemIds: [],
       selectedItemIdSet: new Set<string>(),
       expandedKeyframeLanes: new Set<string>(),
       selectedSceneObject: null,
       selectionType: id ? 'marker' : null,
-    }),
+    })),
   selectSceneObject: (selectedSceneObject) =>
     set({
       selectedSceneObject,

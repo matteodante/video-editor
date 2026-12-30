@@ -206,7 +206,7 @@ export function useTimelineItemPointerHandlers({
         return
       }
 
-      if (!item.mediaId) return
+      if (!item.mediaId || item.type === 'gltf') return
 
       const sourceStore = useSourcePlayerStore.getState()
       sourceStore.setCurrentMediaId(item.mediaId)

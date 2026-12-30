@@ -4,7 +4,10 @@ import { TooltipProvider } from '@/components/ui/tooltip'
 import { getGpuEffect, getGpuEffectDefaultParams } from '@/infrastructure/gpu-effects'
 import { EffectsSection } from './effects-section'
 import { GpuEffectPanel } from './panels/gpu-effect-panel'
-import { getShowcaseParams } from './effect-thumbnail/engine'
+import { SUPPORTED_LANGUAGE_CODES } from '@/i18n/languages'
+import { localeTranslator } from '@/i18n/test-locale-trees'
+import { EFFECT_PRESETS } from '@/types/effects'
+import { blendParams, getShowcaseParams } from './effect-thumbnail/engine'
 import { LayerStylePanel } from './layer-styles/layer-style-panel'
 import { RotoKeyerSection } from '@/features/editor/components/properties-sidebar/clip-panel/roto-keyer-section'
 import type { VideoItem } from '@/types/timeline'
@@ -189,5 +192,43 @@ describe('Luma Key, Warp rows, and effect slider precision', () => {
     )
     const colorLabelMatches = html.match(/>Color<\/span>/g) ?? []
     expect(colorLabelMatches).toHaveLength(1)
+  })
+})
+
+describe('Effect stack and preview grades', () => {
+  it.each(['ofx.gain', 'wasm.tint'])('includes %s in stack actions and empty state', (gpuEffectType) => {
+    const clip = makeVideoItem([{
+      id: 'plugin', enabled: true, effect: { type: 'gpu-effect', gpuEffectType, params: {} },
+    }])
+    const html = renderToStaticMarkup(<EffectsSection items={[clip]} />)
+    expect(html).toContain('Disable All')
+    expect(html).not.toContain('No effects yet')
+  })
+
+  it.each(['gpu-curves', 'gpu-lut', 'gpu-hue-curves'])('builds a non-identity %s texture', (type) => {
+    const def = getGpuEffect(type)!
+    const showcase = getShowcaseParams(def)
+    const texture = def.dataTexture!
+    const original = texture.build(getGpuEffectDefaultParams(type))
+    const graded = texture.build(blendParams(type, showcase, 1))
+    expect(graded.data).not.toEqual(original.data)
+    if (type === 'gpu-curves') {
+      expect(showcase.masterShadowY).toBeLessThan(Number(showcase.masterShadowX))
+      expect(showcase.masterHighlightY).toBeGreaterThan(Number(showcase.masterHighlightX))
+    } else {
+      const key = type === 'gpu-lut' ? 'intensity' : 'strength'
+      expect(blendParams(type, showcase, 0)[key]).toBe(0)
+      expect(showcase[key]).toBe(1)
+    }
+  })
+
+  it.each(SUPPORTED_LANGUAGE_CODES)('names every built-in preset and inspector action in %s', (lang) => {
+    const translate = localeTranslator(lang)
+    const keys = EFFECT_PRESETS.map(({ id }) => `effects.builtInPresets.${id}`)
+    for (const key of [...keys, 'common.back', 'particles.enable', 'editor.shapeSection.path']) {
+      expect(translate(key)).not.toBe(key)
+      expect(translate(key).trim()).not.toBe('')
+    }
+    expect(translate('editor.markerPanel.notFound')).toBe('editor.markerPanel.notFound')
   })
 })

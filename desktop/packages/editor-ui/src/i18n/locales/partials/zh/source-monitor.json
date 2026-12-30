@@ -4,7 +4,29 @@
       "viewer": {
         "unavailable": "原生视频播放不可用",
         "openFailed": "无法打开此片段进行播放"
-      }
+      },
+      "title": "源：{{name}}",
+      "close": "关闭源监视器",
+      "videoDestination": "视频目标轨道",
+      "audioDestination": "音频目标轨道",
+      "auto": "自动",
+      "createOnEdit": "编辑时创建",
+      "videoPatch": "视频源修补",
+      "audioPatch": "音频源修补",
+      "on": "开",
+      "off": "关",
+      "playRange": "从入点播放到出点",
+      "markIn": "标记入点 (I)",
+      "markOut": "标记出点 (O)",
+      "clear": "清除入点和出点 (Alt+X)",
+      "insert": "插入 (,)",
+      "overwrite": "覆盖 (.)",
+      "start": "转到开头 (Home)",
+      "prev": "上一帧 (左方向键)",
+      "play": "播放 (空格键)",
+      "pause": "暂停 (空格键)",
+      "next": "下一帧 (右方向键)",
+      "end": "转到结尾 (End)"
     }
   }
 }

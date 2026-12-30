@@ -118,7 +118,9 @@
       "loadingSubtitle": "Medien werden vorbereitet…",
       "loadingTitle": "Medien werden geladen…",
       "importButton": "Medien importieren",
-      "folderDropUnsupported": "Ordner werden noch nicht unterstützt. Lege Mediendateien direkt ab."
+      "folderDropUnsupported": "Ordner werden noch nicht unterstützt. Lege Mediendateien direkt ab.",
+      "noMatches": "Keine passenden Medien",
+      "clearFilters": "Filter zurücksetzen"
     },
     "info": {
       "codec": "Codec",
@@ -361,6 +363,11 @@
       },
       "openInSource": "Im Quellmonitor öffnen",
       "showOriginal": "Original anzeigen"
+    },
+    "palette": {
+      "dominant_one": "Dominante Palette ({{count}} Farbe)",
+      "dominant_other": "Dominante Palette ({{count}} Farben)",
+      "search": "Nach dieser Farbe suchen"
     }
   }
 }

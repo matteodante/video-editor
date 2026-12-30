@@ -161,7 +161,9 @@ class MusicgenService {
   private async ensureRuntime(
     model: MusicgenModelId,
     onProgress?: (stage: string, fraction?: number) => void,
+    signal?: AbortSignal,
   ): Promise<MusicgenRuntime> {
+    signal?.throwIfAborted()
     const existingPromise = this.runtimePromises.get(model)
     if (existingPromise) {
       return existingPromise
@@ -177,41 +179,64 @@ class MusicgenService {
       const loadVerb = cached || offline ? 'Loading' : 'Downloading'
       const downloadCache: DownloadProgressCache = new Map()
 
-      onProgress?.('Loading MusicGen tokenizer...')
-      const tokenizer = await module.AutoTokenizer.from_pretrained(config.modelId)
+      // Transformers fetches through env.fetch and has no per-load signal option.
+      // Scope cancellation to this repository so unrelated model loads keep running.
+      const originalFetch = module.env.fetch
+      const scopedFetch: typeof originalFetch = (input, init) => {
+        const path = new URL(input, globalThis.location?.href ?? 'https://localhost/').pathname.toLowerCase()
+        if (!signal || !path.includes(`/${config.modelId.toLowerCase()}/`)) return originalFetch(input, init)
+        signal.throwIfAborted()
+        return originalFetch(input, {
+          ...init, signal: init?.signal ? AbortSignal.any([signal, init.signal]) : signal,
+        })
+      }
+      if (signal) module.env.fetch = scopedFetch
+      try {
+        onProgress?.('Loading MusicGen tokenizer...')
+        signal?.throwIfAborted()
+        const tokenizer = await module.AutoTokenizer.from_pretrained(config.modelId)
 
-      onProgress?.(
-        cached
-          ? `Loading ${config.label} from cache...`
-          : offline
-            ? `Loading ${config.label}...`
-            : `Downloading ${config.label} (${config.downloadLabel})...`,
-      )
-      const runtimeModel = await module.MusicgenForConditionalGeneration.from_pretrained(
-        config.modelId,
-        {
-          device: 'webgpu',
-          dtype: MUSICGEN_DTYPE_CONFIG,
-          progress_callback: (progress: ProgressInfo) => {
-            if (progress.status !== 'progress' && progress.status !== 'download') {
-              return
-            }
-            const downloadProgress = updateDownloadProgress(progress, downloadCache)
-            if (downloadProgress) {
-              onProgress?.(
-                `${loadVerb} ${config.label} (${Math.round(downloadProgress.fraction * 100)}%)...`,
-                downloadProgress.fraction,
-              )
-            }
+        onProgress?.(
+          cached
+            ? `Loading ${config.label} from cache...`
+            : offline
+              ? `Loading ${config.label}...`
+              : `Downloading ${config.label} (${config.downloadLabel})...`,
+        )
+        signal?.throwIfAborted()
+        const runtimeModel = await module.MusicgenForConditionalGeneration.from_pretrained(
+          config.modelId,
+          {
+            device: 'webgpu',
+            dtype: MUSICGEN_DTYPE_CONFIG,
+            progress_callback: (progress: ProgressInfo) => {
+              signal?.throwIfAborted()
+              if (progress.status !== 'progress' && progress.status !== 'download') {
+                return
+              }
+              const downloadProgress = updateDownloadProgress(progress, downloadCache)
+              if (downloadProgress) {
+                onProgress?.(
+                  `${loadVerb} ${config.label} (${Math.round(downloadProgress.fraction * 100)}%)...`,
+                  downloadProgress.fraction,
+                )
+              }
+            },
           },
-        },
-      )
+        )
 
-      this.upsertRuntime(model, 'ready')
-      return {
-        tokenizer,
-        model: runtimeModel,
-        modelKey: model,
+        if (signal?.aborted) {
+          await runtimeModel.dispose?.()
+          signal.throwIfAborted()
+        }
+        this.upsertRuntime(model, 'ready')
+        return {
+          tokenizer,
+          model: runtimeModel,
+          modelKey: model,
+        }
+      } finally {
+        if (module.env.fetch === scopedFetch) module.env.fetch = originalFetch
       }
     })()
 
@@ -221,6 +246,10 @@ class MusicgenService {
       return await runtimePromise
     } catch (error) {
       this.runtimePromises.delete(model)
+      if (signal?.aborted) {
+        localInferenceRuntimeRegistry.unregisterRuntime(this.getRuntimeId(model))
+        throw new DOMException('Music generation cancelled.', 'AbortError')
+      }
       const message = error instanceof Error ? error.message : String(error)
       logger.error(`Failed to initialize ${model} MusicGen runtime`, error)
       this.upsertRuntime(model, 'error', message)
@@ -305,7 +334,7 @@ class MusicgenService {
     )
 
     return this.withGenerationLock(model, async () => {
-      const runtime = await this.ensureRuntime(model, onProgress)
+      const runtime = await this.ensureRuntime(model, onProgress, signal)
       const module = await this.getModule()
       this.incrementJobs(model)
 

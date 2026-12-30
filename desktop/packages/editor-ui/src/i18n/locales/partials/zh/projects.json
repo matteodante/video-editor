@@ -59,6 +59,7 @@
       "canUndo": "你可以在接下来的几秒内撤销此操作。"
     },
     "card": {
+      "actions": "{{name}} 的操作",
       "openInEditor": "在编辑器中打开",
       "editSettings": "编辑设置",
       "duplicate": "复制",

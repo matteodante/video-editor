@@ -27,8 +27,20 @@ function baseNameOf(p: string): string {
 export function collectTakenQueueFileNames(existingJobs: readonly RenderJob[]): Set<string> {
   const taken = new Set<string>()
   for (const job of existingJobs) {
-    if (job.fileName) taken.add(job.fileName)
-    if (job.savedPath) taken.add(baseNameOf(job.savedPath))
+    if (job.fileName) {
+      taken.add(job.fileName)
+      // Restored native jobs do not expose their subtitle settings.
+      if (job.managedByNativeQueue || job.clientSettings.subtitleMode === 'sidecar') {
+        taken.add(sidecarSrtPathForVideo(job.fileName))
+      }
+    }
+    if (job.savedPath) {
+      const savedName = baseNameOf(job.savedPath)
+      taken.add(savedName)
+      if (job.managedByNativeQueue || job.clientSettings.subtitleMode === 'sidecar') {
+        taken.add(sidecarSrtPathForVideo(savedName))
+      }
+    }
   }
   return taken
 }
@@ -50,26 +62,24 @@ async function reserveDiskUniqueOutPath(
   fileName: string,
   taken: Set<string>,
   isSeq: boolean,
+  withSrt: boolean,
   workspace: QueueWorkspaceResolver,
   statPaths?: StatPathsFn,
 ): Promise<{ fileName: string; outPath: string }> {
   for (let attempt = 0; attempt < 256; attempt++) {
     const candidateName = reserveUniqueQueueFileName(fileName, taken, isSeq)
     const outPath = await workspace.resolvePath(`exports/${candidateName}`)
-    if (!statPaths) {
-      taken.add(candidateName)
-      return { fileName: candidateName, outPath }
-    }
-    const stats = await statPaths([outPath])
-    if (!stats[outPath]) {
-      taken.add(candidateName)
-      return { fileName: candidateName, outPath }
-    }
+    const sidecar = withSrt ? sidecarSrtPathForVideo(outPath) : undefined
+    const paths = sidecar ? [outPath, sidecar] : [outPath]
+    const conflict = sidecar && [...taken].some((name) => name.toLowerCase() === baseNameOf(sidecar).toLowerCase())
     taken.add(candidateName)
+    if (conflict) continue
+    const stats = await statPaths?.(paths)
+    if (paths.some((file) => stats?.[file])) continue
+    if (sidecar) taken.add(baseNameOf(sidecar))
+    return { fileName: candidateName, outPath }
   }
-  const fallback = reserveUniqueQueueFileName(fileName, taken, isSeq)
-  taken.add(fallback)
-  return { fileName: fallback, outPath: await workspace.resolvePath(`exports/${fallback}`) }
+  throw new Error('Unable to reserve a unique export path')
 }
 
 function resolveNativeQueueCodec(job: RenderJob): string {
@@ -127,6 +137,7 @@ export async function prepareNativeQueueSpecs(
       job.fileName,
       taken,
       isSeq,
+      Boolean(subtitles.sidecarCues?.length),
       workspace,
       statPaths,
     )
@@ -152,7 +163,7 @@ export async function prepareNativeQueueSpecs(
       audioBitRate: job.clientSettings.audioBitrate || 192_000,
       fromFrame: payload.fromFrame,
       toFrame: payload.toFrame,
-      overwrite: true,
+      overwrite: false,
       ...(job.clientSettings.noEditList &&
       !isSeq &&
       (codec === 'h264' || codec.startsWith('hevc'))

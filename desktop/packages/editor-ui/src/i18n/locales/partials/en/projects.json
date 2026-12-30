@@ -59,6 +59,7 @@
       "canUndo": "You can undo this for the next few seconds."
     },
     "card": {
+      "actions": "Actions for {{name}}",
       "openInEditor": "Open in Editor",
       "editSettings": "Edit Settings",
       "duplicate": "Duplicate",

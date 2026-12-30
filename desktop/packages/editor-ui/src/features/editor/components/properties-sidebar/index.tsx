@@ -310,10 +310,11 @@ export const PropertiesSidebar = memo(function PropertiesSidebar() {
                       width: EDITOR_LAYOUT_CSS_VALUES.sidebarHeaderButtonSize,
                       height: EDITOR_LAYOUT_CSS_VALUES.sidebarHeaderButtonSize,
                     }}
+                    key="properties-back"
                     data-testid="properties-back-button"
                     onClick={clearSelection}
-                    aria-label={t('common.close')}
-                    data-tooltip={t('common.close')}
+                    aria-label={t('common.back')}
+                    data-tooltip={t('common.back')}
                     data-tooltip-side="bottom"
                   >
                     <ArrowLeft className="w-3.5 h-3.5" />
@@ -327,6 +328,8 @@ export const PropertiesSidebar = memo(function PropertiesSidebar() {
                       width: EDITOR_LAYOUT_CSS_VALUES.sidebarHeaderButtonSize,
                       height: EDITOR_LAYOUT_CSS_VALUES.sidebarHeaderButtonSize,
                     }}
+                    key="properties-full-column"
+                    type="button"
                     onClick={togglePropertiesFullColumn}
                     aria-label={
                       propertiesFullColumn

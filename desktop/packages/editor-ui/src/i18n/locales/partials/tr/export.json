@@ -166,6 +166,8 @@
       "mkv": "Esnek bir kapsayıcı, güçlü altyazı desteği"
     },
     "preflight": {
+      "showAll": "Tüm kontrolleri göster",
+      "showLess": "Daha az kontrol göster",
       "checking": "Dışa aktarma ön denetimi yapılıyor…",
       "title": "Dışa aktarma ön denetimi",
       "workerPath": "Yerel Motor",

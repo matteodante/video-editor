@@ -756,10 +756,23 @@ describe('engine-worker camera/multicam forwarding (GPU2-03) and persistent side
       await vi.waitFor(() =>
         expect(port.postMessage).toHaveBeenCalledWith(expect.objectContaining({ type: 'renderQueueSnapshotResult', id: 13 })),
       )
+      // A late collision must remain untouched. Only retry publication once it is resolved.
+      await fs.mkdir(path.dirname(outSrtPath), { recursive: true })
+      await fs.writeFile(outSrtPath, 'Existing captions')
       persistedJobs[0]!.status = 'completed'
       queueSubscriber?.()
-
+      await vi.waitFor(() => expect(port.postMessage).toHaveBeenCalledWith(expect.objectContaining({
+        type: 'renderQueueSnapshot',
+        snapshot: expect.objectContaining({ jobs: [
+          expect.objectContaining({ id: 'job-1', status: 'failed', error: expect.stringContaining('SRT') }),
+        ] }),
+      })))
+      expect(await fs.readFile(outSrtPath, 'utf8')).toBe('Existing captions')
+      expect(JSON.parse(readFileSync(manifestPath, 'utf8')).entries['job-1']).toBeDefined()
+      await fs.unlink(outSrtPath)
+      port.emit('message', { data: { type: 'renderQueueRetry', id: 15, storePath, jobId: 'job-1' } })
       await vi.waitFor(async () => {
+        expect(JSON.parse(readFileSync(manifestPath, 'utf8')).entries).toEqual({})
         expect(existsSync(outSrtPath)).toBe(true)
         expect(await fs.readFile(outSrtPath, 'utf8')).toBe(srtBody)
       })

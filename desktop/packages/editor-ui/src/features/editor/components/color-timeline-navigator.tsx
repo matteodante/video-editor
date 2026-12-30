@@ -147,7 +147,7 @@ function resolveColorTileBaseUrl(
   clip: ColorTimelineClip,
   posterUrl: string | undefined,
 ): string | undefined {
-  return startFrameUrl ?? clip.thumbnailUrl ?? posterUrl
+  return startFrameUrl ?? posterUrl ?? clip.thumbnailUrl
 }
 
 function resolveColorTileVisuals(
@@ -294,9 +294,14 @@ export const ColorTimelineNavigator = memo(function ColorTimelineNavigator() {
           mediaId: item.mediaId,
           from: item.from,
           durationInFrames: item.durationInFrames,
-          sourceStartFrames: Math.max(0, item.sourceStart ?? 0),
-          sourceDurationFrames: Math.max(1, item.sourceDuration ?? item.durationInFrames),
-          sourceFps: item.sourceFps && item.sourceFps > 0 ? item.sourceFps : fps,
+          sourceStart: item.sourceStart,
+          sourceEnd: item.sourceEnd,
+          sourceDuration: item.sourceDuration,
+          sourceFps: item.sourceFps,
+          sourceFrameOffset: item.sourceFrameOffset,
+          speed: item.speed,
+          speedCurve: item.speedCurve,
+          isReversed: item.isReversed,
           trimStartFrames: item.trimStart ?? 0,
           thumbnailUrl: getThumbnailUrl(item),
           trackId: item.trackId,
@@ -306,7 +311,7 @@ export const ColorTimelineNavigator = memo(function ColorTimelineNavigator() {
           ),
         }))
         .sort((a, b) => a.from - b.from || a.trackId.localeCompare(b.trackId)),
-    [items, livePreviewEdits, trackNameById, fps],
+    [items, livePreviewEdits, trackNameById],
   )
   const miniClips = useMemo<MiniTimelineClip[]>(
     () =>

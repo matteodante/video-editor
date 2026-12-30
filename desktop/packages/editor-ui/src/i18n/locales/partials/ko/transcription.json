@@ -1,6 +1,7 @@
 {
   "transcription": {
     "download": {
+      "loadedProgress": "{{loaded}} / {{total}}",
       "title": "음성 모델 다운로드",
       "body": "전사는 이 컴퓨터에서 {{model}}(으)로 실행됩니다. 모델은 다운로드를 클릭한 후에만 한 번 다운로드되며 이 컴퓨터에 보관됩니다.",
       "modelLabel": "모델",

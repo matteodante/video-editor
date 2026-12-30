@@ -390,7 +390,6 @@
       "layer": "Livello"
     },
     "markerPanel": {
-      "notFound": "Marcatore non trovato",
       "title": "Marcatore",
       "frame": "Fotogramma",
       "time": "Tempo",
@@ -722,7 +721,6 @@
       "resetSoftness": "Ripristina la morbidezza",
       "resetSpeed": "Ripristina la velocità",
       "resetToZero": "Ripristina a zero",
-      "speedCurve": "Curva…",
       "softness": "Morbidezza",
       "speed": "Velocità",
       "motionBlur": "Sfocatura di movimento",

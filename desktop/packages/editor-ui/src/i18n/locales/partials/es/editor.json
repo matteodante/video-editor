@@ -390,7 +390,6 @@
       "layer": "Capa"
     },
     "markerPanel": {
-      "notFound": "Marcador no encontrado",
       "title": "Marcador",
       "frame": "Fotograma",
       "time": "Tiempo",
@@ -722,7 +721,6 @@
       "resetSoftness": "Restablecer suavidad",
       "resetSpeed": "Restablecer velocidad",
       "resetToZero": "Restablecer a cero",
-      "speedCurve": "Curva…",
       "softness": "Suavidad",
       "speed": "Velocidad",
       "motionBlur": "Desenfoque de movimiento",

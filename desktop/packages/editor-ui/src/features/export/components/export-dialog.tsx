@@ -46,7 +46,7 @@ import {
   getPilotPresets, isPilotPresetId, resolvePilotPreset, shouldUseNoEditList, type PresetContext,
 } from '@/studio/export/presets'
 import {
-  DELIVERY_PRESETS, codecSupportsAlpha, getDeliveryPreset, isDeliveryPresetId,
+  DELIVERY_PRESETS, codecSupportsAlpha, getDeliveryPreset, isDeliveryPresetId, matchingDeliveryPreset,
   type DeliveryPresetId, type ExportAlphaMode,
 } from '../utils/alpha-delivery'
 import { getNativeRenderQueueBridge } from '../utils/native-render-queue-bridge'
@@ -165,7 +165,7 @@ export function ExportDialog({ open, onClose, onOpenRenderQueue }: ExportDialogP
   const [subtitleMode, setSubtitleMode] = useState<SubtitleExportMode>('burn')
   const [renderWholeProject, setRenderWholeProject] = useState(false)
   const [dynamicRange, setDynamicRange] = useState<ExportDynamicRange>('sdr')
-  const [selectedDeliveryPresetId, setSelectedDeliveryPresetId] = useState<DeliveryPresetId | null>(
+  const [requestedDeliveryId, setSelectedDeliveryPresetId] = useState<DeliveryPresetId | null>(
     null,
   )
   const [alphaMode, setAlphaMode] = useState<ExportAlphaMode>('none')
@@ -189,13 +189,21 @@ export function ExportDialog({ open, onClose, onOpenRenderQueue }: ExportDialogP
   )
   const handleDynamicRangeChange = useCallback((next: ExportDynamicRange) => {
     userModifiedRef.current = true
+    if (next !== 'sdr') {
+      setSelectedDeliveryPresetId(null)
+      setAlphaMode('none')
+    }
     setDynamicRange(next)
   }, [])
 
-  const selectedDeliveryPreset = useMemo(
-    () => getDeliveryPreset(selectedDeliveryPresetId),
-    [selectedDeliveryPresetId],
-  )
+  const selectedDeliveryPreset = matchingDeliveryPreset(requestedDeliveryId, settings.codec, videoContainer)
+  const selectedDeliveryPresetId = selectedDeliveryPreset?.id ?? null
+  useEffect(() => {
+    if (requestedDeliveryId && !selectedDeliveryPresetId) {
+      setSelectedDeliveryPresetId(null)
+      setAlphaMode('none')
+    }
+  }, [requestedDeliveryId, selectedDeliveryPresetId])
   const activeNativeCodec = selectedDeliveryPreset?.nativeCodec
   const alphaSupported = useMemo(
     () =>
@@ -491,10 +499,7 @@ export function ExportDialog({ open, onClose, onOpenRenderQueue }: ExportDialogP
     const options = {
       ...master.startOptions,
       sequenceId: selectedSequenceId,
-      ...(hdr ? { hdr } : {}),
-      ...(activeNativeCodec ? { deliveryCodec: activeNativeCodec } : {}),
-      ...(effectiveAlphaMode !== 'none' ? { alphaMode: effectiveAlphaMode } : {}),
-      ...(selectedDeliveryPreset ? { audioCodec: selectedDeliveryPreset.defaultAudioCodec } : {}),
+      ...deliveryJobOverrides,
     }
     if ((await startExport(buildExtendedSettings(), options)) === 'declined') {
       setView('settings')

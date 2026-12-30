@@ -27,6 +27,8 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
 
+import { getMediaType } from '../utils/validation'
+import { mediaSelectionRange, supportsSourceMonitor } from './media-grid-actions'
 import { GRID_MIN_SIZE_PX, GRID_GAP_BY_SIZE } from './media-grid-constants'
 import {
   showMediaFilePicker,
@@ -65,6 +67,7 @@ const MediaGridBase = memo(function MediaGridBase({
   const allFilteredItems = useFilteredMediaItems()
   const filteredItems = items ?? allFilteredItems
   const filteredItemsRef = useRef(filteredItems)
+  const totalItems = useMediaLibraryStore((s) => s.mediaItems.length)
   const isLoading = useMediaLibraryStore((s) => s.isLoading)
   const selectedMediaIds = useMediaLibraryStore((s) => s.selectedMediaIds)
   const brokenMediaIds = useMediaLibraryStore((s) => s.brokenMediaIds)
@@ -100,28 +103,16 @@ const MediaGridBase = memo(function MediaGridBase({
       const mediaStore = useMediaLibraryStore.getState()
 
       if (event?.shiftKey && lastSelectedIdRef.current) {
-        const lastIndex = currentFilteredItems.findIndex(
-          (item) => item.id === lastSelectedIdRef.current,
-        )
-        const currentIndex = currentFilteredItems.findIndex((item) => item.id === mediaId)
-
-        if (lastIndex !== -1 && currentIndex !== -1) {
-          const startIndex = Math.min(lastIndex, currentIndex)
-          const endIndex = Math.max(lastIndex, currentIndex)
-          const rangeIds = currentFilteredItems
-            .slice(startIndex, endIndex + 1)
-            .map((item) => item.id)
-
-          if (event.ctrlKey || event.metaKey) {
-            const newSelection = [...new Set([...mediaStore.selectedMediaIds, ...rangeIds])]
-            mediaStore.setSelection({
-              mediaIds: newSelection,
-              compositionIds: mediaStore.selectedCompositionIds,
-            })
-          } else {
-            mediaStore.setSelection({ mediaIds: rangeIds, compositionIds: [] })
-          }
-        }
+        const anchor = lastSelectedIdRef.current
+        const range = mediaSelectionRange(currentFilteredItems, anchor, mediaId)
+        const additive = range.anchor === anchor && (event.ctrlKey || event.metaKey)
+        mediaStore.setSelection({
+          mediaIds: additive
+            ? [...new Set([...mediaStore.selectedMediaIds, ...range.mediaIds])]
+            : range.mediaIds,
+          compositionIds: additive ? mediaStore.selectedCompositionIds : [],
+        })
+        lastSelectedIdRef.current = range.anchor
       } else if (event?.ctrlKey || event?.metaKey) {
         mediaStore.toggleMediaSelection(mediaId)
         lastSelectedIdRef.current = mediaId
@@ -212,7 +203,9 @@ const MediaGridBase = memo(function MediaGridBase({
           media.id,
           {
             onSelect: (event: React.MouseEvent) => handleCardSelect(media.id, event),
-            onDoubleClick: () => setSourcePreviewMediaId(media.id),
+            onDoubleClick: supportsSourceMonitor(getMediaType(media.mimeType))
+              ? () => setSourcePreviewMediaId(media.id)
+              : undefined,
             onDelete: (mediaIds: string[]) => handleCardDelete(mediaIds),
             onRelink: () => {
               void handleRelink(media.id)
@@ -241,6 +234,21 @@ const MediaGridBase = memo(function MediaGridBase({
               </p>
             </div>
           </div>
+        </div>
+      ) : !items && filteredItems.length === 0 && totalItems > 0 ? (
+        <div className="flex flex-col items-center gap-3 px-3 py-12 text-center text-sm text-muted-foreground">
+          {t('media.grid.noMatches')}
+          <button
+            type="button"
+            className="rounded-md border border-border px-3 py-1.5 text-foreground hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            onClick={() => {
+              const store = useMediaLibraryStore.getState()
+              store.setSearchQuery('')
+              store.setFilterByType(null)
+            }}
+          >
+            {t('media.grid.clearFilters')}
+          </button>
         </div>
       ) : !items && filteredItems.length === 0 ? (
         <div className="flex items-center justify-center py-24">

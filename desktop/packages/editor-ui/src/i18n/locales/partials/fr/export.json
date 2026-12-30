@@ -166,6 +166,8 @@
       "mkv": "Conteneur flexible avec prise en charge avancée des sous-titres"
     },
     "preflight": {
+      "showAll": "Afficher toutes les vérifications",
+      "showLess": "Afficher moins de vérifications",
       "checking": "Vérification préalable de l’exportation…",
       "title": "Vérification préalable de l’exportation",
       "workerPath": "Moteur natif",

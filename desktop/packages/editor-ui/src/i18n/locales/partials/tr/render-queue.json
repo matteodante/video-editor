@@ -1,6 +1,7 @@
 {
   "export": {
     "renderQueue": {
+      "exportsLoadError": "Dışa aktarılan dosyalar yüklenemedi.",
       "title": "Render kuyruğu",
       "dialogTitle": "Dışa aktarmalar",
       "tabQueue": "Kuyruk",

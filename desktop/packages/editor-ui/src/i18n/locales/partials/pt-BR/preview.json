@@ -134,6 +134,26 @@
     "gizmo": {
       "sourceLayerFallback": "a camada de origem",
       "positionLinkedGuidance": "A posição está vinculada a {{source}}. Selecione {{source}} em Camadas para movê-la ou use o controle de vínculo de Posição para desvincular."
+    },
+    "scopes": {
+      "title": "Monitores de cor",
+      "select": "Monitor",
+      "close": "Fechar monitores de cor",
+      "waveform": "Forma de onda",
+      "parade": "Parada RGB",
+      "vectorscope": "Vetorscópio",
+      "histogram": "Histograma",
+      "error": "Erro",
+      "idle": "Em espera"
+    },
+    "path": {
+      "first": "Clique na prévia para colocar o primeiro ponto.",
+      "more_one": "Adicione mais {{count}} ponto para concluir.",
+      "more_other": "Adicione mais {{count}} pontos para concluir.",
+      "backspace": "Backspace remove o último ponto.",
+      "select": "Selecione um ponto para convertê-lo em canto ou ponto Bézier.",
+      "selected": "Ponto {{index}} selecionado",
+      "selectedCount": "Pontos selecionados: {{count}}"
     }
   }
 }

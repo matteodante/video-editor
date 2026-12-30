@@ -390,7 +390,6 @@
       "layer": "图层"
     },
     "markerPanel": {
-      "notFound": "未找到标记",
       "title": "标记",
       "frame": "帧",
       "time": "时间",
@@ -722,7 +721,6 @@
       "resetSoftness": "重置柔和度",
       "resetSpeed": "重置速度",
       "resetToZero": "重置为零",
-      "speedCurve": "曲线…",
       "softness": "柔和度",
       "speed": "速度",
       "motionBlur": "动态模糊",

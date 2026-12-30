@@ -3,6 +3,7 @@
     "dockPanel": "Panel andocken"
   },
   "common": {
+    "back": "Zurück",
     "save": "Speichern",
     "cancel": "Abbrechen",
     "delete": "Löschen",

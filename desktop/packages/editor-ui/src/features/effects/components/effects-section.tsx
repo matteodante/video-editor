@@ -1,6 +1,6 @@
-import { useCallback, useMemo, memo, useRef, useState, useEffect, type CSSProperties } from 'react'
+import { useCallback, useMemo, memo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { createPortal } from 'react-dom'
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { Sparkles, Plus, Eye, EyeOff, Search, X, Pin } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import type { TimelineItem } from '@/types/timeline'
@@ -111,31 +111,25 @@ export const EffectsSection = memo(function EffectsSection({
     [hiddenGpuEffectTypeSet],
   )
 
-  const effects = useMemo<ItemEffect[]>(
-    () => (visualItems[0]?.effects ?? []).filter((entry) => !isHiddenEffectEntry(entry)),
-    [isHiddenEffectEntry, visualItems],
+  // The plugin host draws its own cards, but the stack actions cover both kinds.
+  const stack = useMemo(
+    () => (visualItems[0]?.effects ?? []).filter(
+      (entry) => !hiddenGpuEffectTypeSet.has(entry.effect.gpuEffectType),
+    ),
+    [hiddenGpuEffectTypeSet, visualItems],
+  )
+  const effects = useMemo(
+    () => stack.filter((entry) => !isPluginEffectType(entry.effect.gpuEffectType)),
+    [stack],
   )
   const displayItem = visualItems[0] ?? null
   const keyframesByItemId = useKeyframesByItemId(itemIds)
 
   const getMappedEffectEntry = useCallback(
     (item: TimelineItem, displayEffectId: string): ItemEffect | null => {
-      const mapped = getMappedSelectionEffectEntry(
-        effects,
-        item.effects?.filter((entry) => !isHiddenEffectEntry(entry)),
-        displayEffectId,
-      )
-      if (mapped) return mapped
-      return (
-        item.effects?.find(
-          (entry) =>
-            entry.id === displayEffectId &&
-            entry.effect.type === 'gpu-effect' &&
-            isPluginEffectType(entry.effect.gpuEffectType),
-        ) ?? null
-      )
+      return getMappedSelectionEffectEntry(stack, item.effects, displayEffectId)
     },
-    [effects, isHiddenEffectEntry],
+    [stack],
   )
 
   const getKeyframeProperty = useCallback(
@@ -266,22 +260,16 @@ export const EffectsSection = memo(function EffectsSection({
 
   const handleToggle = useCallback(
     (effectId: string) => {
-      const entry =
-        effects.find((effect) => effect.id === effectId) ??
-        visualItems[0]?.effects?.find((effect) => effect.id === effectId)
+      const entry = stack.find((effect) => effect.id === effectId)
       if (entry) setEffectsEnabled([entry], !entry.enabled)
     },
-    [effects, setEffectsEnabled, visualItems],
+    [stack, setEffectsEnabled],
   )
 
-  const allEffectsEnabled = useMemo(
-    () => effects.length > 0 && effects.every((e) => e.enabled),
-    [effects],
-  )
-
+  const allEffectsEnabled = stack.length > 0 && stack.every((entry) => entry.enabled)
   const handleToggleAll = useCallback(() => {
-    setEffectsEnabled(effects, !allEffectsEnabled)
-  }, [allEffectsEnabled, effects, setEffectsEnabled])
+    setEffectsEnabled(stack, !allEffectsEnabled)
+  }, [allEffectsEnabled, stack, setEffectsEnabled])
 
   const handleMoveEffect = useCallback(
     (effectId: string, direction: -1 | 1) => {
@@ -326,12 +314,6 @@ export const EffectsSection = memo(function EffectsSection({
 
   const [pickerOpen, setPickerOpen] = useState(false)
   const [searchQuery, setSearchQuery] = useState('')
-  const triggerRef = useRef<HTMLButtonElement>(null)
-  const panelRef = useRef<HTMLDivElement>(null)
-  const searchInputRef = useRef<HTMLInputElement>(null)
-
-  const [panelStyle, setPanelStyle] = useState<CSSProperties>({})
-
   const userPresets = useUserPresetsStore((s) => s.presets)
   const loadUserPresets = useUserPresetsStore((s) => s.loadPresets)
   const removeUserPreset = useUserPresetsStore((s) => s.removePreset)
@@ -349,49 +331,14 @@ export const EffectsSection = memo(function EffectsSection({
     triggerPreviews()
     void loadUserPresets()
     setSearchQuery('')
-    if (triggerRef.current) {
-      const rect = triggerRef.current.getBoundingClientRect()
-      setPanelStyle({
-        position: 'fixed',
-        top: `${rect.bottom + 4}px`,
-        left: `${rect.left}px`,
-        width: `${rect.width}px`,
-      })
-    }
     setPickerOpen(true)
   }, [loadUserPresets, triggerPreviews])
 
   const closePicker = useCallback(() => {
     setPickerOpen(false)
     setSearchQuery('')
-    triggerRef.current?.blur()
+    setHoveredPickerKey(null)
   }, [])
-
-  useEffect(() => {
-    if (!pickerOpen) return
-    requestAnimationFrame(() => searchInputRef.current?.focus())
-  }, [pickerOpen])
-
-  useEffect(() => {
-    if (!pickerOpen) return
-    const handlePointerDown = (e: PointerEvent) => {
-      if (
-        panelRef.current?.contains(e.target as Node) ||
-        triggerRef.current?.contains(e.target as Node)
-      )
-        return
-      closePicker()
-    }
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') closePicker()
-    }
-    document.addEventListener('pointerdown', handlePointerDown)
-    document.addEventListener('keydown', handleKeyDown)
-    return () => {
-      document.removeEventListener('pointerdown', handlePointerDown)
-      document.removeEventListener('keydown', handleKeyDown)
-    }
-  }, [pickerOpen, closePicker])
 
   const filteredCategories = useMemo(() => {
     const visibleCategories =
@@ -419,10 +366,14 @@ export const EffectsSection = memo(function EffectsSection({
       hiddenGpuEffectTypeSet.size === 0
         ? EFFECT_PRESETS
         : EFFECT_PRESETS.filter((preset) => !hasHiddenGpuEffect(preset.effects))
-    if (!searchQuery.trim()) return visiblePresets
-    const q = searchQuery.toLowerCase()
-    return visiblePresets.filter((p) => p.name.toLowerCase().includes(q))
-  }, [hasHiddenGpuEffect, hiddenGpuEffectTypeSet, searchQuery])
+    const query = searchQuery.trim().toLocaleLowerCase()
+    return visiblePresets
+      .map((preset) => ({
+        ...preset,
+        name: t(`effects.builtInPresets.${preset.id}`, { defaultValue: preset.name }),
+      }))
+      .filter((preset) => preset.name.toLocaleLowerCase().includes(query))
+  }, [hasHiddenGpuEffect, hiddenGpuEffectTypeSet, searchQuery, t])
 
   const filteredUserPresets = useMemo(() => {
     const visibleUserPresets =
@@ -439,149 +390,143 @@ export const EffectsSection = memo(function EffectsSection({
 
   const addEffectControls = (
     <div className={isDock ? 'flex min-w-0 flex-1 gap-1' : 'pb-1.5 flex gap-1'}>
-      <Button
-        ref={triggerRef}
-        variant="outline"
-        size="sm"
-        className="flex-1 h-7 min-w-0 text-xs"
-        onClick={() => (pickerOpen ? closePicker() : openPicker())}
-      >
-        <Plus className="w-3 h-3 mr-1" />
-        <span className="truncate">{t('effects.section.addEffect')}</span>
-      </Button>
-      {pickerOpen &&
-        createPortal(
-          <div
-            ref={panelRef}
-            style={panelStyle}
-            className="z-50 rounded-md border bg-popover text-popover-foreground shadow-md animate-in fade-in-0 zoom-in-95 slide-in-from-top-2"
-          >
-            {/* Search input */}
-            <div className="p-1.5 border-b">
-              <div className="relative">
-                <Search className="absolute left-2 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted-foreground pointer-events-none" />
-                <input
-                  ref={searchInputRef}
-                  type="text"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder={t('effects.section.searchEffects')}
-                  className="w-full h-7 pl-7 pr-2 text-xs bg-transparent rounded-sm border border-input placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-                />
+      <Popover open={pickerOpen} onOpenChange={(open) => open ? openPicker() : closePicker()}>
+        <PopoverTrigger asChild>
+          <Button type="button" variant="outline" size="sm" className="flex-1 h-7 min-w-0 text-xs">
+            <Plus className="w-3 h-3 mr-1" />
+            <span className="truncate">{t('effects.section.addEffect')}</span>
+          </Button>
+        </PopoverTrigger>
+        <PopoverContent
+          align="start"
+          collisionPadding={8}
+          className="flex max-h-[var(--radix-popover-content-available-height)] w-[max(240px,var(--radix-popover-trigger-width))] max-w-[var(--radix-popover-content-available-width)] flex-col overflow-hidden p-0"
+        >
+          {/* Search input */}
+          <div className="p-1.5 border-b">
+            <div className="relative">
+              <Search className="absolute left-2 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted-foreground pointer-events-none" />
+              <input
+                aria-label={t('effects.section.searchEffects')}
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder={t('effects.section.searchEffects')}
+                className="w-full h-7 pl-7 pr-2 text-xs bg-transparent rounded-sm border border-input placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+              />
+            </div>
+          </div>
+
+          {/* Scrollable effect list */}
+          <div className="min-h-0 max-h-[420px] overflow-y-auto overflow-x-hidden p-1">
+            {/* GPU Shader Effects */}
+            {filteredCategories.map(({ category, effects: catEffects }, index) => (
+              <div key={category}>
+                {index > 0 && <div className="-mx-1 my-1 h-px bg-muted" />}
+                <div className="px-2 py-1 text-xs font-medium text-muted-foreground">
+                  {getEffectCategoryLabel(t, category)}
+                </div>
+                {catEffects.map((def) => (
+                  <button
+                    key={def.id}
+                    type="button"
+                    className="relative flex w-full cursor-default select-none items-center gap-2 rounded-sm px-2 py-1.5 text-xs outline-none hover:bg-accent hover:text-accent-foreground"
+                    onMouseEnter={() => setHoveredPickerKey(def.id)}
+                    onMouseLeave={() => setHoveredPickerKey((k) => (k === def.id ? null : k))}
+                    onClick={() => {
+                      handleAddGpuEffect(def.id)
+                      closePicker()
+                    }}
+                  >
+                    <EffectThumbnail
+                      effectId={def.id}
+                      active={hoveredPickerKey === def.id}
+                      className="w-8 h-5 rounded-sm flex-shrink-0"
+                    />
+                    {getEffectDefinitionName(t, def)}
+                  </button>
+                ))}
               </div>
-            </div>
+            ))}
 
-            {/* Scrollable effect list */}
-            <div className="max-h-[420px] overflow-y-auto overflow-x-hidden p-1">
-              {/* GPU Shader Effects */}
-              {filteredCategories.map(({ category, effects: catEffects }, index) => (
-                <div key={category}>
-                  {index > 0 && <div className="-mx-1 my-1 h-px bg-muted" />}
-                  <div className="px-2 py-1 text-xs font-medium text-muted-foreground">
-                    {getEffectCategoryLabel(t, category)}
-                  </div>
-                  {catEffects.map((def) => (
+            {filteredPresets.length > 0 && (
+              <>
+                {filteredCategories.length > 0 && <div className="-mx-1 my-1 h-px bg-muted" />}
+                <div className="px-2 py-1 text-xs font-medium text-muted-foreground">
+                  {t('effects.section.presets')}
+                </div>
+                {filteredPresets.map((preset) => (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    className="relative flex w-full cursor-default select-none items-center gap-2 rounded-sm px-2 py-1.5 text-xs outline-none hover:bg-accent hover:text-accent-foreground"
+                    onMouseEnter={() => setHoveredPickerKey(`preset:${preset.id}`)}
+                    onMouseLeave={() =>
+                      setHoveredPickerKey((k) => (k === `preset:${preset.id}` ? null : k))
+                    }
+                    onClick={() => {
+                      handleApplyPreset(preset.id)
+                      closePicker()
+                    }}
+                  >
+                    <EffectThumbnail
+                      effects={preset.effects}
+                      active={hoveredPickerKey === `preset:${preset.id}`}
+                      className="w-8 h-5 rounded-sm flex-shrink-0"
+                    />
+                    {preset.name}
+                  </button>
+                ))}
+              </>
+            )}
+
+            {filteredUserPresets.length > 0 && (
+              <>
+                {(filteredCategories.length > 0 || filteredPresets.length > 0) && (
+                  <div className="-mx-1 my-1 h-px bg-muted" />
+                )}
+                <div className="px-2 py-1 text-xs font-medium text-muted-foreground">
+                  {t('effects.section.myPresets')}
+                </div>
+                {filteredUserPresets.map((preset) => (
+                  <div key={preset.id} className="group relative flex items-center">
                     <button
-                      key={def.id}
                       type="button"
-                      className="relative flex w-full cursor-default select-none items-center gap-2 rounded-sm px-2 py-1.5 text-xs outline-none hover:bg-accent hover:text-accent-foreground"
-                      onMouseEnter={() => setHoveredPickerKey(def.id)}
-                      onMouseLeave={() => setHoveredPickerKey((k) => (k === def.id ? null : k))}
+                      className="relative flex w-full cursor-default select-none items-center gap-2 rounded-sm px-2 py-1.5 pr-7 text-xs outline-none hover:bg-accent hover:text-accent-foreground"
                       onClick={() => {
-                        handleAddGpuEffect(def.id)
+                        handleApplyUserPreset(preset.id)
                         closePicker()
                       }}
                     >
-                      <EffectThumbnail
-                        effectId={def.id}
-                        active={hoveredPickerKey === def.id}
-                        className="w-8 h-5 rounded-sm flex-shrink-0"
-                      />
-                      {getEffectDefinitionName(t, def)}
+                      <span className="w-8 h-5 rounded-sm bg-muted flex-shrink-0" />
+                      <span className="truncate">{preset.name}</span>
                     </button>
-                  ))}
-                </div>
-              ))}
-
-              {filteredPresets.length > 0 && (
-                <>
-                  {filteredCategories.length > 0 && <div className="-mx-1 my-1 h-px bg-muted" />}
-                  <div className="px-2 py-1 text-xs font-medium text-muted-foreground">
-                    {t('effects.section.presets')}
-                  </div>
-                  {filteredPresets.map((preset) => (
                     <button
-                      key={preset.id}
                       type="button"
-                      className="relative flex w-full cursor-default select-none items-center gap-2 rounded-sm px-2 py-1.5 text-xs outline-none hover:bg-accent hover:text-accent-foreground"
-                      onMouseEnter={() => setHoveredPickerKey(`preset:${preset.id}`)}
-                      onMouseLeave={() =>
-                        setHoveredPickerKey((k) => (k === `preset:${preset.id}` ? null : k))
-                      }
-                      onClick={() => {
-                        handleApplyPreset(preset.id)
-                        closePicker()
+                      className="absolute right-1.5 hidden h-4 w-4 items-center justify-center rounded-sm text-muted-foreground hover:text-destructive group-hover:flex"
+                      onClick={(event) => {
+                        event.stopPropagation()
+                        void removeUserPreset(preset.id)
                       }}
+                      title={t('effects.section.deletePreset')}
                     >
-                      <EffectThumbnail
-                        effects={preset.effects}
-                        active={hoveredPickerKey === `preset:${preset.id}`}
-                        className="w-8 h-5 rounded-sm flex-shrink-0"
-                      />
-                      {preset.name}
+                      <X className="h-3 w-3" />
                     </button>
-                  ))}
-                </>
-              )}
-
-              {filteredUserPresets.length > 0 && (
-                <>
-                  {(filteredCategories.length > 0 || filteredPresets.length > 0) && (
-                    <div className="-mx-1 my-1 h-px bg-muted" />
-                  )}
-                  <div className="px-2 py-1 text-xs font-medium text-muted-foreground">
-                    {t('effects.section.myPresets')}
                   </div>
-                  {filteredUserPresets.map((preset) => (
-                    <div key={preset.id} className="group relative flex items-center">
-                      <button
-                        type="button"
-                        className="relative flex w-full cursor-default select-none items-center gap-2 rounded-sm px-2 py-1.5 pr-7 text-xs outline-none hover:bg-accent hover:text-accent-foreground"
-                        onClick={() => {
-                          handleApplyUserPreset(preset.id)
-                          closePicker()
-                        }}
-                      >
-                        <span className="w-8 h-5 rounded-sm bg-muted flex-shrink-0" />
-                        <span className="truncate">{preset.name}</span>
-                      </button>
-                      <button
-                        type="button"
-                        className="absolute right-1.5 hidden h-4 w-4 items-center justify-center rounded-sm text-muted-foreground hover:text-destructive group-hover:flex"
-                        onClick={(event) => {
-                          event.stopPropagation()
-                          void removeUserPreset(preset.id)
-                        }}
-                        title={t('effects.section.deletePreset')}
-                      >
-                        <X className="h-3 w-3" />
-                      </button>
-                    </div>
-                  ))}
-                </>
-              )}
+                ))}
+              </>
+            )}
 
-              {/* No results */}
-              {!hasResults && (
-                <div className="px-2 py-4 text-xs text-muted-foreground text-center">
-                  {t('effects.section.noEffectsFound')}
-                </div>
-              )}
-            </div>
-          </div>,
-          document.body,
-        )}
-      {effects.length > 0 && (
+            {/* No results */}
+            {!hasResults && (
+              <div className="px-2 py-4 text-xs text-muted-foreground text-center">
+                {t('effects.section.noEffectsFound')}
+              </div>
+            )}
+          </div>
+        </PopoverContent>
+      </Popover>
+      {stack.length > 0 && (
         <Button
           variant="outline"
           size="sm"
@@ -632,7 +577,7 @@ export const EffectsSection = memo(function EffectsSection({
       {items[0] && (
         <OfxEffectsHost
           itemId={items[0].id}
-          effects={items[0].effects ?? []}
+          effects={stack}
           onParamChange={handleGpuParamChange}
           onToggleEnabled={handleToggle}
           onApplyWasmPlugin={handleApplyWasmPlugin}
@@ -875,7 +820,7 @@ export const EffectsSection = memo(function EffectsSection({
     </div>
   )
 
-  const emptyState = effects.length === 0 && (
+  const emptyState = stack.length === 0 && (
     <div className="px-2 py-3 text-xs text-muted-foreground text-center">
       {t('effects.section.emptyState')}
     </div>
@@ -886,7 +831,7 @@ export const EffectsSection = memo(function EffectsSection({
   if (isDock) {
     return (
       <section
-        className="flex h-full min-h-0 flex-col overflow-hidden"
+        className="flex h-full min-h-0 flex-col overflow-hidden [--property-label-width:72px]"
         data-testid="effects-section-dock"
       >
         <div className="flex h-8 shrink-0 items-center gap-2 border-b border-border/70 px-2">

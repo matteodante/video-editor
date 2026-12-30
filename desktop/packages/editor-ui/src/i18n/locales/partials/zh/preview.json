@@ -134,6 +134,26 @@
     "gizmo": {
       "sourceLayerFallback": "源图层",
       "positionLinkedGuidance": "位置已链接到 {{source}}。请在“图层”中选择 {{source}} 来移动它，或使用“位置”的链接控件取消链接。"
+    },
+    "scopes": {
+      "title": "颜色示波器",
+      "select": "示波器",
+      "close": "关闭颜色示波器",
+      "waveform": "波形图",
+      "parade": "RGB 分量图",
+      "vectorscope": "矢量示波器",
+      "histogram": "直方图",
+      "error": "错误",
+      "idle": "空闲"
+    },
+    "path": {
+      "first": "单击预览以放置第一个点。",
+      "more_one": "再添加 {{count}} 个点即可完成。",
+      "more_other": "再添加 {{count}} 个点即可完成。",
+      "backspace": "按退格键删除最后一个点。",
+      "select": "选择一个点，将其转换为角点或贝塞尔点。",
+      "selected": "已选择第 {{index}} 个点",
+      "selectedCount": "已选点数：{{count}}"
     }
   }
 }

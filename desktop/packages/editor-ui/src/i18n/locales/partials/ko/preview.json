@@ -134,6 +134,26 @@
     "gizmo": {
       "sourceLayerFallback": "원본 레이어",
       "positionLinkedGuidance": "위치가 {{source}}에 연결되어 있습니다. 이동하려면 레이어에서 {{source}}을(를) 선택하거나 위치의 링크 컨트롤로 연결을 해제하세요."
+    },
+    "scopes": {
+      "title": "색상 스코프",
+      "select": "스코프",
+      "close": "색상 스코프 닫기",
+      "waveform": "파형",
+      "parade": "RGB 퍼레이드",
+      "vectorscope": "벡터스코프",
+      "histogram": "히스토그램",
+      "error": "오류",
+      "idle": "대기 중"
+    },
+    "path": {
+      "first": "미리 보기를 클릭하여 첫 점을 배치하세요.",
+      "more_one": "완료하려면 점을 {{count}}개 더 추가하세요.",
+      "more_other": "완료하려면 점을 {{count}}개 더 추가하세요.",
+      "backspace": "Backspace로 마지막 점을 삭제합니다.",
+      "select": "점을 선택하여 모서리 또는 베지어 점으로 변환하세요.",
+      "selected": "{{index}}번 점 선택됨",
+      "selectedCount": "선택한 점: {{count}}개"
     }
   }
 }

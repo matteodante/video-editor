@@ -1,6 +1,7 @@
 {
   "export": {
     "renderQueue": {
+      "exportsLoadError": "Não foi possível carregar os arquivos exportados.",
       "title": "Fila de renderização",
       "dialogTitle": "Exportações",
       "tabQueue": "Fila",

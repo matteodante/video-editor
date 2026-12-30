@@ -108,12 +108,18 @@ interface MarqueeRect {
 
 const MARQUEE_DRAG_THRESHOLD = 4
 
+function dialogOpen(): boolean {
+  return Boolean(document.querySelector(
+    'dialog[open], :is([role="dialog"], [role="alertdialog"], [aria-modal="true"]):not([data-state="closed"], [hidden], [aria-hidden="true"])',
+  ))
+}
+
 export function ProjectList({ onEditProject, onImportProject }: ProjectListProps) {
   const { t } = useTranslation()
   const [localSearchQuery, setLocalSearchQuery] = useState('')
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
   const [anchorId, setAnchorId] = useState<string | null>(null)
-  const [showBulkDeleteDialog, setShowBulkDeleteDialog] = useState(false)
+  const [deleteTargets, setDeleteTargets] = useState<string[]>([])
   const [isBulkDeleting, setIsBulkDeleting] = useState(false)
 
   const containerRef = useRef<HTMLDivElement>(null)
@@ -162,15 +168,17 @@ export function ProjectList({ onEditProject, onImportProject }: ProjectListProps
     })
   }, [filteredProjects])
 
+  const searchTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  useEffect(() => () => clearTimeout(searchTimer.current), [])
+
   const handleSearchChange = (value: string) => {
     setLocalSearchQuery(value)
-    const timeoutId = setTimeout(() => {
-      setSearchQuery(value)
-    }, 300)
-    return () => clearTimeout(timeoutId)
+    clearTimeout(searchTimer.current)
+    searchTimer.current = setTimeout(() => setSearchQuery(value), 300)
   }
 
   const handleClearFilters = () => {
+    clearTimeout(searchTimer.current)
     setLocalSearchQuery('')
     clearFilters()
   }
@@ -227,12 +235,7 @@ export function ProjectList({ onEditProject, onImportProject }: ProjectListProps
     const isMarqueeBlocked = (target: EventTarget | null): boolean => {
       if (!(target instanceof Element)) return true
       if (target.closest(INTERACTIVE_SELECTOR)) return true
-      if (
-        document.querySelector(
-          '[role="dialog"][data-state="open"], [role="alertdialog"][data-state="open"]',
-        )
-      )
-        return true
+      if (dialogOpen()) return true
       if (target.closest('[data-no-marquee]')) return true
       return false
     }
@@ -314,7 +317,7 @@ export function ProjectList({ onEditProject, onImportProject }: ProjectListProps
       const inInput =
         target &&
         (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)
-      if (inInput) return
+      if (inInput || e.defaultPrevented || deleteTargets.length || isBulkDeleting || dialogOpen()) return
 
       if (e.key === 'Escape' && selectedIds.size > 0) {
         clearSelection()
@@ -323,7 +326,7 @@ export function ProjectList({ onEditProject, onImportProject }: ProjectListProps
 
       if ((e.key === 'Delete' || e.key === 'Backspace') && selectedIds.size > 0) {
         e.preventDefault()
-        setShowBulkDeleteDialog(true)
+        setDeleteTargets([...selectedIds])
         return
       }
 
@@ -334,15 +337,15 @@ export function ProjectList({ onEditProject, onImportProject }: ProjectListProps
     }
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [selectedIds.size, filteredProjects, clearSelection])
+  }, [selectedIds, filteredProjects, clearSelection, deleteTargets, isBulkDeleting])
 
   const handleConfirmBulkDelete = async () => {
     setIsBulkDeleting(true)
-    const ids = Array.from(selectedIds)
+    const ids = deleteTargets
     const results = await Promise.all(ids.map((id) => deleteProject(id, false)))
     const failures = results.filter((r) => !r.success)
     setIsBulkDeleting(false)
-    setShowBulkDeleteDialog(false)
+    setDeleteTargets([])
     clearSelection()
 
     if (failures.length === 0) {
@@ -438,7 +441,7 @@ export function ProjectList({ onEditProject, onImportProject }: ProjectListProps
           />
 
           {/* Clear Filters */}
-          {hasActiveFilters && (
+          {(hasActiveFilters || localSearchQuery) && (
             <Button variant="ghost" size="sm" onClick={handleClearFilters}>
               <X className="w-4 h-4 mr-2" />
               {t('projects.list.clearFilters')}
@@ -461,7 +464,7 @@ export function ProjectList({ onEditProject, onImportProject }: ProjectListProps
                 variant="destructive"
                 size="sm"
                 className="gap-2"
-                onClick={() => setShowBulkDeleteDialog(true)}
+                onClick={() => setDeleteTargets([...selectedIds])}
               >
                 <Trash2 className="w-4 h-4" />
                 {t('projects.list.deleteN', { count: selectionCount })}
@@ -559,12 +562,12 @@ export function ProjectList({ onEditProject, onImportProject }: ProjectListProps
       )}
 
       {/* Bulk delete confirm */}
-      <AlertDialog open={showBulkDeleteDialog} onOpenChange={setShowBulkDeleteDialog}>
+      <AlertDialog open={deleteTargets.length > 0} onOpenChange={(open) => { if (!open) setDeleteTargets([]) }}>
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle className="flex items-center gap-2">
               <AlertTriangle className="h-5 w-5 text-destructive" />
-              {t('projects.list.bulkDeleteTitle', { count: selectionCount })}
+              {t('projects.list.bulkDeleteTitle', { count: deleteTargets.length })}
             </AlertDialogTitle>
             <AlertDialogDescription>
               {t('projects.list.bulkDeleteDescription')}
@@ -579,7 +582,7 @@ export function ProjectList({ onEditProject, onImportProject }: ProjectListProps
             >
               {isBulkDeleting
                 ? t('common.deleting')
-                : t('projects.list.deleteN', { count: selectionCount })}
+                : t('projects.list.deleteN', { count: deleteTargets.length })}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

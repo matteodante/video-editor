@@ -24,6 +24,17 @@
     "modifiedFromDefaults": "Von Standardwerten geändert",
     "resetParameterToDefault": "{{parameter}} auf Standard zurücksetzen"
   },
+  "builtInPresets": {
+    "trigger-wave-layer": "Impulswellen-Ebene",
+    "crt": "Röhrenbildschirm",
+    "retro-tv": "Retro-Fernsehen",
+    "vintage": "Vintage",
+    "noir": "Film noir",
+    "cold": "Kalt",
+    "warm": "Warm",
+    "dramatic": "Dramatisch",
+    "faded": "Verblasst"
+  },
   "section": {
     "addEffect": "Effekt hinzufügen",
     "disableAll": "Alle deaktivieren",

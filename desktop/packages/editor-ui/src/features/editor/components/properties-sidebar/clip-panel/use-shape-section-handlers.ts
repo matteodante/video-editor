@@ -95,33 +95,31 @@ export function useShapeSectionHandlers({
     [updateShapeItems, clearPreview],
   )
 
-  const handleStrokeWidthLiveChange = useCallback(
+  const strokeWidthChanges = useCallback(
     (value: number) => {
       const strokeWidth = Math.max(MIN_ENABLED_STROKE_WIDTH, value)
-      const previews: Record<string, { strokeWidth: number; strokeColor?: string }> = {}
-      itemIds.forEach((id) => {
-        if (!sharedValues?.strokeColor) {
-          previews[id] = { strokeWidth, strokeColor: DEFAULT_STROKE_COLOR }
-        } else {
-          previews[id] = { strokeWidth }
-        }
-      })
+      return shapeItems.map(({ id, strokeColor }) => ({
+        id,
+        updates: strokeColor ? { strokeWidth } : { strokeWidth, strokeColor: DEFAULT_STROKE_COLOR },
+      }))
+    },
+    [shapeItems],
+  )
+
+  const handleStrokeWidthLiveChange = useCallback(
+    (value: number) => {
+      const previews = Object.fromEntries(strokeWidthChanges(value).map(({ id, updates }) => [id, updates]))
       setPropertiesPreviewNew(previews)
     },
-    [itemIds, setPropertiesPreviewNew, sharedValues?.strokeColor],
+    [strokeWidthChanges, setPropertiesPreviewNew],
   )
 
   const handleStrokeWidthChange = useCallback(
     (value: number) => {
-      const strokeWidth = Math.max(MIN_ENABLED_STROKE_WIDTH, value)
-      if (!sharedValues?.strokeColor) {
-        updateShapeItems({ strokeWidth, strokeColor: DEFAULT_STROKE_COLOR })
-      } else {
-        updateShapeItems({ strokeWidth })
-      }
+      updateItems(strokeWidthChanges(value))
       queueMicrotask(() => clearPreview())
     },
-    [updateShapeItems, clearPreview, sharedValues?.strokeColor],
+    [strokeWidthChanges, clearPreview],
   )
 
   const handleFillEnabledChange = useCallback(
@@ -221,20 +219,17 @@ export function useShapeSectionHandlers({
 
   const handleStrokeEnabledChange = useCallback(
     (enabled: boolean) => {
-      updateShapeItems({
-        strokeEnabled: enabled,
-        ...(enabled
-          ? {
-              strokeColor: sharedValues?.strokeColor || DEFAULT_STROKE_COLOR,
-              strokeWidth:
-                typeof sharedValues?.strokeWidth === 'number' && sharedValues.strokeWidth > 0
-                  ? Math.max(MIN_ENABLED_STROKE_WIDTH, sharedValues.strokeWidth)
-                  : 4,
-            }
-          : {}),
-      })
+      if (!enabled) return updateShapeItems({ strokeEnabled: false })
+      updateItems(shapeItems.map(({ id, strokeWidth, strokeColor }) => ({
+        id,
+        updates: {
+          strokeEnabled: true,
+          strokeColor: strokeColor || DEFAULT_STROKE_COLOR,
+          strokeWidth: strokeWidth && strokeWidth > 0 ? Math.max(MIN_ENABLED_STROKE_WIDTH, strokeWidth) : 4,
+        },
+      })))
     },
-    [sharedValues?.strokeColor, sharedValues?.strokeWidth, updateShapeItems],
+    [shapeItems, updateShapeItems],
   )
 
   const handleStrokeMiterLimitLiveChange = useCallback(

@@ -51,6 +51,7 @@ function CompositionDurationInput({
     <NumberInput
       data-testid="composition-duration"
       aria-label={t('editor.canvasPanel.compositionDuration')}
+      className="flex-1 min-w-0!"
       {...(inSeconds
         ? { value: durationInFrames / fps, min: 1 / fps, step: 0.1, unit: 's' }
         : { value: durationInFrames, min: 1, step: 1, unit: 'fr' })}
@@ -146,7 +147,7 @@ export function CompositionSettingsSection({ compositionId }: { compositionId: s
           </div>
         </PropertyRow>
 
-        <PropertyRow label={t('editor.canvasPanel.compositionDuration')}>
+        <PropertyRow layout={hasOwnLength ? 'field' : 'inline'} label={t('editor.canvasPanel.compositionDuration')}>
           {hasOwnLength ? (
             <CompositionDurationInput
               compositionId={compositionId}
@@ -168,7 +169,7 @@ export function CompositionSettingsSection({ compositionId }: { compositionId: s
           </p>
         )}
 
-        <PropertyRow label={t('editor.canvasPanel.timecode')}>
+        <PropertyRow layout="inline" label={t('editor.canvasPanel.timecode')}>
           <span className="text-xs tabular-nums text-muted-foreground">
             {formatTimecodeCompact(durationInFrames, fps)}
           </span>

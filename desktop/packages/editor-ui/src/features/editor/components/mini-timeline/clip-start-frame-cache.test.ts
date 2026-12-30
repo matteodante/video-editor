@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { computeFilmstripCanvasTiles } from '@/features/timeline/components/clip-filmstrip/filmstrip-canvas-geometry'
 import {
   clearClipStartFrameCache,
+  clipStartFrameRange,
   getExactClipStartFrameUrl,
   pickFallbackStartFrameIndex,
   resolveClipStartTileTimestamp,
@@ -22,12 +23,50 @@ describe('clip start frame tile timestamp (#4)', () => {
     const url = await getExactClipStartFrameUrl('media-1', '/tmp/clip.mp4', 0.84, 10)
     expect(url).toBe('file:///cache/frame_850.png')
     expect(extractFilmstrip).toHaveBeenCalledTimes(1)
-    expect(extractFilmstrip).toHaveBeenCalledWith('media-1', '/tmp/clip.mp4', [0.85], 160, 90)
+    expect(extractFilmstrip).toHaveBeenCalledWith(expect.stringMatching(/^media-1-/), '/tmp/clip.mp4', [0.85], 160, 90)
 
     // Subsequent call for the same quantized start hits cache without re-extracting
     const cached = await getExactClipStartFrameUrl('media-1', '/tmp/clip.mp4', 0.84, 10)
     expect(cached).toBe('file:///cache/frame_850.png')
     expect(extractFilmstrip).toHaveBeenCalledTimes(1)
+  })
+
+  it('separates concurrent relinks and revisions in the native directory and memory cache', async () => {
+    const extractFilmstrip = vi.fn(async (key: string) => [{ url: `file:///${key}/frame.png` }])
+    vi.stubGlobal('window', { editorHost: { media: { extractFilmstrip } } })
+    const load = (path: string, revision = '') =>
+      getExactClipStartFrameUrl('same-id', path, 0.23, 3, 0.24, revision)
+    const [old, relinked] = await Promise.all([load('first.mp4'), load('second.mp4')])
+    expect(old).not.toEqual(relinked)
+    expect(await load('second.mp4')).toBe(relinked)
+    expect(await load('second.mp4', 'updated')).not.toBe(relinked)
+    expect(extractFilmstrip).toHaveBeenCalledTimes(3)
+    expect(extractFilmstrip).toHaveBeenCalledWith(expect.any(String), 'second.mp4', [0.23], 160, 90)
+  })
+
+  it('keeps single-frame and near-EOF requests in the half-open mounted range', () => {
+    expect(resolveClipStartTileTimestamp(1.217, 8, 1.25)).toBe(1.217)
+    expect(resolveClipStartTileTimestamp(1.217, 8, 1.234)).toBe(1.217)
+    expect(resolveClipStartTileTimestamp(1.217, 8, 1.251)).toBe(1.25)
+    expect(resolveClipStartTileTimestamp(4.995, 5, 5)).toBe(4.995)
+  })
+
+  it('maps reverse, speed curves, and fractional source offsets like the timeline', () => {
+    const clip = {
+      id: 'clip', type: 'video', label: '', trackName: 'V1', from: 0, durationInFrames: 30,
+      sourceStart: 60, sourceDuration: 600, sourceFps: 60, trimStartFrames: 0,
+    } as const
+    const reverse = clipStartFrameRange({ ...clip, isReversed: true, sourceEnd: 181 }, 30, 10, 60)
+    expect(reverse.startSeconds).toBeCloseTo(3)
+    expect(reverse.clipEndSeconds).toBeCloseTo(181 / 60)
+    expect(clipStartFrameRange({ ...clip, isReversed: true, speed: 2 }, 30, 10, 60)
+      .startSeconds).toBeCloseTo(3 - 1 / 60)
+    const curve = clipStartFrameRange({
+      ...clip, sourceFrameOffset: { num: 1, den: 2 },
+      speedCurve: { keys: [{ frame: 0, speed: 1 }, { frame: 30, speed: 3 }] },
+    }, 30, 10, 60)
+    expect(curve.startSeconds).toBeCloseTo(1 + 1 / 120)
+    expect(curve.clipEndSeconds).toBeCloseTo(3 + 1 / 120)
   })
 
   it('clamps start time safely below EOF and never rounds down before trimmed start', () => {

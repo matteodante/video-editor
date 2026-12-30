@@ -145,7 +145,8 @@
       "moreColorsTitle": "Plus de couleurs",
       "findColor": "Trouver des scènes dans cette couleur ({{percent}} % de la médiathèque)",
       "findSimilar": "Trouver des scènes avec une palette similaire",
-      "pickedSwatch": "Échantillon choisi"
+      "pickedSwatch": "Échantillon choisi",
+      "noneIndexed": "Aucune palette indexée"
     },
     "scene": {
       "previewAndDragHint": "Cliquez pour prévisualiser dans le moniteur source - faites glisser pour ajouter à la timeline"

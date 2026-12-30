@@ -77,7 +77,7 @@ const TextMotionSlotRow = memo(function TextMotionSlotRow({
       {showHeading ? (
         <PropertyGroupHeader>{t(`textMotion.slots.${slot}`)}</PropertyGroupHeader>
       ) : null}
-      <div className="grid grid-cols-4 gap-1">
+      <div className="grid grid-cols-2 gap-1">
         {presets.map((preset) => {
           const label = t(preset.labelKey)
           const isActive = effect?.presetId === preset.id
@@ -90,13 +90,13 @@ const TextMotionSlotRow = memo(function TextMotionSlotRow({
               title={label}
               onClick={() => (isActive ? onRemove(slot) : onApply(slot, preset))}
               className={cn(
-                'relative truncate rounded-md border px-1 py-1.5 text-[10px] leading-tight',
+                'relative min-w-0 rounded-md border px-1 py-1.5 text-[10px] leading-tight',
                 isActive
                   ? 'border-primary/60 bg-secondary/40 pr-4 text-foreground'
                   : 'border-border/60 text-muted-foreground hover:border-border hover:bg-secondary/40 hover:text-foreground',
               )}
             >
-              {label}
+              <span className="line-clamp-2">{label}</span>
               {isActive && (
                 <X className="absolute right-1 top-1/2 h-2.5 w-2.5 -translate-y-1/2 text-muted-foreground" />
               )}

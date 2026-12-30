@@ -118,7 +118,9 @@
       "loadingSubtitle": "미디어를 준비하는 중…",
       "loadingTitle": "미디어를 불러오는 중…",
       "importButton": "미디어 가져오기",
-      "folderDropUnsupported": "폴더는 아직 지원되지 않습니다. 미디어 파일을 직접 놓으세요."
+      "folderDropUnsupported": "폴더는 아직 지원되지 않습니다. 미디어 파일을 직접 놓으세요.",
+      "noMatches": "일치하는 미디어가 없습니다",
+      "clearFilters": "필터 지우기"
     },
     "info": {
       "codec": "코덱",
@@ -361,6 +363,11 @@
       },
       "openInSource": "소스 모니터에서 열기",
       "showOriginal": "원본 보기"
+    },
+    "palette": {
+      "dominant_one": "주요 색상 팔레트({{count}}색)",
+      "dominant_other": "주요 색상 팔레트({{count}}색)",
+      "search": "이 색상으로 검색"
     }
   }
 }

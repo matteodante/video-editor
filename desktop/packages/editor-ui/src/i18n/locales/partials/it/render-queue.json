@@ -1,6 +1,7 @@
 {
   "export": {
     "renderQueue": {
+      "exportsLoadError": "Impossibile caricare i file esportati.",
       "title": "Coda di rendering",
       "dialogTitle": "Esportazioni",
       "tabQueue": "Coda di rendering",

@@ -134,6 +134,26 @@
     "gizmo": {
       "sourceLayerFallback": "the source layer",
       "positionLinkedGuidance": "Position is linked to {{source}}. Select {{source}} in Layers to move it, or use Position's link control to unlink."
+    },
+    "scopes": {
+      "title": "Color scopes",
+      "select": "Scope",
+      "close": "Close color scopes",
+      "waveform": "Waveform",
+      "parade": "RGB Parade",
+      "vectorscope": "Vectorscope",
+      "histogram": "Histogram",
+      "error": "Error",
+      "idle": "Idle"
+    },
+    "path": {
+      "first": "Click in the preview to place your first point.",
+      "more_one": "Add {{count}} more point to finish.",
+      "more_other": "Add {{count}} more points to finish.",
+      "backspace": "Backspace removes the last point.",
+      "select": "Select a point to convert it to a corner or Bézier point.",
+      "selected": "Point {{index}} selected",
+      "selectedCount": "Selected points: {{count}}"
     }
   }
 }

@@ -145,6 +145,16 @@ describe('render-queue-enqueue', () => {
     ])
     expect(specs[0]?.sidecarSrtPath).toBe('/ws/exports/project-4.srt')
     expect(specs[0]?.sidecarSrtContent).toContain('Hello')
+
+    existingDisk.clear()
+    existingDisk.add('/ws/exports/project.srt')
+    const paired = await prepareNativeQueueSpecs(
+      [baseJob, { ...baseJob, id: 'other', fileName: 'project.mov' }], [], workspace, statPaths,
+    )
+    expect(paired.map(({ outPath, sidecarSrtPath, overwrite }) => [outPath, sidecarSrtPath, overwrite])).toEqual([
+      ['/ws/exports/project-2.mp4', '/ws/exports/project-2.srt', false],
+      ['/ws/exports/project-3.mov', '/ws/exports/project-3.srt', false],
+    ])
   })
 
   it('enforces shadow-piece verification on the render queue path', async () => {

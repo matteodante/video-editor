@@ -145,7 +145,8 @@
       "moreColorsTitle": "더 많은 색상",
       "findColor": "이 색상의 장면 찾기(라이브러리의 {{percent}}%)",
       "findSimilar": "비슷한 팔레트의 장면 찾기",
-      "pickedSwatch": "선택한 색상"
+      "pickedSwatch": "선택한 색상",
+      "noneIndexed": "인덱스된 팔레트 없음"
     },
     "scene": {
       "previewAndDragHint": "클릭하여 소스 모니터에서 미리보기 - 드래그하여 타임라인에 추가"

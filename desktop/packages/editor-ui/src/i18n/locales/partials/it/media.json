@@ -118,7 +118,9 @@
       "loadingSubtitle": "Caricamento sottotitoli",
       "loadingTitle": "Caricamento media…",
       "importButton": "Importa media",
-      "folderDropUnsupported": "Le cartelle non sono ancora supportate. Trascina direttamente i file multimediali."
+      "folderDropUnsupported": "Le cartelle non sono ancora supportate. Trascina direttamente i file multimediali.",
+      "noMatches": "Nessun file corrispondente",
+      "clearFilters": "Rimuovi filtri"
     },
     "info": {
       "codec": "Codec",
@@ -361,6 +363,11 @@
       },
       "openInSource": "Apri nel monitor sorgente",
       "showOriginal": "Mostra originale"
+    },
+    "palette": {
+      "dominant_one": "Palette dominante ({{count}} colore)",
+      "dominant_other": "Palette dominante ({{count}} colori)",
+      "search": "Cerca per questo colore"
     }
   }
 }

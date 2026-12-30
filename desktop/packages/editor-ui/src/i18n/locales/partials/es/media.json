@@ -118,7 +118,9 @@
       "loadingSubtitle": "Preparando tus medios…",
       "loadingTitle": "Cargando medios…",
       "importButton": "Importar medios",
-      "folderDropUnsupported": "Las carpetas aún no son compatibles. Suelta archivos multimedia directamente."
+      "folderDropUnsupported": "Las carpetas aún no son compatibles. Suelta archivos multimedia directamente.",
+      "noMatches": "No hay medios que coincidan",
+      "clearFilters": "Borrar filtros"
     },
     "info": {
       "codec": "Códec",
@@ -361,6 +363,11 @@
       },
       "openInSource": "Abrir en el monitor de origen",
       "showOriginal": "Mostrar original"
+    },
+    "palette": {
+      "dominant_one": "Paleta dominante ({{count}} color)",
+      "dominant_other": "Paleta dominante ({{count}} colores)",
+      "search": "Buscar por este color"
     }
   }
 }

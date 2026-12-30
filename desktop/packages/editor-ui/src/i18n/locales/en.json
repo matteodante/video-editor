@@ -3,6 +3,7 @@
     "dockPanel": "Dock panel"
   },
   "common": {
+    "back": "Back",
     "save": "Save",
     "cancel": "Cancel",
     "delete": "Delete",

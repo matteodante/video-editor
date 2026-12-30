@@ -134,6 +134,26 @@
     "gizmo": {
       "sourceLayerFallback": "die Quellebene",
       "positionLinkedGuidance": "Die Position ist mit {{source}} verknüpft. Wähle {{source}} unter „Ebenen“ aus, um sie zu bewegen, oder löse die Verknüpfung über die Positionsverknüpfung."
+    },
+    "scopes": {
+      "title": "Farbmessgeräte",
+      "select": "Messgerät",
+      "close": "Farbmessgeräte schließen",
+      "waveform": "Wellenform",
+      "parade": "RGB-Parade",
+      "vectorscope": "Vektorskop",
+      "histogram": "Histogramm",
+      "error": "Fehler",
+      "idle": "Inaktiv"
+    },
+    "path": {
+      "first": "Klicke in die Vorschau, um den ersten Punkt zu setzen.",
+      "more_one": "Zum Beenden noch {{count}} Punkt hinzufügen.",
+      "more_other": "Zum Beenden noch {{count}} Punkte hinzufügen.",
+      "backspace": "Die Rücktaste entfernt den letzten Punkt.",
+      "select": "Wähle einen Punkt aus, um ihn in einen Eck- oder Bézierpunkt umzuwandeln.",
+      "selected": "Punkt {{index}} ausgewählt",
+      "selectedCount": "Ausgewählte Punkte: {{count}}"
     }
   }
 }

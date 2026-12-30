@@ -24,6 +24,17 @@
     "modifiedFromDefaults": "Modified from defaults",
     "resetParameterToDefault": "Reset {{parameter}} to default"
   },
+  "builtInPresets": {
+    "trigger-wave-layer": "Trigger Wave Layer",
+    "crt": "CRT",
+    "retro-tv": "Retro TV",
+    "vintage": "Vintage",
+    "noir": "Noir",
+    "cold": "Cold",
+    "warm": "Warm",
+    "dramatic": "Dramatic",
+    "faded": "Faded"
+  },
   "section": {
     "addEffect": "Add Effect",
     "disableAll": "Disable All",

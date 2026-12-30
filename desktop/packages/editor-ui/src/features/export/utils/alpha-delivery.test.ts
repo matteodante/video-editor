@@ -3,6 +3,7 @@ import {
   DELIVERY_PRESETS,
   codecSupportsAlpha,
   getDeliveryPreset,
+  matchingDeliveryPreset,
   isDeliveryPresetId,
   isImageSequenceCodec,
   resolveDeliveryAudioCodec,
@@ -30,6 +31,12 @@ describe('alpha-delivery presets and helpers', () => {
       expect(resolveDeliveryOutputExtension(preset.nativeCodec)).toBe(preset.outputExtension)
       expect(resolveDeliveryAudioCodec(preset.nativeCodec)).toBe(preset.defaultAudioCodec)
     }
+  })
+
+  it('drops the export dialog delivery codec after an incompatible manual change', () => {
+    expect(matchingDeliveryPreset('openexr-32f', 'prores', 'mov')?.nativeCodec).toBe('exr_32f')
+    expect(matchingDeliveryPreset('openexr-32f', 'prores', 'mp4')).toBeNull()
+    expect(matchingDeliveryPreset('av1-delivery', 'h265', 'mp4')).toBeNull()
   })
 
   it('distinguishes alpha-capable codecs and image sequences accurately', () => {

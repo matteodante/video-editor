@@ -390,7 +390,6 @@
       "layer": "Layer"
     },
     "markerPanel": {
-      "notFound": "Marker not found",
       "title": "Marker",
       "frame": "Frame",
       "time": "Time",
@@ -722,7 +721,6 @@
       "resetSoftness": "Reset Softness",
       "resetSpeed": "Reset Speed",
       "resetToZero": "Reset to zero",
-      "speedCurve": "Curve…",
       "softness": "Softness",
       "speed": "Speed",
       "motionBlur": "Motion blur",

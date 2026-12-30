@@ -40,7 +40,10 @@ export function LocalInferenceStatusPill() {
 
   const sizeLabel =
     summary && summary.loadingPhase === 'downloading' && summary.totalEstimatedBytes > 0
-      ? `${formatBytes(summary.loadedBytes)} of ${formatBytes(summary.totalEstimatedBytes)}`
+      ? t('transcription.download.loadedProgress', {
+          loaded: formatBytes(summary.loadedBytes),
+          total: formatBytes(summary.totalEstimatedBytes),
+        })
       : summary
         ? formatEstimatedBytes(summary.totalEstimatedBytes)
         : null

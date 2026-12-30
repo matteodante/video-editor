@@ -59,6 +59,7 @@
       "canUndo": "Puoi annullare per qualche secondo."
     },
     "card": {
+      "actions": "Azioni per {{name}}",
       "openInEditor": "Apri nell'editor",
       "editSettings": "Modifica impostazioni",
       "duplicate": "Duplica",

@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next'
 import { memo, useState } from 'react'
 import { Film, MoreVertical, Plus, X } from 'lucide-react'
 import { cn } from '@/shared/ui/cn'
@@ -34,6 +35,7 @@ import {
 } from '../stores/actions/composition-actions'
 
 export const SequenceTabs = memo(function SequenceTabs() {
+  const { t } = useTranslation()
   const topLevelSequenceIds = useSequencesStore((s) => s.topLevelSequenceIds)
   const compositionById = useCompositionsStore((s) => s.compositionById)
   const breadcrumbs = useCompositionNavigationStore((s) => s.breadcrumbs)
@@ -63,7 +65,7 @@ export const SequenceTabs = memo(function SequenceTabs() {
         )}
       >
         <Film className="h-3 w-3" />
-        Main
+        {t('timeline.sequenceTabs.main')}
       </button>
 
       {tabs.map((comp) => {
@@ -102,7 +104,7 @@ export const SequenceTabs = memo(function SequenceTabs() {
               <DropdownMenuTrigger asChild>
                 <button
                   type="button"
-                  aria-label="Sequence options"
+                  aria-label={t('timeline.sequenceTabs.options')}
                   className="opacity-0 group-hover:opacity-100 data-[state=open]:opacity-100 rounded p-0.5 hover:bg-accent transition-opacity cursor-pointer"
                 >
                   <MoreVertical className="h-3 w-3" />
@@ -114,24 +116,24 @@ export const SequenceTabs = memo(function SequenceTabs() {
                 onCloseAutoFocus={onCloseAutoFocus}
               >
                 <DropdownMenuItem onSelect={() => afterMenu(() => setEditingId(comp.id))}>
-                  Rename
+                  {t('timeline.sequenceTabs.rename')}
                 </DropdownMenuItem>
                 <DropdownMenuItem onSelect={() => closeSequenceTab(comp.id)}>
-                  Close tab
+                  {t('timeline.sequenceTabs.close')}
                 </DropdownMenuItem>
                 <DropdownMenuSeparator />
                 <DropdownMenuItem
                   className="text-destructive focus:text-destructive"
                   onSelect={() => setDeleteTarget({ id: comp.id, name: comp.name })}
                 >
-                  Delete sequence
+                  {t('timeline.sequenceTabs.delete')}
                 </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
 
             <button
               type="button"
-              aria-label="Close tab"
+              aria-label={t('timeline.sequenceTabs.close')}
               onClick={() => closeSequenceTab(comp.id)}
               className="opacity-0 group-hover:opacity-100 rounded p-0.5 hover:bg-accent transition-opacity cursor-pointer"
             >
@@ -143,8 +145,8 @@ export const SequenceTabs = memo(function SequenceTabs() {
 
       <button
         type="button"
-        aria-label="New sequence"
-        title="New sequence"
+        aria-label={t('timeline.sequenceTabs.new')}
+        title={t('timeline.sequenceTabs.new')}
         onClick={() => createSequence()}
         className="ml-0.5 flex items-center rounded-md p-1 text-muted-foreground hover:text-foreground hover:bg-accent/50 transition-colors cursor-pointer"
       >
@@ -154,14 +156,14 @@ export const SequenceTabs = memo(function SequenceTabs() {
       <AlertDialog open={deleteTarget !== null} onOpenChange={(o) => !o && setDeleteTarget(null)}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Delete sequence</AlertDialogTitle>
+            <AlertDialogTitle>{t('timeline.sequenceTabs.delete')}</AlertDialogTitle>
             <AlertDialogDescription>
-              Delete sequence &ldquo;{deleteTarget?.name}&rdquo;? Any clips that reference it will
-              also be removed. This can be undone.
+              {t('timeline.sequenceTabs.confirm', { name: deleteTarget?.name })}{' '}
+              {t('timeline.sequenceTabs.removedClips')}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogCancel>{t('common.cancel')}</AlertDialogCancel>
             <AlertDialogAction
               className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
               onClick={() => {
@@ -169,7 +171,7 @@ export const SequenceTabs = memo(function SequenceTabs() {
                 setDeleteTarget(null)
               }}
             >
-              Delete
+              {t('common.delete')}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

@@ -491,6 +491,32 @@
       "sequence": "Sekans",
       "compound": "Bileşik",
       "compoundClip": "Bileşik Klip"
+    },
+    "sequenceTabs": {
+      "main": "Ana",
+      "options": "Sekans seçenekleri",
+      "rename": "Yeniden adlandır",
+      "close": "Sekmeyi kapat",
+      "delete": "Sekansı sil",
+      "new": "Yeni sekans",
+      "confirm": "“{{name}}” sekansı silinsin mi?",
+      "removedClips": "Bu sekansa başvuran klipler de kaldırılacak. Bu işlem geri alınabilir."
+    },
+    "propertyFilter": {
+      "label": "Özellik filtresi",
+      "all": "Tüm özellikler",
+      "animated": "Animasyonlu özellikler"
+    },
+    "staticClip": {
+      "text": "Metin",
+      "emptyText": "Boş metin",
+      "subtitles": "Altyazılar",
+      "cues_one": "Altyazılar ({{count}} bölüm)",
+      "cues_other": "Altyazılar ({{count}} bölüm)",
+      "adjustment": "Ayar katmanı",
+      "effects_one": "{{count}} efekt",
+      "effects_other": "{{count}} efekt",
+      "noEffects": "Efekt yok"
     }
   }
 }

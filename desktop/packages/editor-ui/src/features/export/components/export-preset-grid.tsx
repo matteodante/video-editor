@@ -118,7 +118,7 @@ export function ExportPresetGrid({
           </div>
         )}
       </div>
-      <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3" data-testid="export-preset-grid">
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,150px),1fr))] gap-1.5" data-testid="export-preset-grid">
         {visiblePresets.map((preset) => {
           const isActive = activePresetId === preset.id
           return (
@@ -127,7 +127,7 @@ export function ExportPresetGrid({
               type="button"
               onClick={() => onApplyPreset(preset)}
               aria-pressed={isActive}
-              className={`truncate rounded-md border px-2.5 py-1.5 text-left text-xs font-medium transition-colors ${
+              className={`min-w-0 whitespace-normal [overflow-wrap:anywhere] rounded-md border px-2 py-1.5 text-left text-xs font-medium transition-colors ${
                 isActive
                   ? 'border-primary bg-primary/10 text-foreground'
                   : 'border-border bg-muted/20 text-muted-foreground hover:border-primary/50 hover:text-foreground'

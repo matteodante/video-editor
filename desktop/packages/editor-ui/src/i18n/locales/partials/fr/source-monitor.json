@@ -4,7 +4,29 @@
       "viewer": {
         "unavailable": "La lecture vidéo native n'est pas disponible",
         "openFailed": "Impossible d'ouvrir ce clip pour la lecture"
-      }
+      },
+      "title": "Source : {{name}}",
+      "close": "Fermer le moniteur source",
+      "videoDestination": "Destination vidéo",
+      "audioDestination": "Destination audio",
+      "auto": "Auto",
+      "createOnEdit": "Créer au montage",
+      "videoPatch": "Affectation de la vidéo source",
+      "audioPatch": "Affectation de l’audio source",
+      "on": "Activée",
+      "off": "Désactivée",
+      "playRange": "Lire de l’entrée à la sortie",
+      "markIn": "Marquer l’entrée (I)",
+      "markOut": "Marquer la sortie (O)",
+      "clear": "Effacer l’entrée et la sortie (Alt+X)",
+      "insert": "Insérer (,)",
+      "overwrite": "Écraser (.)",
+      "start": "Aller au début (Début)",
+      "prev": "Image précédente (Flèche gauche)",
+      "play": "Lecture (Espace)",
+      "pause": "Pause (Espace)",
+      "next": "Image suivante (Flèche droite)",
+      "end": "Aller à la fin (Fin)"
     }
   }
 }

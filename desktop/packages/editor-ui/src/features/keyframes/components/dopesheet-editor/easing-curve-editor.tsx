@@ -398,6 +398,7 @@ function SliderRow({
   onDragEnd?: () => void
 }) {
   const [draft, setDraft] = useState<string | null>(null)
+  const cancelingRef = useRef(false)
   const pointerDraggingRef = useRef(false)
   const onDragEndRef = useRef(onDragEnd)
   onDragEndRef.current = onDragEnd
@@ -447,14 +448,18 @@ function SliderRow({
         data-bwignore="true"
         value={draft ?? value.toFixed(decimals)}
         onChange={(event) => setDraft(event.target.value)}
-        onBlur={commitDraft}
+        onBlur={() => {
+          if (!cancelingRef.current) commitDraft()
+          cancelingRef.current = false
+        }}
         onKeyDown={(event) => {
           if (event.key === 'Enter') {
             event.preventDefault()
-            commitDraft()
             event.currentTarget.blur()
           }
           if (event.key === 'Escape') {
+            event.stopPropagation()
+            cancelingRef.current = true
             setDraft(null)
             event.currentTarget.blur()
           }

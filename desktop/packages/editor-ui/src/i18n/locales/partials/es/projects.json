@@ -59,6 +59,7 @@
       "canUndo": "Puedes deshacer esto durante los próximos segundos."
     },
     "card": {
+      "actions": "Acciones para {{name}}",
       "openInEditor": "Abrir en el editor",
       "editSettings": "Editar ajustes",
       "duplicate": "Duplicar",

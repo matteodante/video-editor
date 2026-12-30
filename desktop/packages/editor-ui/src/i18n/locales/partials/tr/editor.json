@@ -390,7 +390,6 @@
       "layer": "Katman"
     },
     "markerPanel": {
-      "notFound": "İşaretçi bulunamadı",
       "title": "İşaretçi",
       "frame": "Kare",
       "time": "Zaman",
@@ -722,7 +721,6 @@
       "resetSoftness": "Yumuşaklığı sıfırla",
       "resetSpeed": "Hızı sıfırla",
       "resetToZero": "Sıfıra ayarla",
-      "speedCurve": "Eğri…",
       "softness": "Yumuşaklık",
       "speed": "Hız",
       "motionBlur": "Hareket bulanıklığı",

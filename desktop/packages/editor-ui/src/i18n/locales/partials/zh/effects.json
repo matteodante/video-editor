@@ -24,6 +24,17 @@
     "modifiedFromDefaults": "已修改默认值",
     "resetParameterToDefault": "将 {{parameter}} 重置为默认值"
   },
+  "builtInPresets": {
+    "trigger-wave-layer": "脉冲波图层",
+    "crt": "显像管",
+    "retro-tv": "复古电视",
+    "vintage": "怀旧",
+    "noir": "黑色电影",
+    "cold": "冷色",
+    "warm": "暖色",
+    "dramatic": "戏剧感",
+    "faded": "褪色"
+  },
   "section": {
     "addEffect": "添加效果",
     "disableAll": "全部禁用",

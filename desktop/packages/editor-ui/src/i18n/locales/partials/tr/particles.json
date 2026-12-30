@@ -1,5 +1,6 @@
 {
   "particles": {
+    "enable": "Parçacıkları etkinleştir",
     "title": "3B GPU Parçacıkları",
     "maxCountBadge": "maks. {{count}}",
     "presets": {

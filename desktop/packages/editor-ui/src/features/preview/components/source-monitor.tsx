@@ -66,6 +66,7 @@ import {
 import {
   useMediaLibraryStore,
   getMediaType,
+  supportsSourceMonitor,
   setMediaDragData,
   clearMediaDragData,
 } from '@/features/preview/deps/media-library'
@@ -147,7 +148,10 @@ function SourcePatchDestinationPicker({
   options: TimelineTrack[]
   onSelectTrack: (trackId: string | null) => void
 }) {
-  const kindLabel = kind === 'video' ? 'Video' : 'Audio'
+  const { t } = useTranslation()
+  const destination = t(
+    kind === 'video' ? 'editor.sourceMonitor.videoDestination' : 'editor.sourceMonitor.audioDestination',
+  )
 
   return (
     <DropdownMenu>
@@ -159,7 +163,7 @@ function SourcePatchDestinationPicker({
             'h-6 min-w-15 justify-between gap-1 px-1.5 font-mono text-[10px]',
             !selectedTrackId && 'text-muted-foreground',
           )}
-          aria-label={`Choose ${kindLabel.toLowerCase()} source patch destination`}
+          aria-label={destination}
         >
           <span className="truncate">{label}</span>
           <ChevronDown className="h-3 w-3 shrink-0 opacity-70" />
@@ -167,7 +171,7 @@ function SourcePatchDestinationPicker({
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" className="w-40">
         <DropdownMenuLabel className="font-mono text-[10px] uppercase tracking-normal">
-          {kindLabel} destination
+          {destination}
         </DropdownMenuLabel>
         <DropdownMenuItem
           className={cn(
@@ -176,7 +180,7 @@ function SourcePatchDestinationPicker({
           )}
           onSelect={() => onSelectTrack(null)}
         >
-          Auto
+          {t('editor.sourceMonitor.auto')}
         </DropdownMenuItem>
         <DropdownMenuSeparator />
         {options.length > 0 ? (
@@ -194,7 +198,7 @@ function SourcePatchDestinationPicker({
           ))
         ) : (
           <DropdownMenuItem disabled className="font-mono text-xs">
-            Create on edit
+            {t('editor.sourceMonitor.createOnEdit')}
           </DropdownMenuItem>
         )}
       </DropdownMenuContent>
@@ -235,7 +239,7 @@ const SourceMonitorContent = memo(function SourceMonitorContent({
   const mediaType = media ? getMediaType(media.mimeType) : 'unknown'
 
   useEffect(() => {
-    if (!interactive) return
+    if (!interactive || !supportsSourceMonitor(mediaType)) return
     useSourcePlayerStore.getState().setCurrentMediaId(mediaId)
     return () => {
       if (useEditorStore.getState().sourcePreviewMediaId === mediaId) {
@@ -243,16 +247,16 @@ const SourceMonitorContent = memo(function SourceMonitorContent({
       }
       useSourcePlayerStore.getState().releaseCurrentMediaId(mediaId)
     }
-  }, [interactive, mediaId])
+  }, [interactive, mediaId, mediaType])
 
   useEffect(() => {
-    if (!media) {
-      onClose?.()
-    }
-  }, [media, onClose])
+    if (supportsSourceMonitor(mediaType)) return
+    if (interactive) useSourcePlayerStore.getState().releaseCurrentMediaId(mediaId)
+    onClose?.()
+  }, [interactive, mediaId, mediaType, onClose])
 
   useEffect(() => {
-    if (mediaType === 'video' || mediaType === 'unknown') return
+    if (mediaType === 'video' || !supportsSourceMonitor(mediaType)) return
     let cancelled = false
     setBlobStatus('loading')
     resolveMediaUrl(mediaId)
@@ -277,7 +281,7 @@ const SourceMonitorContent = memo(function SourceMonitorContent({
     }
   }, [mediaId, mediaType])
 
-  if (!media || mediaType === 'unknown' || mediaType === 'gltf') return null
+  if (!media || !supportsSourceMonitor(mediaType)) return null
 
   const fps = media.fps || 30
   const mediaWidth = media.width || 640
@@ -869,13 +873,13 @@ function SourceMonitorInner({
           style={{ height: EDITOR_LAYOUT_CSS_VALUES.previewSplitHeaderHeight }}
         >
           <span className="text-xs text-muted-foreground truncate">
-            Source: {fileName}
+            {t('editor.sourceMonitor.title', { name: fileName })}
             {openSubclipName ? ` / ${openSubclipName}` : ''}
           </span>
           <button
             onClick={onClose}
             className="p-1 rounded hover:bg-muted transition-colors shrink-0"
-            aria-label="Close source monitor"
+            aria-label={t('editor.sourceMonitor.close')}
           >
             <X className="w-3.5 h-3.5 text-muted-foreground" />
           </button>
@@ -1506,20 +1510,17 @@ function SourcePlaybackControls({
   ])
 
   const videoDestinationLabel =
-    selectedVideoTrack?.name ?? patchTargetPreview.videoTargetName ?? 'Auto'
+    selectedVideoTrack?.name ?? patchTargetPreview.videoTargetName ?? t('editor.sourceMonitor.auto')
   const audioDestinationLabel =
-    selectedAudioTrack?.name ?? patchTargetPreview.audioTargetName ?? 'Auto'
+    selectedAudioTrack?.name ?? patchTargetPreview.audioTargetName ?? t('editor.sourceMonitor.auto')
 
-  const videoPatchTooltip = patchTargetPreview.videoTargetName
-    ? `Video Source Patch On -> ${patchTargetPreview.videoTargetName}`
-    : sourcePatchVideoEnabled
-      ? 'Video Source Patch On'
-      : 'Video Source Patch Off'
-  const audioPatchTooltip = patchTargetPreview.audioTargetName
-    ? `Audio Source Patch On -> ${patchTargetPreview.audioTargetName}`
-    : sourcePatchAudioEnabled
-      ? 'Audio Source Patch On'
-      : 'Audio Source Patch Off'
+  const patchHint = (enabled: boolean, target: string | null) =>
+    enabled ? target ?? t('editor.sourceMonitor.on') : t('editor.sourceMonitor.off')
+  const videoPatch = t('editor.sourceMonitor.videoPatch')
+  const audioPatch = t('editor.sourceMonitor.audioPatch')
+  const videoPatchTooltip = `${videoPatch} · ${patchHint(sourcePatchVideoEnabled, patchTargetPreview.videoTargetName)}`
+  const audioPatchTooltip = `${audioPatch} · ${patchHint(sourcePatchAudioEnabled, patchTargetPreview.audioTargetName)}`
+  const playLabel = t(playing ? 'editor.sourceMonitor.pause' : 'editor.sourceMonitor.play')
 
   return (
     <div className="@container flex flex-col shrink-0">
@@ -1578,12 +1579,12 @@ function SourcePlaybackControls({
                   }}
                   disabled={inPoint === null && outPoint === null}
                   onClick={handleReplaySegment}
-                  aria-label="Play In to Out"
+                  aria-label={t('editor.sourceMonitor.playRange')}
                 >
                   <Repeat className="w-3 h-3" />
                 </Button>
               </TooltipTrigger>
-              <TooltipContent side="top">Play In to Out</TooltipContent>
+              <TooltipContent side="top">{t('editor.sourceMonitor.playRange')}</TooltipContent>
             </Tooltip>
             <Tooltip>
               <TooltipTrigger asChild>
@@ -1595,12 +1596,12 @@ function SourcePlaybackControls({
                     height: EDITOR_LAYOUT_CSS_VALUES.toolbarButtonSize,
                   }}
                   onClick={handleMarkIn}
-                  aria-label="Mark In (I)"
+                  aria-label={t('editor.sourceMonitor.markIn')}
                 >
                   <ArrowLeftToLine className="w-3 h-3" />
                 </Button>
               </TooltipTrigger>
-              <TooltipContent side="top">Mark In (I)</TooltipContent>
+              <TooltipContent side="top">{t('editor.sourceMonitor.markIn')}</TooltipContent>
             </Tooltip>
             <Tooltip>
               <TooltipTrigger asChild>
@@ -1612,12 +1613,12 @@ function SourcePlaybackControls({
                     height: EDITOR_LAYOUT_CSS_VALUES.toolbarButtonSize,
                   }}
                   onClick={handleMarkOut}
-                  aria-label="Mark Out (O)"
+                  aria-label={t('editor.sourceMonitor.markOut')}
                 >
                   <ArrowRightToLine className="w-3 h-3" />
                 </Button>
               </TooltipTrigger>
-              <TooltipContent side="top">Mark Out (O)</TooltipContent>
+              <TooltipContent side="top">{t('editor.sourceMonitor.markOut')}</TooltipContent>
             </Tooltip>
             <Tooltip>
               <TooltipTrigger asChild>
@@ -1657,12 +1658,12 @@ function SourcePlaybackControls({
                     height: EDITOR_LAYOUT_CSS_VALUES.toolbarButtonSize,
                   }}
                   onClick={handleClearIO}
-                  aria-label="Clear In/Out (Alt+X)"
+                  aria-label={t('editor.sourceMonitor.clear')}
                 >
                   <XCircle className="w-3 h-3" />
                 </Button>
               </TooltipTrigger>
-              <TooltipContent side="top">Clear In/Out (Alt+X)</TooltipContent>
+              <TooltipContent side="top">{t('editor.sourceMonitor.clear')}</TooltipContent>
             </Tooltip>
             <div className="w-px h-4 bg-border mx-0.5" />
             <Tooltip>
@@ -1675,12 +1676,12 @@ function SourcePlaybackControls({
                     height: EDITOR_LAYOUT_CSS_VALUES.toolbarButtonSize,
                   }}
                   onClick={() => performInsertEdit()}
-                  aria-label="Insert (,)"
+                  aria-label={t('editor.sourceMonitor.insert')}
                 >
                   <ArrowDownToLine className="w-3.5 h-3.5" />
                 </Button>
               </TooltipTrigger>
-              <TooltipContent side="top">Insert (,)</TooltipContent>
+              <TooltipContent side="top">{t('editor.sourceMonitor.insert')}</TooltipContent>
             </Tooltip>
             <Tooltip>
               <TooltipTrigger asChild>
@@ -1692,12 +1693,12 @@ function SourcePlaybackControls({
                     height: EDITOR_LAYOUT_CSS_VALUES.toolbarButtonSize,
                   }}
                   onClick={() => performOverwriteEdit()}
-                  aria-label="Overwrite (.)"
+                  aria-label={t('editor.sourceMonitor.overwrite')}
                 >
                   <Replace className="w-3.5 h-3.5" />
                 </Button>
               </TooltipTrigger>
-              <TooltipContent side="top">Overwrite (.)</TooltipContent>
+              <TooltipContent side="top">{t('editor.sourceMonitor.overwrite')}</TooltipContent>
             </Tooltip>
           </div>
         )}
@@ -1712,6 +1713,7 @@ function SourcePlaybackControls({
           <button
             type="button"
             data-testid="source-monitor-time"
+            aria-label={t(showFrames ? 'preview.timecode.switchToTimecode' : 'preview.timecode.switchToFrames')}
             className="inline-flex items-center gap-1.5 bg-transparent p-0 font-mono text-[11px] tabular-nums text-left transition-colors select-none text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring rounded-sm shrink-0"
             onClick={() => setShowFrames((prev) => !prev)}
           >
@@ -1737,12 +1739,12 @@ function SourcePlaybackControls({
                   height: EDITOR_LAYOUT_CSS_VALUES.toolbarButtonSize,
                 }}
                 onClick={handleGoToStart}
-                aria-label="Go to start (Home)"
+                aria-label={t('editor.sourceMonitor.start')}
               >
                 <SkipBack className="w-3.5 h-3.5" />
               </Button>
             </TooltipTrigger>
-            <TooltipContent side="top">Go to start (Home)</TooltipContent>
+            <TooltipContent side="top">{t('editor.sourceMonitor.start')}</TooltipContent>
           </Tooltip>
           <Tooltip>
             <TooltipTrigger asChild>
@@ -1754,12 +1756,12 @@ function SourcePlaybackControls({
                   height: EDITOR_LAYOUT_CSS_VALUES.toolbarButtonSize,
                 }}
                 onClick={handleStepBack}
-                aria-label="Previous frame (Left Arrow)"
+                aria-label={t('editor.sourceMonitor.prev')}
               >
                 <ChevronLeft className="w-3.5 h-3.5" />
               </Button>
             </TooltipTrigger>
-            <TooltipContent side="top">Previous frame (Left Arrow)</TooltipContent>
+            <TooltipContent side="top">{t('editor.sourceMonitor.prev')}</TooltipContent>
           </Tooltip>
           <Tooltip>
             <TooltipTrigger asChild>
@@ -1770,7 +1772,7 @@ function SourcePlaybackControls({
                   height: EDITOR_LAYOUT_CSS_VALUES.toolbarButtonSize,
                 }}
                 onClick={togglePlayback}
-                aria-label={playing ? 'Pause (Space)' : 'Play (Space)'}
+                aria-label={playLabel}
               >
                 {playing ? (
                   <Pause className="w-3.5 h-3.5" />
@@ -1779,7 +1781,7 @@ function SourcePlaybackControls({
                 )}
               </Button>
             </TooltipTrigger>
-            <TooltipContent side="top">{playing ? 'Pause' : 'Play'} (Space)</TooltipContent>
+            <TooltipContent side="top">{playLabel}</TooltipContent>
           </Tooltip>
           <Tooltip>
             <TooltipTrigger asChild>
@@ -1791,12 +1793,12 @@ function SourcePlaybackControls({
                   height: EDITOR_LAYOUT_CSS_VALUES.toolbarButtonSize,
                 }}
                 onClick={handleStepForward}
-                aria-label="Next frame (Right Arrow)"
+                aria-label={t('editor.sourceMonitor.next')}
               >
                 <ChevronRight className="w-3.5 h-3.5" />
               </Button>
             </TooltipTrigger>
-            <TooltipContent side="top">Next frame (Right Arrow)</TooltipContent>
+            <TooltipContent side="top">{t('editor.sourceMonitor.next')}</TooltipContent>
           </Tooltip>
           <Tooltip>
             <TooltipTrigger asChild>
@@ -1808,12 +1810,12 @@ function SourcePlaybackControls({
                   height: EDITOR_LAYOUT_CSS_VALUES.toolbarButtonSize,
                 }}
                 onClick={handleGoToEnd}
-                aria-label="Go to end (End)"
+                aria-label={t('editor.sourceMonitor.end')}
               >
                 <SkipForward className="w-3.5 h-3.5" />
               </Button>
             </TooltipTrigger>
-            <TooltipContent side="top">Go to end (End)</TooltipContent>
+            <TooltipContent side="top">{t('editor.sourceMonitor.end')}</TooltipContent>
           </Tooltip>
         </div>
 
@@ -1832,11 +1834,7 @@ function SourcePlaybackControls({
                           : ''
                       }`}
                       onClick={toggleSourcePatchVideoEnabled}
-                      aria-label={
-                        sourcePatchVideoEnabled
-                          ? 'Disable video source patch target'
-                          : 'Enable video source patch target'
-                      }
+                      aria-label={videoPatch}
                       aria-pressed={sourcePatchVideoEnabled}
                     >
                       V
@@ -1862,11 +1860,7 @@ function SourcePlaybackControls({
                           : ''
                       }`}
                       onClick={toggleSourcePatchAudioEnabled}
-                      aria-label={
-                        sourcePatchAudioEnabled
-                          ? 'Disable audio source patch target'
-                          : 'Enable audio source patch target'
-                      }
+                      aria-label={audioPatch}
                       aria-pressed={sourcePatchAudioEnabled}
                     >
                       A

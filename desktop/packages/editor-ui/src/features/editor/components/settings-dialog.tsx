@@ -323,7 +323,7 @@ async function regenerateProjectThumbnails(
   for (const media of mediaItems) {
     try {
       const blob = await mediaLibraryService.getMediaFile(media.id)
-      if (!blob) continue
+      if (!blob) throw new Error('Media file unavailable')
 
       const file = new File([blob], media.fileName, { type: media.mimeType })
       const thumbnailBlob = await generateThumbnail(file)
@@ -649,7 +649,7 @@ export function SettingsDialog({ open, onOpenChange }: SettingsDialogProps) {
                                 max={30}
                                 step={5}
                               />
-                              <span className="text-xs text-muted-foreground w-6">
+                              <span className="text-xs text-muted-foreground w-auto shrink-0 whitespace-nowrap">
                                 {t('settings.general.intervalMinutes', { count: autoSaveInterval })}
                               </span>
                             </div>

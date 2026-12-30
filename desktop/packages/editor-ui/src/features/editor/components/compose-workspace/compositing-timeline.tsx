@@ -1753,17 +1753,17 @@ const CompositingTimelineCore = memo(function CompositingTimelineCore({
                     onValueChange={(value) => setPropertyFilter(value as 'all' | 'keyframed')}
                   >
                     <SelectTrigger
-                      aria-label="Property filter"
+                      aria-label={t('timeline.propertyFilter.label')}
                       className="h-5 w-24 min-w-0 gap-1 bg-background px-1.5 text-[9px] font-normal normal-case tracking-normal text-muted-foreground"
                     >
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
                       <SelectItem value="all" className="text-[10px]">
-                        All properties
+                        {t('timeline.propertyFilter.all')}
                       </SelectItem>
                       <SelectItem value="keyframed" className="text-[10px]">
-                        Animated properties
+                        {t('timeline.propertyFilter.animated')}
                       </SelectItem>
                     </SelectContent>
                   </Select>
@@ -1800,7 +1800,7 @@ const CompositingTimelineCore = memo(function CompositingTimelineCore({
               <div
                 data-testid="motion-ruler-viewport"
                 data-motion-viewport-surface
-                className="relative min-w-0 flex-1 touch-none cursor-ew-resize overflow-x-clip overflow-y-visible"
+                className="@container relative min-w-0 flex-1 touch-none cursor-ew-resize overflow-x-clip overflow-y-visible"
                 style={{ height: RULER_HEIGHT }}
               >
                 <div
@@ -1814,18 +1814,25 @@ const CompositingTimelineCore = memo(function CompositingTimelineCore({
                   onPointerCancel={endPlayheadScrub}
                 >
                   {Array.from({ length: RULER_DIVISIONS + 1 }, (_, index) => {
+                    const last = index === RULER_DIVISIONS
+                    // Keep the ruler on the same grid as the lanes during live zoom.
+                    const density = index === 0 || last ? '' : index === 5
+                      ? '@min-[520px]:hidden @min-[1000px]:block'
+                      : index % 2 === 0 ? 'hidden @min-[520px]:block' : 'hidden @min-[1000px]:block'
                     const frame = Math.round(
                       timeViewport.startFrame + (index / RULER_DIVISIONS) * visibleFrameRange,
                     )
                     return (
                       <div
                         key={index}
-                        className="absolute inset-y-0 border-l border-border/70"
-                        style={{ left: `${(index / RULER_DIVISIONS) * 100}%` }}
+                        className={`absolute inset-y-0 border-l border-border/70 ${density}`}
+                        style={last ? { right: 0 } : { left: `${(index / RULER_DIVISIONS) * 100}%` }}
                       >
                         <span
                           data-motion-ruler-label-index={index}
-                          className="ml-1 text-[9px] tabular-nums text-muted-foreground"
+                          className={`absolute whitespace-nowrap text-[9px] tabular-nums text-muted-foreground ${
+                            last ? 'right-3' : index === 0 ? 'left-1' : '-translate-x-1/2 rounded-sm bg-panel-bg/85 px-0.5'
+                          }`}
                         >
                           {formatFrameTime(frame, fps)}
                         </span>

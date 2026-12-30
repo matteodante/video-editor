@@ -258,7 +258,8 @@ class MossTtsService {
   private worker: Worker | null = null
   private workerReadyPromise: Promise<void> | null = null
   private preparedPromise: Promise<void> | null = null
-  private messageListenerAttached = false
+  private preparedEpoch: number | null = null
+  private epoch = 0
 
   isSupported(): boolean {
     if (!featureEnabled('moss-tts')) return false
@@ -331,13 +332,6 @@ class MossTtsService {
     this.upsertRuntime('ready')
   }
 
-  private attachMessageListener(): void {
-    if (this.messageListenerAttached || typeof window === 'undefined') {
-      return
-    }
-    this.messageListenerAttached = true
-  }
-
   private readonly handleWorkerMessage = (
     event: MessageEvent<ReadyInfo | ProgressInfo | ResponseInfo>,
   ) => {
@@ -372,7 +366,7 @@ class MossTtsService {
     }
   }
 
-  private workerReadyResolver: (() => void) | null = null
+  private workerReadyResolver: ((error?: Error) => void) | null = null
 
   private async ensureWorkerLoaded(onProgress?: (stage: string) => void): Promise<void> {
     if (this.workerReadyPromise) {
@@ -383,35 +377,49 @@ class MossTtsService {
       throw new Error('Browser-managed storage is not available in this browser.')
     }
 
-    this.attachMessageListener()
     onProgress?.('Starting MOSS worker...')
 
+    const worker = new Worker(WORKER_PATH)
+    this.worker = worker
     this.workerReadyPromise = new Promise<void>((resolve, reject) => {
-      const worker = new Worker(WORKER_PATH)
-      this.worker = worker
-      worker.addEventListener('message', this.handleWorkerMessage)
-      worker.addEventListener('error', this.handleWorkerError)
-
       const timeoutId = window.setTimeout(() => {
-        this.workerReadyResolver = null
-        this.workerReadyPromise = null
-        worker.terminate()
-        this.worker = null
-        reject(new Error('Timed out while starting the MOSS worker.'))
+        this.resetWorker(new Error('Timed out while starting the MOSS worker.'))
       }, 30_000)
-
-      this.workerReadyResolver = () => {
+      this.workerReadyResolver = (error) => {
         window.clearTimeout(timeoutId)
         this.workerReadyResolver = null
-        resolve()
+        if (error) reject(error)
+        else resolve()
       }
+      worker.addEventListener('message', this.handleWorkerMessage)
+      worker.addEventListener('error', this.handleWorkerError)
+      worker.addEventListener('messageerror', this.handleWorkerError)
     })
-
     return this.workerReadyPromise
   }
 
   private readonly handleWorkerError = () => {
+    this.resetWorker(new Error('MOSS TTS worker failed.'))
+  }
+
+  private resetWorker(error: Error): void {
+    this.epoch++
+    this.workerReadyResolver?.(error)
     this.workerReadyPromise = null
+    this.preparedPromise = null
+    this.preparedEpoch = null
+    this.generationChain = null
+    this.activeJobs = 0
+    for (const request of this.pendingRequests.values()) request.reject(error)
+    this.pendingRequests.clear()
+    if (this.worker) {
+      this.worker.removeEventListener('message', this.handleWorkerMessage)
+      this.worker.removeEventListener('error', this.handleWorkerError)
+      this.worker.removeEventListener('messageerror', this.handleWorkerError)
+      this.worker.terminate()
+      this.worker = null
+    }
+    localInferenceRuntimeRegistry.unregisterRuntime(this.getRuntimeId())
   }
 
   private async requestWorker(
@@ -420,7 +428,9 @@ class MossTtsService {
     onProgress?: (stage: string, fraction?: number) => void,
     signal?: AbortSignal,
   ): Promise<ResponseInfo['data']> {
+    const epoch = this.epoch
     await this.ensureWorkerLoaded(onProgress)
+    if (epoch !== this.epoch) throw new Error(LOCAL_INFERENCE_UNLOADED_MESSAGE)
 
     if (signal?.aborted) {
       throw new DOMException('MOSS TTS download cancelled.', 'AbortError')
@@ -432,16 +442,21 @@ class MossTtsService {
     }
 
     return new Promise<ResponseInfo['data']>((resolve, reject) => {
+      const timeout = window.setTimeout(() => {
+        this.resetWorker(new Error(`Timed out during MOSS TTS ${action}.`))
+      }, action === 'warmup' ? 30 * 60_000 : 5 * 60_000)
       const abortDownload = () => {
         this.worker?.postMessage({
           source: CLIENT_SOURCE,
           action: 'cancel',
+          targetRequestId: requestId,
           requestId: crypto.randomUUID(),
         })
       }
       signal?.addEventListener('abort', abortDownload, { once: true })
 
       const settle = <T>(callback: (value: T) => void) => (value: T) => {
+        window.clearTimeout(timeout)
         signal?.removeEventListener('abort', abortDownload)
         callback(value)
       }
@@ -452,19 +467,18 @@ class MossTtsService {
         onProgress,
       })
 
-      this.worker?.postMessage({
-        source: CLIENT_SOURCE,
-        action,
-        requestId,
-        threadCount: THREAD_COUNT,
-        ...payload,
-      })
+      try {
+        this.worker?.postMessage({ source: CLIENT_SOURCE, action, requestId, threadCount: THREAD_COUNT, ...payload })
+      } catch {
+        this.handleWorkerError()
+      }
     })
   }
 
   async isModelCached(): Promise<boolean> {
     if (!featureEnabled('moss-tts')) return false
     if (!this.isSupported()) return false
+    if (this.preparedEpoch === this.epoch) return true
 
     try {
       const data = await this.requestWorker('status', {})
@@ -490,12 +504,17 @@ class MossTtsService {
       return this.preparedPromise
     }
 
+    const epoch = this.epoch
     this.upsertRuntime('loading')
     this.preparedPromise = this.requestWorker('warmup', {}, onProgress, signal)
       .then(() => {
-        this.upsertRuntime('ready')
+        if (epoch === this.epoch) {
+          this.preparedEpoch = epoch
+          this.upsertRuntime('ready')
+        }
       })
       .catch((error) => {
+        if (epoch !== this.epoch) throw error
         this.preparedPromise = null
         if (signal?.aborted) {
           localInferenceRuntimeRegistry.unregisterRuntime(this.getRuntimeId())
@@ -510,6 +529,7 @@ class MossTtsService {
   }
 
   private async withGenerationLock<T>(task: () => Promise<T>): Promise<T> {
+    const epoch = this.epoch
     const previous = this.generationChain ?? Promise.resolve()
     let releaseCurrent = () => {}
     const current = new Promise<void>((resolve) => {
@@ -521,6 +541,7 @@ class MossTtsService {
     await previous
 
     try {
+      if (epoch !== this.epoch) throw new Error(LOCAL_INFERENCE_UNLOADED_MESSAGE)
       return await task()
     } finally {
       releaseCurrent()
@@ -531,27 +552,7 @@ class MossTtsService {
   }
 
   async unload(): Promise<void> {
-    this.preparedPromise = null
-    this.workerReadyPromise = null
-    this.activeJobs = 0
-    for (const request of this.pendingRequests.values()) {
-      request.reject(new Error(LOCAL_INFERENCE_UNLOADED_MESSAGE))
-    }
-    this.pendingRequests.clear()
-
-    if (this.worker) {
-      this.worker.postMessage({
-        source: CLIENT_SOURCE,
-        action: 'dispose',
-        requestId: crypto.randomUUID(),
-      })
-      this.worker.removeEventListener('message', this.handleWorkerMessage)
-      this.worker.removeEventListener('error', this.handleWorkerError)
-      this.worker.terminate()
-      this.worker = null
-    }
-
-    localInferenceRuntimeRegistry.unregisterRuntime(this.getRuntimeId())
+    this.resetWorker(new Error(LOCAL_INFERENCE_UNLOADED_MESSAGE))
   }
 
   private abortError(): DOMException {
@@ -565,13 +566,14 @@ class MossTtsService {
   }
 
   private async prepareForSpeech(
+    epoch: number,
     onProgress?: (stage: string, fraction?: number) => void,
     signal?: AbortSignal,
   ): Promise<void> {
     try {
       await this.ensurePrepared(onProgress, signal)
     } catch (error) {
-      await this.cleanupPartialModel()
+      if (epoch === this.epoch && this.worker) await this.cleanupPartialModel()
       if (signal?.aborted) {
         throw this.abortError()
       }
@@ -649,7 +651,9 @@ class MossTtsService {
     this.throwIfAborted(signal)
 
     return this.withGenerationLock(async () => {
-      await this.prepareForSpeech(onProgress, signal)
+      const epoch = this.epoch
+      await this.prepareForSpeech(epoch, onProgress, signal)
+      if (epoch !== this.epoch) throw new Error(LOCAL_INFERENCE_UNLOADED_MESSAGE)
       this.incrementJobs()
 
       try {
@@ -665,11 +669,12 @@ class MossTtsService {
           throw this.abortError()
         }
         const message = error instanceof Error ? error.message : String(error)
+        if (epoch !== this.epoch) throw error
         logger.error('Failed to generate speech with MOSS TTS runtime', error)
         this.upsertRuntime('error', message)
         throw error
       } finally {
-        this.decrementJobs()
+        if (epoch === this.epoch) this.decrementJobs()
       }
     })
   }

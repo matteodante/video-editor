@@ -1,6 +1,7 @@
 import { EffectsPipeline, getGpuEffect } from '@/infrastructure/gpu-effects'
 import type { GpuEffectDefinition } from '@/infrastructure/gpu-effects'
 import { createLogger } from '@/shared/logging/logger'
+import { encodeLutData } from '@/infrastructure/gpu-effects/lut/cube-lut'
 import sampleUrl from './sample.svg'
 
 const log = createLogger('EffectPreview')
@@ -55,6 +56,19 @@ export function getEffectPreviewSample(): Promise<OffscreenCanvas | null> {
 }
 
 const SHOWCASE_PARAM_OVERRIDES: Readonly<Record<string, EffectParams>> = {
+  'gpu-curves': { masterShadowY: 0.1, masterHighlightY: 0.91 },
+  'gpu-hue-curves': {
+    hueVsHuePoints: JSON.stringify([[0, 0.57], [0.35, 0.64], [0.65, 0.38]]),
+    hueVsSatPoints: JSON.stringify([[0, 0.78], [0.45, 0.6], [0.75, 0.82]]),
+  },
+  // A red-fastest 2³ cube with cool shadows and warm highlights.
+  'gpu-lut': {
+    lutSize: '2',
+    lutData: encodeLutData(new Uint8Array([
+      0, 30, 65, 255, 255, 48, 36, 255, 38, 207, 48, 255, 255, 222, 26, 255,
+      0, 57, 222, 255, 255, 75, 193, 255, 38, 234, 205, 255, 255, 249, 183, 255,
+    ])),
+  },
   // Pushing all 26 additive lift/gamma/gain/exposure/offset params to +30% blows out to solid white.
   'gpu-color-wheels': {
     temperature: 22,
@@ -100,7 +114,10 @@ export function blendParams(gpuEffectType: string, target: EffectParams, t: numb
   for (const [key, param] of Object.entries(def.params)) {
     const goal = target[key] ?? param.default
     if (param.type === 'number' && typeof goal === 'number') {
-      const base = param.default as number
+      const fadesFromZero =
+        (gpuEffectType === 'gpu-lut' && key === 'intensity') ||
+        (gpuEffectType === 'gpu-hue-curves' && key === 'strength')
+      const base = fadesFromZero ? 0 : param.default as number
       out[key] = base + (goal - base) * t
     } else {
       out[key] = goal

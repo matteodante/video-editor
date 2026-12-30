@@ -134,6 +134,26 @@
     "gizmo": {
       "sourceLayerFallback": "il livello sorgente",
       "positionLinkedGuidance": "La posizione è collegata a {{source}}. Seleziona {{source}} in Livelli per spostarla o usa il controllo di collegamento di Posizione per scollegarla."
+    },
+    "scopes": {
+      "title": "Strumenti colore",
+      "select": "Strumento",
+      "close": "Chiudi strumenti colore",
+      "waveform": "Forma d’onda",
+      "parade": "Parata RGB",
+      "vectorscope": "Vettorscopio",
+      "histogram": "Istogramma",
+      "error": "Errore",
+      "idle": "In attesa"
+    },
+    "path": {
+      "first": "Fai clic nell’anteprima per posizionare il primo punto.",
+      "more_one": "Aggiungi ancora {{count}} punto per finire.",
+      "more_other": "Aggiungi ancora {{count}} punti per finire.",
+      "backspace": "Backspace rimuove l’ultimo punto.",
+      "select": "Seleziona un punto per convertirlo in angolo o punto Bézier.",
+      "selected": "Punto {{index}} selezionato",
+      "selectedCount": "Punti selezionati: {{count}}"
     }
   }
 }

@@ -3,6 +3,7 @@
     "dockPanel": "패널 도킹"
   },
   "common": {
+    "back": "뒤로",
     "save": "저장",
     "cancel": "취소",
     "delete": "삭제",
