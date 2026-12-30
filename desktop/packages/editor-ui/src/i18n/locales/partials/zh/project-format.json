@@ -1,0 +1,16 @@
+{
+  "projects": {
+    "form": {
+      "confirmRetime": "保留全部 {{frames}} 帧，将时间线时长从 {{before}} 秒改为 {{after}} 秒。"
+    }
+  },
+  "export": {
+    "settings": {
+      "outputLandscape": "横屏",
+      "outputPortrait": "竖屏",
+      "outputSquare": "方形",
+      "socialNoCrop": "此预设保留项目方向，不裁剪画面。",
+      "socialVertical": "如需 9:16 竖屏，请在项目卡片上打开“{{edit}}”，选择 Shorts / TikTok / Reels，然后检查构图。"
+    }
+  }
+}

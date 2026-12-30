@@ -22,6 +22,8 @@ import { getMediaType, formatDuration } from '../utils/validation'
 import { formatBytes } from '@/shared/utils/format-utils'
 import { mediaTranscriptionService } from '../services/media-transcription-service'
 import { getMediaTranscriptionModelLabel } from '../transcription/registry'
+import { resolveMediaFilePath } from '@/shared/projects/media-map'
+import { getWorkspaceRoot } from '@/infrastructure/storage/workspace-fs/root'
 import { hasMediaSource, validateMediaHandle } from '@/infrastructure/storage'
 
 function formatTimestamp(sec: number): string {
@@ -74,6 +76,7 @@ export function MediaInfoPopover({
   const [transcript, setTranscript] = useState<MediaTranscript | null>(null)
   const [transcriptLoading, setTranscriptLoading] = useState(false)
   const [sourceStatus, setSourceStatus] = useState<SourceStatus>('checking')
+  const location = resolveMediaFilePath(media, getWorkspaceRoot())
   const mediaType = getMediaType(media.mimeType)
   const typeLabel =
     mediaType === 'video'
@@ -235,6 +238,9 @@ export function MediaInfoPopover({
               <span className="text-foreground truncate">{row.value}</span>
             </div>
           ))}
+          {location && (
+            <p className="select-text break-all text-[10px] text-muted-foreground">{location}</p>
+          )}
         </div>
 
         {(transcriptLoading || transcript) && (

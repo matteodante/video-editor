@@ -1,10 +1,11 @@
+import { ColorGradingDock } from './color-grading-dock'
 import { useEffect, useState, useRef, useCallback, useMemo, memo, lazy, Suspense } from 'react'
 import { useRouter } from '@tanstack/react-router'
 import { useTranslation } from 'react-i18next'
 import { createLogger, createOperationId } from '@/shared/logging/logger'
 import { i18n } from '@/i18n'
 import type { ProjectResolution } from '@/types/project'
-import type { ImperativePanelHandle } from 'react-resizable-panels'
+import { useEditorSizing } from '../hooks/use-editor-sizing'
 import { ResizablePanelGroup, ResizablePanel, ResizableHandle } from '@/components/ui/resizable'
 import { ErrorBoundary } from '@/components/error-boundary'
 import { Toolbar } from './toolbar'
@@ -74,7 +75,6 @@ import {
   useRenderQueueStore,
 } from '@/features/editor/deps/export-contract'
 import { getEditorLayout, getEditorLayoutCssVars } from '@/config/editor-layout'
-import { EDITOR_WORKSPACE_TIMELINE_SIZE, type EditorWorkspaceId } from '@/config/editor-workspaces'
 import {
   createProjectUpgradeBackup,
   formatProjectUpgradeBackupName,
@@ -101,34 +101,9 @@ import { importAudioMixerHost, useMixerStore } from '@/features/editor/deps/audi
 import { useWorkspacesStore } from '@/features/workspaces'
 const logger = createLogger('Editor')
 const LazyTimeline = lazy(() => importTimeline().then(({ Timeline }) => ({ default: Timeline })))
-const LazyColorGradingDock = lazy(() =>
-  import('./color-grading-dock').then(({ ColorGradingDock }) => ({ default: ColorGradingDock })),
-)
 const EDITOR_PROJECT_ROUTE_ID = '/editor/$projectId'
 let editorSessionGeneration = 0
 
-function workspaceTimelineSizeStorageKey(workspace: EditorWorkspaceId): string {
-  return `editor:workspaceTimelineSize:${workspace}`
-}
-
-function loadWorkspaceTimelineSize(workspace: EditorWorkspaceId): number | null {
-  try {
-    const raw = localStorage.getItem(workspaceTimelineSizeStorageKey(workspace))
-    if (raw === null) return null
-    const parsed = Number(raw)
-    return Number.isFinite(parsed) ? parsed : null
-  } catch {
-    return null
-  }
-}
-
-function saveWorkspaceTimelineSize(workspace: EditorWorkspaceId, size: number): void {
-  try {
-    localStorage.setItem(workspaceTimelineSizeStorageKey(workspace), String(size))
-  } catch {
-    /* noop */
-  }
-}
 const LazyExportDialog = lazy(() =>
   importExportDialog().then((module) => ({
     default: module.ExportDialog,
@@ -509,48 +484,18 @@ const LoadedEditor = memo(function LoadedEditor({
   const snapEnabledPreference = useSettingsStore((s) => s.snapEnabled)
   const editorLayout = getEditorLayout(editorDensity)
   const editorLayoutCssVars = getEditorLayoutCssVars(editorLayout)
-  const syncSidebarLayout = useEditorStore((s) => s.syncSidebarLayout)
   const workspace = useEditorStore((s) => s.workspace)
-  const activeWorkspaceId = useWorkspacesStore((s) => s.activeWorkspaceId)
-  const builtinLayouts = useWorkspacesStore((s) => s.builtinLayouts)
-  const customWorkspaces = useWorkspacesStore((s) => s.customWorkspaces)
-  const activeDockLayout =
-    customWorkspaces.find((w) => w.id === activeWorkspaceId)?.layout ??
-    builtinLayouts[activeWorkspaceId as keyof typeof builtinLayouts] ??
-    builtinLayouts.edit
+  const activeDockLayout = useWorkspacesStore((s) => s.getActiveLayout())
   const timelineVisible = !activeDockLayout.hiddenPanels.includes('timeline')
   const audioMixerVisible = !activeDockLayout.hiddenPanels.includes('audio-mixer')
   const mediaPanelVisible = !activeDockLayout.hiddenPanels.includes('media')
   const isMaskEditingActive = useMaskEditorStore((s) => s.isEditing)
   const hasRefreshedMigrationStateRef = useRef(false)
-  const timelinePanelRef = useRef<ImperativePanelHandle>(null)
   const previousWorkspaceRef = useRef(workspace)
   const previousAudioMixerVisibleRef = useRef<boolean | null>(null)
 
   useEffect(() => {
     useWorkspacesStore.getState().hydrateFromStorage()
-  }, [])
-
-  useEffect(() => {
-    return useEditorStore.subscribe((state, prev) => {
-      if (
-        state.sidebarWidth === prev.sidebarWidth &&
-        state.rightSidebarWidth === prev.rightSidebarWidth
-      ) {
-        return
-      }
-      const ws = useWorkspacesStore.getState()
-      const currentSizes = ws.getActiveLayout().sizes
-      if (
-        currentSizes.leftWidth !== state.sidebarWidth ||
-        currentSizes.rightWidth !== state.rightSidebarWidth
-      ) {
-        ws.setZoneSizes({
-          leftWidth: state.sidebarWidth,
-          rightWidth: state.rightSidebarWidth,
-        })
-      }
-    })
   }, [])
 
   useEffect(() => {
@@ -728,10 +673,6 @@ const LoadedEditor = memo(function LoadedEditor({
   ])
 
   useEffect(() => {
-    syncSidebarLayout(editorLayout)
-  }, [editorLayout, syncSidebarLayout])
-
-  useEffect(() => {
     const previousWorkspace = previousWorkspaceRef.current
     if (previousWorkspace === workspace) return
     previousWorkspaceRef.current = workspace
@@ -742,20 +683,7 @@ const LoadedEditor = memo(function LoadedEditor({
     } else if (previousWorkspace === 'audio') {
       useMixerStore.getState().setPanelOpen(false)
     }
-
-    const timelinePanel = timelinePanelRef.current
-    if (!timelinePanel) return
-
-    saveWorkspaceTimelineSize(previousWorkspace, timelinePanel.getSize())
-
-    const targetSize =
-      loadWorkspaceTimelineSize(workspace) ??
-      EDITOR_WORKSPACE_TIMELINE_SIZE[workspace] ??
-      editorLayout.timelineDefaultSize
-    timelinePanel.resize(
-      Math.min(editorLayout.timelineMaxSize, Math.max(editorLayout.timelineMinSize, targetSize)),
-    )
-  }, [workspace, editorLayout])
+  }, [workspace])
 
   useEffect(() => {
     const { snapEnabled } = useTimelineSettingsStore.getState()
@@ -837,7 +765,6 @@ const LoadedEditor = memo(function LoadedEditor({
   const isColorWorkspace = workspace === 'color'
   const isMotionWorkspace = workspace === 'motion'
   const isAudioWorkspace = workspace === 'audio'
-  const hidesDefaultSidebars = isColorWorkspace
   const activeCompositionId = useCompositionNavigationStore((s) => s.activeCompositionId)
   const mainHolder = useCompositionNavigationStore((s) => s.mainHolder)
   const isTimelineLoading = useTimelineSettingsStore((s) => s.isTimelineLoading)
@@ -846,17 +773,20 @@ const LoadedEditor = memo(function LoadedEditor({
   )
   const hasActiveMotionComposition =
     !isTimelineLoading && Boolean(mainHolder) && activeComposition?.editorKind === 'composite-2d'
-  const showBottomTimeline = timelineVisible && (!isMotionWorkspace || hasActiveMotionComposition)
+  const showBottomTimeline = timelineVisible && !isColorWorkspace && (!isMotionWorkspace || hasActiveMotionComposition)
   const mixerPanelOpen = useMixerStore((s) => s.panelOpen)
   const isAudioMixerDocked = isAudioWorkspace && mixerPanelOpen
   const { controlsOnly } = usePreviewLayout()
-  const expandTimeline = controlsOnly && showBottomTimeline && !isAudioMixerDocked
-  const propertiesFullColumn = useEditorStore((s) => s.propertiesFullColumn) || expandTimeline
-  const mediaFullColumn = useEditorStore((s) => s.mediaFullColumn) || expandTimeline
+  const dockMode = isColorWorkspace ? 'color' : isAudioMixerDocked ? 'mixer' : 'split'
+  const { mainRef, panels, bounds, timelineRef, saveSplit } = useEditorSizing(dockMode, showBottomTimeline)
+  const expandTimeline = controlsOnly && showBottomTimeline && panels.canExpandTimeline
+  const propertiesFullColumn = panels.propertiesFull || expandTimeline
+  const mediaFullColumn = panels.mediaFull || expandTimeline
+  const audioPreviewSize = Math.max(48, panels.audioPreviewMin)
 
   return (
     <div
-      className="h-screen bg-background flex flex-col overflow-hidden"
+      className="h-screen bg-background flex flex-col overflow-hidden [&_[data-scene3d-bar]:has(~[data-media-offline-badge])]:top-10"
       style={editorLayoutCssVars as import('react').CSSProperties}
       role="application"
       aria-label={t('editor.editor.appLabel')}
@@ -881,9 +811,9 @@ const LoadedEditor = memo(function LoadedEditor({
       <ExternalProjectConflictNotice projectId={projectId} />
 
       {/* Main Layout: Full-height sidebar + vertical split */}
-      <div className="flex-1 flex overflow-hidden">
+      <div ref={mainRef} className="flex-1 flex overflow-hidden">
         {/* Left Sidebar - Media Library (full column mode) */}
-        {mediaFullColumn && (!hidesDefaultSidebars || mediaPanelVisible) && (
+        {mediaFullColumn && (!isColorWorkspace || mediaPanelVisible) && (
           <InteractionLockRegion locked={isMaskEditingActive}>
             <ErrorBoundary level="feature">
               <MediaSidebar />
@@ -894,32 +824,32 @@ const LoadedEditor = memo(function LoadedEditor({
         {/* Right side: Preview/Properties + Timeline */}
         {isColorWorkspace ? (
           <ErrorBoundary level="feature">
-            <Suspense fallback={null}>
-              <LazyColorGradingDock timelineVisible={timelineVisible} locked={isMaskEditingActive}>
-                <ErrorBoundary level="feature">
-                  <PreviewArea project={project} />
-                </ErrorBoundary>
-              </LazyColorGradingDock>
-            </Suspense>
+            <ColorGradingDock timelineVisible={timelineVisible} locked={isMaskEditingActive}>
+              <ErrorBoundary level="feature">
+                <PreviewArea project={project} />
+              </ErrorBoundary>
+            </ColorGradingDock>
           </ErrorBoundary>
         ) : (
           <ResizablePanelGroup
             key={showBottomTimeline ? 'with-timeline' : 'without-timeline'}
             direction="vertical"
             className="flex-1 min-w-0"
-            autoSaveId={showBottomTimeline ? 'editor:timeline-layout' : undefined}
           >
             {/* Top - Preview + Properties (inline mode) */}
             <ResizablePanel
               style={expandTimeline ? controlsOnlyStyle : undefined}
-              defaultSize={showBottomTimeline ? 100 - editorLayout.timelineDefaultSize : 100}
-              minSize={showBottomTimeline ? 100 - editorLayout.timelineMaxSize : 100}
-              maxSize={showBottomTimeline ? 100 - editorLayout.timelineMinSize : 100}
+              defaultSize={showBottomTimeline ? 100 - bounds.size : 100}
+              minSize={showBottomTimeline ? 100 - bounds.max : 100}
+              maxSize={showBottomTimeline ? 100 - bounds.min : 100}
             >
               <div className="h-full flex overflow-hidden relative">
                 {/* Left Sidebar - Media Library (inline with preview) */}
                 {!mediaFullColumn && (
-                  <InteractionLockRegion locked={isMaskEditingActive}>
+                  <InteractionLockRegion
+                    locked={isMaskEditingActive}
+                    className="[&_.panel-header:first-child]:overflow-y-auto"
+                  >
                     <ErrorBoundary level="feature">
                       <MediaSidebar />
                     </ErrorBoundary>
@@ -933,12 +863,16 @@ const LoadedEditor = memo(function LoadedEditor({
                   </ErrorBoundary>
                 ) : isAudioMixerDocked ? (
                   <ResizablePanelGroup
-                    direction="horizontal"
+                    direction={panels.stackMixer ? 'vertical' : 'horizontal'}
                     className="min-w-0 flex-1"
                     style={controlsOnly ? { flexDirection: 'column' } : undefined}
-                    autoSaveId="editor:audio-workspace-split"
+                    autoSaveId={panels.stackMixer ? undefined : 'editor:audio-workspace-split'}
                   >
-                    <ResizablePanel defaultSize={48} minSize={28} style={controlsOnly ? controlsOnlyStyle : undefined}>
+                    <ResizablePanel
+                      defaultSize={audioPreviewSize}
+                      minSize={panels.audioPreviewMin}
+                      style={controlsOnly ? controlsOnlyStyle : undefined}
+                    >
                       <div className="h-full flex overflow-hidden">
                         <ErrorBoundary level="feature">
                           <PreviewArea project={project} />
@@ -950,7 +884,7 @@ const LoadedEditor = memo(function LoadedEditor({
                       disabled={controlsOnly || isMaskEditingActive}
                       className={controlsOnly ? 'hidden' : isMaskEditingActive ? 'pointer-events-none opacity-60' : undefined}
                     />
-                    <ResizablePanel defaultSize={52} minSize={28}>
+                    <ResizablePanel defaultSize={100 - audioPreviewSize} minSize={28}>
                       <InteractionLockRegion locked={isMaskEditingActive} className="h-full">
                         <div
                           className="h-full min-h-0 w-full flex flex-col overflow-hidden border-l border-border bg-background"
@@ -986,16 +920,19 @@ const LoadedEditor = memo(function LoadedEditor({
               <>
                 <ResizableHandle
                   withHandle
+                  data-testid="timeline-split-handle"
+                  onDragging={(dragging) => { if (!dragging) saveSplit() }}
+                  onKeyUp={saveSplit}
                   disabled={expandTimeline || isMaskEditingActive}
                   className={expandTimeline ? 'hidden' : isMaskEditingActive ? 'pointer-events-none opacity-60' : undefined}
                 />
 
                 {/* Bottom - Timeline */}
                 <ResizablePanel
-                  ref={timelinePanelRef}
-                  defaultSize={editorLayout.timelineDefaultSize}
-                  minSize={editorLayout.timelineMinSize}
-                  maxSize={editorLayout.timelineMaxSize}
+                  ref={timelineRef}
+                  defaultSize={bounds.size}
+                  minSize={bounds.min}
+                  maxSize={bounds.max}
                 >
                   <InteractionLockRegion locked={isMaskEditingActive} className="h-full">
                     <ErrorBoundary level="feature">
@@ -1027,7 +964,7 @@ const LoadedEditor = memo(function LoadedEditor({
         )}
 
         {/* Right Sidebar - Properties (full column mode) */}
-        {propertiesFullColumn && !hidesDefaultSidebars && (
+        {propertiesFullColumn && !isColorWorkspace && (
           <InteractionLockRegion locked={isMaskEditingActive}>
             <ErrorBoundary level="feature">
               <PropertiesSidebar />

@@ -1,0 +1,16 @@
+{
+  "projects": {
+    "form": {
+      "confirmRetime": "Keep all {{frames}} frames and change the timeline duration from {{before}} s to {{after}} s."
+    }
+  },
+  "export": {
+    "settings": {
+      "outputLandscape": "Landscape",
+      "outputPortrait": "Portrait",
+      "outputSquare": "Square",
+      "socialNoCrop": "This preset keeps the project orientation without cropping.",
+      "socialVertical": "For vertical 9:16, choose Shorts / TikTok / Reels under {{edit}} on the project card, then check the framing."
+    }
+  }
+}

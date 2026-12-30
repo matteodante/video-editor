@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { i18n } from '@/i18n'
 import { setEditorExtensions } from '@/extensions'
-import { makeTimelineVideoItem } from '@/features/timeline/test-helpers'
+import { makeTimelineTrack, makeTimelineVideoItem } from '@/features/timeline/test-helpers'
 import { assessExportPreflight } from '@/features/export/utils/export-preflight'
 import { assertShadowPiecesPresent } from '@/features/export/utils/native-render-pipeline'
 import type { CompositionItem, TimelineItem } from '@/types/timeline'
@@ -13,7 +13,6 @@ const BASE_EXPORT_SETTINGS = {
   videoContainer: 'mp4' as const,
   quality: 'high' as const,
   resolution: { width: 1280, height: 720 },
-  fps: 30,
   audioBitrate: '192k',
   videoBitrate: 8_000_000,
   subtitleMode: 'off' as const,
@@ -106,19 +105,7 @@ describe('Missing extension files across toolbar, preflight, and range-checked n
         durationInFrames: 90,
         width: 1280,
         height: 720,
-        tracks: [
-          {
-            id: 't1',
-            name: 'V1',
-            height: 60,
-            locked: false,
-            visible: true,
-            muted: false,
-            solo: false,
-            order: 0,
-            items: [compRef],
-          },
-        ],
+        tracks: [makeTimelineTrack({ id: 't1', items: [compRef] })],
       },
       compositions: [{ id: 'comp-1', items: [nestedClip] }],
     })
@@ -141,19 +128,7 @@ describe('Missing extension files across toolbar, preflight, and range-checked n
         durationInFrames: 90,
         width: 1280,
         height: 720,
-        tracks: [
-          {
-            id: 't1',
-            name: 'V1',
-            height: 60,
-            locked: false,
-            visible: true,
-            muted: false,
-            solo: false,
-            order: 0,
-            items: [],
-          },
-        ],
+        tracks: [makeTimelineTrack({ id: 't1' })],
       },
       items: [compRef],
       compositions: [{ id: 'comp-1', items: [nestedClip] }],
@@ -429,6 +404,72 @@ describe('Missing extension files across toolbar, preflight, and range-checked n
     ).toMatchObject({ count: 1, clips: 'Fast Shot' })
   })
 
+  it.each([
+    { speed: 4, missing: 1, blocked: true },
+    { speed: 4, missing: 8, blocked: false },
+    { speed: 0.5, smoothSlowMotion: 'optical-flow', missing: 2, blocked: false },
+    { speed: 0.5, smoothSlowMotion: 'blend', missing: 2, blocked: true },
+  ])('checks only decoded shutter samples at frame 1 ($speed×, missing $missing, $smoothSlowMotion)', async ({
+    speed, missing, smoothSlowMotion, blocked,
+  }) => {
+    ;(globalThis as { window?: unknown }).window = { editorHost: { files: { statPaths: async () => ({}) } } }
+    const item = {
+      ...makeTimelineVideoItem({ speed, from: 0 }),
+      motionBlur: { shutterDegrees: 360, smoothSlowMotion },
+      shadowRemoval: { pieces: [{ jobId: 'lost', startFrame: missing, frames: 1 }], ranges: [] },
+    }
+    const json = JSON.stringify({ metadata: { fps: 30 }, timeline: { items: [item] } })
+    const check = assertShadowPiecesPresent(json, { lost: '/ws/lost.mp4' }, { fromFrame: 1, toFrame: 2 })
+    if (blocked) await expect(check).rejects.toThrow(/missing or empty/i)
+    else await expect(check).resolves.toBeUndefined()
+  })
+
+  it.each([
+    { missing: 4, blocked: false },
+    { missing: 5, blocked: true },
+    { missing: 9, nested: true, blocked: false },
+    { missing: 11, nested: true, blocked: true },
+    { missing: 499_999_999, duration: 500_000_000, blocked: false },
+  ])('checks sampled frames in both preflights (24→30 fps, missing $missing)', async ({
+    missing, nested, blocked, duration = 5,
+  }) => {
+    ;(globalThis as { window?: unknown }).window = { editorHost: { files: { statPaths: async () => ({}) } } }
+    const wrapper: CompositionItem = {
+      id: 'outer', type: 'composition', compositionId: 'comp', trackId: 'track-v1', label: 'Compound',
+      compositionWidth: 1280, compositionHeight: 720, from: 0, durationInFrames: duration,
+    }
+    const inner = { ...wrapper, id: 'inner', compositionId: 'child', from: 1, sourceStart: 3, speed: 2 }
+    const leaf = makeTimelineVideoItem({
+      durationInFrames: 1_000_000_000,
+      sourceDuration: 1_000_000_000,
+      sourceEnd: 1_000_000_000,
+      shadowRemoval: {
+        mark: { x: 0, y: 0, radius: 1, sourceFrame: missing },
+        pieces: [{ jobId: 'lost', path: 'media/lost.mp4', startFrame: missing, frames: 1 }],
+        ranges: [],
+      },
+    })
+    // Root 0..4 samples 0, 1, 2, 3, 5. The second wrapper maps those in its span to 3, 5, 7, 11.
+    const compositions = [
+      { id: 'comp', fps: 30, items: nested ? [inner] : [leaf] },
+      { id: 'child', fps: 30, items: [leaf] },
+    ]
+    const tracks = [makeTimelineTrack({ items: [wrapper] })]
+    const exportRange = { fromFrame: 0, toFrame: duration }
+    const result = await assessExportPreflight({
+      settings: BASE_EXPORT_SETTINGS,
+      fps: 24, durationFrames: duration, exportRange, supportedVideoCodecs: ['avc'],
+      composition: { fps: 24, durationInFrames: duration, width: 1280, height: 720, tracks },
+      compositions,
+      missingFilesOf: () => [{ id: 'lost', label: 'lost', clipName: leaf.label, startFrame: missing, endFrame: missing + 1 }],
+    })
+    expect.soft(result.canExport).toBe(!blocked)
+    const json = JSON.stringify({ metadata: { fps: 24 }, timeline: { items: [wrapper], compositions } })
+    const check = assertShadowPiecesPresent(json, { lost: '/ws/lost.mp4' }, exportRange)
+    if (blocked) await expect(check).rejects.toThrow(/missing or empty/i)
+    else await expect(check).resolves.toBeUndefined()
+  })
+
   it('respects differing nested composition fps in both export preflight and assertShadowPiecesPresent', async () => {
     const nestedClip = makeTimelineVideoItem({
       id: 'v-nested-60',
@@ -459,38 +500,9 @@ describe('Missing extension files across toolbar, preflight, and range-checked n
       return []
     }
     const compositions = [
-      {
-        id: 'comp-60',
-        fps: 60,
-        tracks: [
-          {
-            id: 'nt1',
-            name: 'V1',
-            height: 60,
-            locked: false,
-            visible: true,
-            muted: false,
-            solo: false,
-            order: 0,
-            items: [],
-          },
-        ],
-        items: [nestedClip],
-      },
+      { id: 'comp-60', fps: 60, tracks: [makeTimelineTrack({ id: 'nt1' })], items: [nestedClip] },
     ]
-    const rootTracks = [
-      {
-        id: 't1',
-        name: 'V1',
-        height: 60,
-        locked: false,
-        visible: true,
-        muted: false,
-        solo: false,
-        order: 0,
-        items: [compRef],
-      },
-    ]
+    const rootTracks = [makeTimelineTrack({ id: 't1', items: [compRef] })]
 
     // Root [0, 30) at 30fps maps to nested [0, 58] at 60fps -> [80, 100) does NOT overlap
     const firstSecond = await assessExportPreflight({

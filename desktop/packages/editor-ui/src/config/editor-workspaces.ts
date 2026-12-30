@@ -50,13 +50,6 @@ const EDITOR_WORKSPACE_PRESETS: Record<EditorWorkspaceId, EditorWorkspaceLayout>
   },
 }
 
-export const EDITOR_WORKSPACE_TIMELINE_SIZE: Record<EditorWorkspaceId, number | null> = {
-  edit: null,
-  color: 18,
-  motion: null,
-  audio: 42,
-}
-
 const DEFAULT_EDITOR_WORKSPACE: EditorWorkspaceId = 'edit'
 
 export function normalizeEditorWorkspaceId(value: unknown): EditorWorkspaceId {

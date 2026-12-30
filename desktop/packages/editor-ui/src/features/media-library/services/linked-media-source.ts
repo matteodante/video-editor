@@ -17,10 +17,8 @@ export function rememberHandleFilePath(handle: FileSystemFileHandle, filePath: s
 }
 
 export function getLinkedFilePath(file: File, handle?: FileSystemFileHandle): string | undefined {
-  const path = getDesktopBridge()?.getPathForFile(file)
-  if (path && path.length > 0) return path
   const remembered = handle ? handleFilePaths.get(handle) : undefined
-  return remembered && remembered.length > 0 ? remembered : undefined
+  return remembered || getDesktopBridge()?.getPathForFile(file) || undefined
 }
 
 function buildMediaSourceLink(file: File, filePath?: string): MediaSourceLink {

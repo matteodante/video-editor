@@ -46,7 +46,7 @@ import { useProjects } from '../hooks/use-project-selectors'
 import type { Project } from '@/types/project'
 
 interface ProjectListProps {
-  onEditProject?: (project: Project) => void
+  onEditProject?: (project: Project, card: HTMLDivElement) => void
   onImportProject?: () => void
 }
 

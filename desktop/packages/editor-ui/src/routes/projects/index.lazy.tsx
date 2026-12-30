@@ -105,7 +105,7 @@ import { Separator } from '@/components/ui/separator'
 import { Plus, Upload, FolderOpen, File, BookOpen } from 'lucide-react'
 import { FreeCutLogo } from '@/components/brand/freecut-logo'
 import { ProjectList } from '@/features/projects/components/project-list'
-import { EditProjectForm } from '@/features/projects/components/project-form'
+import { ProjectForm } from '@/features/projects/components/project-form'
 import {
   Dialog,
   DialogContent,
@@ -140,6 +140,7 @@ export const Route = createLazyFileRoute('/projects/')({
 function ProjectsIndex() {
   const navigate = useNavigate()
   const { t } = useTranslation()
+  const editCard = useRef<HTMLDivElement>(null)
   const [editingProject, setEditingProject] = useState<Project | null>(null)
   const [isSubmitting, setIsSubmitting] = useState(false)
 
@@ -351,7 +352,8 @@ function ProjectsIndex() {
     return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
   }
 
-  const handleEditProject = (project: Project) => {
+  const handleEditProject = (project: Project, card: HTMLDivElement) => {
+    editCard.current = card
     setEditingProject(project)
   }
 
@@ -455,22 +457,23 @@ function ProjectsIndex() {
 
       {/* Edit Project Dialog */}
       <Dialog open={!!editingProject} onOpenChange={(open) => !open && setEditingProject(null)}>
-        <DialogContent className="max-w-[1200px] w-[95vw] max-h-[90vh] overflow-y-auto">
+        <DialogContent
+          className="flex max-h-[90vh] w-[95vw] max-w-[1200px] flex-col overflow-hidden"
+          onCloseAutoFocus={(event) => {
+            if (!editCard.current?.isConnected) return
+            event.preventDefault()
+            editCard.current.focus()
+          }}
+        >
           <DialogHeader>
             <DialogTitle className="text-2xl">{t('projects.form.editTitle')}</DialogTitle>
             <DialogDescription>{t('projects.form.editSubtitle')}</DialogDescription>
           </DialogHeader>
           {editingProject && (
-            <EditProjectForm
+            <ProjectForm
               onSubmit={handleEditSubmit}
               onCancel={() => setEditingProject(null)}
-              defaultValues={{
-                name: editingProject.name,
-                description: editingProject.description,
-                width: editingProject.metadata.width,
-                height: editingProject.metadata.height,
-                fps: editingProject.metadata.fps,
-              }}
+              project={editingProject}
               isSubmitting={isSubmitting}
             />
           )}

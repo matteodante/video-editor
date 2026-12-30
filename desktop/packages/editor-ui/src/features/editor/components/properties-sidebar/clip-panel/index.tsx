@@ -1,3 +1,4 @@
+import { useInsertedLayer } from '@/shared/timeline/inserted-layer'
 import { isNullLayer } from '@/shared/timeline/null-layer'
 import {
   useMemo,
@@ -859,8 +860,9 @@ const ClipPanelCore = memo(function ClipPanelCore({
     workspace,
   ])
 
+  const focusNewTitle = useInsertedLayer()?.titleFocus
   const [selectedIconTab, setSelectedIconTab] = useState<InspectorIconTab>(() =>
-    mapStoreTabToIconTab(clipInspectorTab),
+    focusNewTitle?.current ? 'content' : mapStoreTabToIconTab(clipInspectorTab),
   )
   const prevStoreTabRef = useRef<ClipInspectorTab>(clipInspectorTab)
 
@@ -1122,7 +1124,9 @@ const ClipPanelCore = memo(function ClipPanelCore({
                 {hasCompositionItems && <CompositionControlsSection items={selectedItems} />}
                 {hasTextItems && (
                   <Suspense fallback={null}>
-                    <LazyTextContentSection items={selectedItems} canvas={canvas} />
+                    <LazyTextContentSection
+                      items={selectedItems} canvas={canvas} focusNewTitle={focusNewTitle}
+                    />
                   </Suspense>
                 )}
                 {hasTextItems && (

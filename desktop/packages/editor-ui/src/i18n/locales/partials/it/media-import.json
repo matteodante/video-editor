@@ -1,0 +1,17 @@
+{
+  "media": {
+    "importFeedback": {
+      "copied": "Copiato",
+      "linked": "Collegato",
+      "read": "File illeggibile. Controlla i permessi o scegli un file riproducibile.",
+      "copy": "Copia non riuscita. Controlla spazio libero e permessi dello spazio di lavoro, poi riprova.",
+      "save": "Importazione non salvata. Verifica l’accesso allo spazio di lavoro e riprova.",
+      "empty": "File vuoto. Scegli un file con contenuto.",
+      "unsupported": "Formato non supportato. Scegli un file multimediale compatibile.",
+      "imported": "File importati · {{count}}.",
+      "duplicates": "Già in libreria · {{files}}.",
+      "codecs": "Audio non supportato · {{codecs}}. La forma d’onda potrebbe non essere disponibile.",
+      "track": "Rilascia in uno spazio libero su una traccia compatibile."
+    }
+  }
+}

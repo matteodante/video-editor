@@ -1,0 +1,16 @@
+{
+  "projects": {
+    "form": {
+      "confirmRetime": "{{frames}} フレームを維持し、タイムラインの長さを {{before}} 秒から {{after}} 秒に変更します。"
+    }
+  },
+  "export": {
+    "settings": {
+      "outputLandscape": "横向き",
+      "outputPortrait": "縦向き",
+      "outputSquare": "正方形",
+      "socialNoCrop": "このプリセットは映像を切り取らず、プロジェクトの向きを維持します。",
+      "socialVertical": "縦向きの 9:16 にするには、プロジェクトカードの「{{edit}}」で Shorts / TikTok / Reels を選び、構図を確認してください。"
+    }
+  }
+}

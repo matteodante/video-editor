@@ -1,10 +1,6 @@
 import { create } from 'zustand'
 import type { EditorState, EditorActions, TrackSizePreset } from './types'
-import {
-  EDITOR_LAYOUT,
-  getLeftEditorSidebarBounds,
-  getRightEditorSidebarBounds,
-} from '@/config/editor-layout'
+import { EDITOR_LAYOUT } from '@/config/editor-layout'
 import {
   normalizeEditorWorkspaceId,
   normalizeEditorWorkspaceLayout,
@@ -13,7 +9,6 @@ import {
 } from '@/config/editor-workspaces'
 import { usePlaybackStore } from '@/shared/state/playback'
 
-const LEGACY_SIDEBAR_DEFAULT_WIDTH = 320
 const WORKSPACE_STORAGE_KEY = 'editor:workspace'
 const TRACK_SIZE_PRESET_STORAGE_KEY = 'editor:trackSizePreset'
 
@@ -93,32 +88,6 @@ function saveEditorWorkspaceLayout(
 const initialWorkspace = loadEditorWorkspaceId()
 const initialWorkspaceLayout = loadEditorWorkspaceLayout(initialWorkspace)
 
-function normalizeSidebarWidth(
-  width: number,
-  fallback: number,
-  bounds: { minWidth: number; maxWidth: number },
-): number {
-  if (!Number.isFinite(width)) return fallback
-  const nextWidth =
-    width === LEGACY_SIDEBAR_DEFAULT_WIDTH && fallback !== LEGACY_SIDEBAR_DEFAULT_WIDTH
-      ? fallback
-      : width
-  return Math.min(bounds.maxWidth, Math.max(bounds.minWidth, nextWidth))
-}
-
-function loadSidebarWidth(key: string, fallback: number): number {
-  try {
-    const v = localStorage.getItem(key)
-    if (v !== null) {
-      const parsedWidth = Number(v)
-      return Number.isFinite(parsedWidth) ? parsedWidth : fallback
-    }
-  } catch {
-    /* noop */
-  }
-  return fallback
-}
-
 export const useEditorStore = create<EditorState & EditorActions>((set) => ({
   activePanel: null,
   leftSidebarOpen: true,
@@ -128,11 +97,8 @@ export const useEditorStore = create<EditorState & EditorActions>((set) => ({
   workspace: initialWorkspace,
   activeTab: initialWorkspaceLayout.activeTab,
   clipInspectorTab: initialWorkspaceLayout.clipInspectorTab,
-  sidebarWidth: loadSidebarWidth('editor:sidebarWidth', EDITOR_LAYOUT.leftSidebarDefaultWidth),
-  rightSidebarWidth: loadSidebarWidth(
-    'editor:rightSidebarWidth',
-    EDITOR_LAYOUT.rightSidebarDefaultWidth,
-  ),
+  sidebarWidth: EDITOR_LAYOUT.leftSidebarDefaultWidth,
+  rightSidebarWidth: EDITOR_LAYOUT.rightSidebarDefaultWidth,
   timelineHeight: 250,
   sourcePreviewMediaId: null,
   mediaSkimPreviewMediaId: null,
@@ -202,41 +168,9 @@ export const useEditorStore = create<EditorState & EditorActions>((set) => ({
       saveEditorWorkspaceLayout(state.workspace, getEditorWorkspaceLayoutSnapshot(nextState))
       return { clipInspectorTab: tab }
     }),
-  setSidebarWidth: (width) => {
-    try {
-      localStorage.setItem('editor:sidebarWidth', String(width))
-    } catch {
-      /* noop */
-    }
-    set({ sidebarWidth: width })
-  },
-  setRightSidebarWidth: (width) => {
-    try {
-      localStorage.setItem('editor:rightSidebarWidth', String(width))
-    } catch {
-      /* noop */
-    }
-    set({ rightSidebarWidth: width })
-  },
-  syncSidebarLayout: (layout) =>
-    set((currentState) => ({
-      sidebarWidth: normalizeSidebarWidth(
-        currentState.sidebarWidth,
-        layout.leftSidebarDefaultWidth,
-        getLeftEditorSidebarBounds({
-          leftSidebarMinWidth: layout.leftSidebarMinWidth,
-          leftSidebarMaxWidth: layout.leftSidebarMaxWidth,
-        }),
-      ),
-      rightSidebarWidth: normalizeSidebarWidth(
-        currentState.rightSidebarWidth,
-        layout.rightSidebarDefaultWidth,
-        getRightEditorSidebarBounds({
-          rightSidebarMinWidth: layout.rightSidebarMinWidth,
-          rightSidebarMaxWidth: layout.rightSidebarMaxWidth,
-        }),
-      ),
-    })),
+  setSidebarWidth: (sidebarWidth) => set({ sidebarWidth }),
+  setRightSidebarWidth: (rightSidebarWidth) => set({ rightSidebarWidth }),
+  syncSidebarLayout: (layout) => set(layout),
   setTimelineHeight: (height) => set({ timelineHeight: height }),
   setSourcePreviewMediaId: (mediaId) =>
     set({

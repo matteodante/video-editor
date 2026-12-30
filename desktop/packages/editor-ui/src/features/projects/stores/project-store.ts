@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 import { devtools } from 'zustand/middleware'
 import type { Project } from '@/types/project'
+import { projectRetime } from '../utils/project-fps'
 import type { ProjectFormData } from '../utils/validation'
 import {
   getAllProjects,
@@ -154,15 +155,18 @@ export const useProjectStore = create<ProjectState & ProjectActions>()(
           throw new Error(`Project not found: ${id}`)
         }
 
+        const fps = data.fps ?? existingProject.metadata.fps
+        const retime = projectRetime(existingProject, fps)
         const updatedProject: Project = {
           ...existingProject,
+          duration: retime?.after ?? existingProject.duration,
           name: data.name ?? existingProject.name,
           description: data.description ?? existingProject.description,
           metadata: {
             ...existingProject.metadata,
             width: data.width ?? existingProject.metadata.width,
             height: data.height ?? existingProject.metadata.height,
-            fps: data.fps ?? existingProject.metadata.fps,
+            fps,
             backgroundColor: data.backgroundColor ?? existingProject.metadata.backgroundColor,
           },
           updatedAt: Date.now(),

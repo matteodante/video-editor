@@ -14,8 +14,15 @@ import {
   safePieceRelativePath,
 } from '@/shared/projects/media-map'
 import { i18n } from '@/i18n'
-import { hasActiveTimeRemap, resolveCoveringMediaPieceIndex } from '@/shared/utils/media-utils'
-import { clipSourcePosition, type ClipTiming } from '@/studio/speed/position'
+import {
+  activeMediaPieceSpans,
+  clipFrameSamples,
+  compositionFrameSamples,
+  sourceFrameCoverage,
+  type FrameSamples,
+} from '@/shared/utils/source-frame-coverage'
+import type { MotionBlurSettings } from '@/studio/motion-blur'
+import type { ClipTiming } from '@/studio/speed/position'
 import { usePlaybackStore } from '@/shared/state/playback'
 import { getWorkspaceRoot } from '@/infrastructure/storage/workspace-fs/root'
 import {
@@ -391,7 +398,8 @@ interface SerializedTimelineItem extends ClipTiming {
   readonly durationInFrames?: number
   readonly compositionId?: unknown
   readonly timeRemap?: unknown
-  readonly motionBlur?: { readonly shutterDegrees?: number; readonly smoothSlowMotion?: unknown }
+  readonly motionBlur?: MotionBlurSettings
+  readonly sourceDuration?: number
   readonly shadowRemoval?: { readonly pieces?: unknown; readonly ranges?: unknown } | null
 }
 
@@ -406,13 +414,8 @@ interface SerializedTimelineScope {
 function activeSerializedShadowPiecesInRange(
   rawPieces: readonly unknown[],
   rawRanges: readonly unknown[],
-  srcMin: number,
-  srcMax: number,
+  coverage: ReturnType<typeof sourceFrameCoverage>,
 ): SerializedPiece[] {
-  const rangeStart = Math.max(0, Math.floor(srcMin))
-  const rangeEnd = Math.floor(srcMax) + 1
-  if (!(rangeEnd > rangeStart)) return []
-
   const pieces: NormalizedPiece[] = []
   for (const raw of rawPieces) {
     if (!raw || typeof raw !== 'object') continue
@@ -449,28 +452,7 @@ function activeSerializedShadowPiecesInRange(
     }
   }
 
-  const boundarySet = new Set<number>([rangeStart, rangeEnd])
-  for (const piece of pieces) {
-    if (piece.startFrame > rangeStart && piece.startFrame < rangeEnd) boundarySet.add(piece.startFrame)
-    const pieceEnd = piece.startFrame + piece.frames
-    if (pieceEnd > rangeStart && pieceEnd < rangeEnd) boundarySet.add(pieceEnd)
-  }
-  for (const range of ranges) {
-    if (range.startFrame > rangeStart && range.startFrame < rangeEnd) boundarySet.add(range.startFrame)
-    if (range.endFrame > rangeStart && range.endFrame < rangeEnd) boundarySet.add(range.endFrame)
-  }
-  const pts = Array.from(boundarySet).sort((a, b) => a - b)
-
-  const neededIndices = new Set<number>()
-  for (let i = 0; i < pts.length - 1; i++) {
-    const a = pts[i]!
-    const b = pts[i + 1]!
-    if (!(b > a)) continue
-    const winner = resolveCoveringMediaPieceIndex(pieces, ranges, a)
-    if (winner !== null) neededIndices.add(winner)
-  }
-
-  return Array.from(neededIndices, (index) => pieces[index]!.raw)
+  return activeMediaPieceSpans(pieces, ranges, coverage).map(({ piece }) => piece.raw)
 }
 
 function collectShadowPiecesInRange(
@@ -495,8 +477,7 @@ function collectShadowPiecesInRange(
 
   const scanScope = (
     scope: SerializedTimelineScope,
-    scopeStart: number,
-    scopeEnd: number,
+    samples: FrameSamples,
     scopeFps: number,
   ) => {
     const hiddenTracks = new Set<string>()
@@ -515,18 +496,8 @@ function collectShadowPiecesInRange(
         continue
       }
       if (typeof item.trackId === 'string' && hiddenTracks.has(item.trackId)) continue
-      const itemFrom = typeof item.from === 'number' && Number.isFinite(item.from) ? item.from : 0
-      const itemDuration =
-        typeof item.durationInFrames === 'number' && Number.isFinite(item.durationInFrames)
-          ? item.durationInFrames
-          : 0
-      const overlapStart = Math.max(itemFrom, scopeStart)
-      const overlapEnd = Math.min(itemFrom + itemDuration, scopeEnd)
-      if (!(overlapEnd > overlapStart)) continue
-
-      const firstClip = Math.max(0, Math.floor(overlapStart - itemFrom))
-      const lastClip = Math.min(Math.floor(itemDuration) - 1, Math.ceil(overlapEnd - itemFrom) - 1)
-      if (lastClip < firstClip) continue
+      const clipSamples = clipFrameSamples(samples, item)
+      if (!clipSamples) continue
 
       if (item.type === 'composition' && typeof item.compositionId === 'string') {
         if (visiting.has(item.compositionId)) continue
@@ -535,14 +506,8 @@ function collectShadowPiecesInRange(
         const compFps = typeof comp.fps === 'number' && comp.fps > 0 ? comp.fps : scopeFps
         visiting.add(item.compositionId)
         try {
-          if (hasActiveTimeRemap(item, scope.keyframes)) {
-            scanScope(comp, 0, Number.POSITIVE_INFINITY, compFps)
-          } else {
-            const compTiming: ClipTiming = { ...item, sourceFps: item.sourceFps ?? compFps }
-            const s0 = clipSourcePosition(compTiming, firstClip, scopeFps).frame
-            const s1 = clipSourcePosition(compTiming, lastClip, scopeFps).frame
-            scanScope(comp, Math.max(0, Math.min(s0, s1)), Math.max(s0, s1) + 1, compFps)
-          }
+          const nested = compositionFrameSamples(clipSamples, item, scopeFps, compFps, scope.keyframes)
+          scanScope(comp, nested, compFps)
         } finally {
           visiting.delete(item.compositionId)
         }
@@ -553,21 +518,13 @@ function collectShadowPiecesInRange(
       const pieces = item.shadowRemoval?.pieces
       if (!Array.isArray(pieces) || pieces.length === 0) continue
 
-      const s0 = clipSourcePosition(item, firstClip, scopeFps).frame
-      const s1 = clipSourcePosition(item, lastClip, scopeFps).frame
-      const hasMotionBlur =
-        item.motionBlur !== undefined &&
-        ((item.motionBlur.shutterDegrees ?? 0) > 0 || item.motionBlur.smoothSlowMotion !== undefined)
-      const pad = hasMotionBlur ? 2 : 0
-      const srcMin = Math.min(s0, s1) - pad
-      const srcMax = Math.max(s0, s1) + pad
-
+      const coverage = sourceFrameCoverage(item, scopeFps, ...clipSamples)
       const ranges = Array.isArray(item.shadowRemoval?.ranges) ? item.shadowRemoval.ranges : []
-      needed.push(...activeSerializedShadowPiecesInRange(pieces, ranges, srcMin, srcMax))
+      needed.push(...activeSerializedShadowPiecesInRange(pieces, ranges, coverage))
     }
   }
 
-  scanScope(timeline, fromFrame, toFrame, rootFps)
+  scanScope(timeline, [fromFrame, toFrame - 1], rootFps)
   return needed
 }
 

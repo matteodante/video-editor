@@ -401,19 +401,8 @@ export const MediaLibrary = memo(function MediaLibrary({ onMediaSelect }: MediaL
     [importMediaFromUrl, importUrlValue, isImportUrlSubmitting],
   )
 
-  const handleImportHandles = useCallback(
-    async (handles: FileSystemFileHandle[]) => {
-      try {
-        await importHandles(handles)
-      } catch (error) {
-        logger.error('Import failed:', error)
-      }
-    },
-    [importHandles],
-  )
-
   const { isDragging, handleDragEnter, handleDragOver, handleDragLeave, handleDrop } =
-    useMediaLibraryDragDrop({ showNotification, importHandles: handleImportHandles })
+    useMediaLibraryDragDrop({ showNotification, importHandles })
 
   const currentProjectBrokenMediaIds = useMemo(
     () => getProjectBrokenMediaIds(brokenMediaIds, mediaById),
@@ -613,8 +602,10 @@ export const MediaLibrary = memo(function MediaLibrary({ onMediaSelect }: MediaL
           >
             {/* Import action */}
             <div className="flex shrink-0">
-              <HeaderActionTooltip label={t('media.library.importMediaFiles')}>
+              <HeaderActionTooltip label={t('media.library.importLinkOriginal')}>
                 <button
+                  aria-label={t('media.library.importLinkOriginal')}
+                  data-testid="media-import-link"
                   onClick={handleImport}
                   disabled={!currentProjectId}
                   className="flex items-center gap-1.5 h-7 px-2.5 rounded-l-md
@@ -638,6 +629,7 @@ export const MediaLibrary = memo(function MediaLibrary({ onMediaSelect }: MediaL
                       hover:bg-primary/90
                       disabled:opacity-40 disabled:cursor-not-allowed
                       transition-colors duration-150"
+                    data-testid="media-import-more"
                     aria-label={t('media.library.importMoreOptions')}
                     title={t('media.library.importMoreOptions')}
                   >
@@ -645,7 +637,7 @@ export const MediaLibrary = memo(function MediaLibrary({ onMediaSelect }: MediaL
                   </button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="start" className="w-56">
-                  <DropdownMenuItem onSelect={handleCopyImport}>
+                  <DropdownMenuItem data-testid="media-import-copy" onSelect={handleCopyImport}>
                     <FolderOpen className="w-4 h-4 mr-2" />
                     {t('media.library.importCopyToWorkspace')}
                   </DropdownMenuItem>
@@ -907,7 +899,7 @@ export const MediaLibrary = memo(function MediaLibrary({ onMediaSelect }: MediaL
                 }`}
               />
               <p
-                className={`leading-relaxed line-clamp-2 ${
+                className={`leading-relaxed min-w-0 ${
                   notification.type === 'info'
                     ? 'text-orange-600 dark:text-orange-400'
                     : notification.type === 'warning'
@@ -917,7 +909,9 @@ export const MediaLibrary = memo(function MediaLibrary({ onMediaSelect }: MediaL
                         : 'text-destructive'
                 }`}
               >
-                {notification.message}
+                <span data-testid="media-import-notice" className="block max-h-32 overflow-y-auto break-words">
+                  {notification.message}
+                </span>
               </p>
             </div>
             <button
@@ -1182,6 +1176,7 @@ export const MediaLibrary = memo(function MediaLibrary({ onMediaSelect }: MediaL
           onDragEnter={handleDragEnter}
           onDragOver={handleDragOver}
           onDragLeave={handleDragLeave}
+          data-testid="media-library-drop"
           onDrop={handleDrop}
         >
           <MarqueeOverlay marquee={marquee} />

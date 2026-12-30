@@ -14,7 +14,8 @@ import type {
   MediaProbeResult,
   MediaProxyResult,
   MediaWaveformResult,
-  NativeFileInfo,
+  MediaPickOptions,
+  PickedMedia,
   NativeSaveFileFilter,
   ShowItemInFolderResult,
   SmoothingMethodSpec,
@@ -63,6 +64,7 @@ import {
   WORKSPACE_WRITE_PROJECT_CHECKED_CHANNEL,
   WORKSPACE_WRITE_TEXT_CHANNEL,
 } from './channels'
+import { copyPickedMedia } from './copy-picked-media'
 import { registerWorkspaceWatchers } from './workspace-watchers-ipc'
 import { isPathInside, retryOnBusy, sameFsPath, serveNativeMedia, type WorkspaceFs } from './workspace-fs'
 import type { EngineHost } from './engine-host'
@@ -218,7 +220,9 @@ export function registerWorkspaceIpc(options: { policy?: OperationPolicy
 
   ipcMain.handle(
     FILES_PICK_MEDIA_CHANNEL,
-    async (_e, pickOpts?: { readonly multiple?: boolean }): Promise<NativeFileInfo[]> => {
+    async (_e, pickOpts?: MediaPickOptions): Promise<PickedMedia[]> => {
+      const copy = pickOpts?.importMode === 'copy'
+      const root = copy ? (await workspaceFs.getState()).activePath : null
       const win = getWindow()
       const properties: Array<'openFile' | 'multiSelections'> =
         pickOpts?.multiple === false ? ['openFile'] : ['openFile', 'multiSelections']
@@ -230,24 +234,22 @@ export function registerWorkspaceIpc(options: { policy?: OperationPolicy
         ? await dialog.showOpenDialog(win, dialogOpts)
         : await dialog.showOpenDialog(dialogOpts)
       if (res.canceled || res.filePaths.length === 0) return []
-      const out: NativeFileInfo[] = []
+      if (copy) await authorize(options.policy ?? {}, 'edit')
+      const out: PickedMedia[] = []
       for (const filePath of res.filePaths) {
-        try {
-          const resolved = path.resolve(filePath)
-          const s = await fs.stat(resolved)
-          if (!s.isFile()) continue
-          workspaceFs.registerAllowedMedia(resolved)
-          out.push({
-            path: resolved,
-            name: path.basename(resolved),
-            size: s.size,
-            mtimeMs: s.mtimeMs,
-          })
-        } catch {
-          // Skip unreadable files.
+        const resolved = path.resolve(filePath)
+        const name = path.basename(resolved)
+        const s = await fs.stat(resolved).catch(() => null)
+        if (!s?.isFile()) {
+          if (pickOpts?.importMode) {
+            out.push({ path: resolved, name, size: 0, mtimeMs: 0, importError: 'read' })
+          }
+          continue
         }
+        if (!copy) workspaceFs.registerAllowedMedia(resolved)
+        out.push({ path: resolved, name, size: s.size, mtimeMs: s.mtimeMs })
       }
-      return out
+      return copy ? copyPickedMedia(workspaceFs, root, out) : out
     },
   )
 

@@ -77,5 +77,5 @@ export function getSegmentWindow(
 ): FrameWindow {
   const range = getQueueRange(seq, renderWholeProject)
 
-  return { start: range.inPoint ?? 0, end: range.outPoint ?? seq.durationFrames }
+  return { start: range.inPoint ?? 0, end: range.outPoint ?? getTimelineDurationFrames(seq.items) }
 }

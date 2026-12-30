@@ -58,6 +58,8 @@ export function ExportPresetGrid({
   const { t } = useTranslation()
   const [category, setCategory] = useState<ExportPresetCategory>('all')
 
+  const social = activePresetId === 'instagram-reel' || activePresetId === 'tiktok' || activePresetId === 'youtube-shorts'
+
   const availableCategories = useMemo(() => {
     const present = new Set<Exclude<ExportPresetCategory, 'all'>>()
     for (const preset of presets) {
@@ -140,7 +142,15 @@ export function ExportPresetGrid({
         })}
       </div>
       {numbers && (
-        <p className="text-xs text-muted-foreground" data-testid="export-preset-numbers">
+        <p className="text-xs text-muted-foreground" data-testid="export-preset-numbers" aria-live="polite">
+          <strong className="font-medium text-foreground">
+            {numbers.width === numbers.height
+              ? t('export.settings.outputSquare')
+              : numbers.width > numbers.height
+                ? t('export.settings.outputLandscape')
+                : t('export.settings.outputPortrait')}
+          </strong>
+          {' · '}
           {t('export.settings.presetNumbers', {
             width: numbers.width,
             height: numbers.height,
@@ -149,6 +159,14 @@ export function ExportPresetGrid({
             bitrate: (numbers.bitrate / 1_000_000).toFixed(1),
             bitDepth: numbers.bitDepth,
           })}
+        </p>
+      )}
+      {social && numbers && (
+        <p className="text-xs leading-relaxed text-foreground" role="status">
+          {t('export.settings.socialNoCrop')}
+          {numbers.width * 16 !== numbers.height * 9 && (
+            <> {t('export.settings.socialVertical', { edit: t('projects.card.editSettings') })}</>
+          )}
         </p>
       )}
       {limitNote && <p className="text-xs text-muted-foreground">{limitNote}</p>}

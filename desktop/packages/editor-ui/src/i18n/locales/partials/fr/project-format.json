@@ -1,0 +1,16 @@
+{
+  "projects": {
+    "form": {
+      "confirmRetime": "Conserver les {{frames}} images et modifier la durée du montage de {{before}} s à {{after}} s."
+    }
+  },
+  "export": {
+    "settings": {
+      "outputLandscape": "Paysage",
+      "outputPortrait": "Portrait",
+      "outputSquare": "Carré",
+      "socialNoCrop": "Ce préréglage conserve l’orientation du projet sans recadrage.",
+      "socialVertical": "Pour un format vertical 9:16, ouvrez « {{edit}} » sur la fiche du projet, choisissez Shorts / TikTok / Reels et vérifiez le cadrage."
+    }
+  }
+}

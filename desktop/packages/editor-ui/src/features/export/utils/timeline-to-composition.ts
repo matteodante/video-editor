@@ -163,7 +163,7 @@ export function convertTimelineToComposition(
         ? Math.max(...items.map((item) => item.from + item.durationInFrames))
         : fps * 10
 
-    durationInFrames = Math.max(maxEndFrame, fps)
+    durationInFrames = Math.max(maxEndFrame, 1)
   }
 
   const tracksWithItems: TimelineTrack[] = tracks.map((track) => ({

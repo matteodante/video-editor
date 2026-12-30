@@ -10,7 +10,6 @@ export {
 } from './media-library-resolver-contract'
 export {
   extractValidMediaFileEntriesFromDataTransfer,
-  formatMediaDropRejectionMessage,
   type ExtractedMediaFileEntry,
 } from './media-library-resolver-contract'
 export type { OrphanedClipInfo } from './media-library-resolver-contract'

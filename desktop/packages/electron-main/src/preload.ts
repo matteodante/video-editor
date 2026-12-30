@@ -47,6 +47,8 @@ import {
   type MulticamSyncResult,
   type MulticamViewSpec,
   type NativeFileInfo,
+  type MediaPickOptions,
+  type PickedMedia,
   type NativeRenderQueueJob,
   type NativeRenderQueueJobSpec,
   type NativeRenderQueueSnapshot,
@@ -746,8 +748,8 @@ export function exposeHostBridge(options: ExposeHostBridgeOptions = {}): HostBri
       watchIndex: workspaceWatch.watchIndex,
     },
     files: {
-      pickMediaFiles: (opts?: { readonly multiple?: boolean }) =>
-        ipcRenderer.invoke(FILES_PICK_MEDIA_CHANNEL, opts) as Promise<readonly NativeFileInfo[]>,
+      pickMediaFiles: (opts?: MediaPickOptions) =>
+        ipcRenderer.invoke(FILES_PICK_MEDIA_CHANNEL, opts) as Promise<readonly PickedMedia[]>,
       pickDirectory: () => ipcRenderer.invoke(FILES_PICK_DIR_CHANNEL) as Promise<string | null>,
       pickOpenFile: (opts?: { readonly filters?: readonly NativeSaveFileFilter[] }) =>
         ipcRenderer.invoke(FILES_PICK_OPEN_CHANNEL, opts) as Promise<string | null>,

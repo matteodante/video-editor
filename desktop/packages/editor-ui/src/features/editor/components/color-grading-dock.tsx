@@ -1,11 +1,14 @@
-import { memo, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { lazy, Suspense, memo, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '@/components/ui/resizable'
 import { useColorPlayheadAutoSelect } from '../hooks/use-color-playhead-auto-select'
-import { ColorGradePanel } from './properties-sidebar/color-grade-panel'
 import { InteractionLockRegion } from './interaction-lock-region'
 import { ColorTimelineNavigator } from './color-timeline-navigator'
 import { controlsOnlyStyle, usePreviewLayout } from './preview-layout'
+
+const ColorGradePanel = lazy(() =>
+  import('./properties-sidebar/color-grade-panel').then((panel) => ({ default: panel.ColorGradePanel })),
+)
 
 export const ColorGradingDock = memo(function ColorGradingDock({
   children, timelineVisible, locked,
@@ -65,7 +68,9 @@ export const ColorGradingDock = memo(function ColorGradingDock({
                 data-testid="color-grading-dock"
               >
                 <div className="min-h-0 flex-1 overflow-hidden p-1.5">
-                  <ColorGradePanel layout="dock" />
+                  <Suspense fallback={<span role="status">{t('common.loading')}</span>}>
+                    <ColorGradePanel layout="dock" />
+                  </Suspense>
                 </div>
               </section>
             </InteractionLockRegion>

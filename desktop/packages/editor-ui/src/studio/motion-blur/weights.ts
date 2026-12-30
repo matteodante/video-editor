@@ -91,13 +91,15 @@ export function planMotionBlur(query: MotionBlurQuery): MotionBlurPlan {
     return { startFrame, endFrame, frameCount, samples, ...(flowPhase !== undefined ? { flowPhase } : {}) }
   }
   if (duration === 0) return { startFrame, endFrame, frameCount, samples: [{ sourceFrame: firstFrame, weight: 1, extent: 0 }] }
-  const open = startFrame
-  const close = open + duration
+  // Rust plan_motion_blur centers the shutter and each source frame on its sample instant.
+  const open = startFrame - duration / 2
+  const close = startFrame + duration / 2
   const overlaps: Array<{ sourceFrame: number; overlap: number }> = []
-  for (let sourceFrame = firstFrame; sourceFrame <= lastFrame; sourceFrame += 1) {
-    const overlap = Math.min(sourceFrame + 1, close) - Math.max(sourceFrame, open)
-    if (overlap > 0) overlaps.push({ sourceFrame, overlap })
+  for (let sourceFrame = Math.floor(open + 0.5); sourceFrame < Math.ceil(close + 0.5); sourceFrame++) {
+    const overlap = Math.min(sourceFrame + 0.5, close) - Math.max(sourceFrame - 0.5, open)
+    if (overlap > 1e-12) overlaps.push({ sourceFrame, overlap })
   }
+  if (!overlaps.length) overlaps.push({ sourceFrame: Math.round(startFrame), overlap: duration })
   const total = overlaps.reduce((sum, entry) => sum + entry.overlap, 0)
   const samples = overlaps.map(({ sourceFrame, overlap }) => ({ sourceFrame, weight: overlap / total, extent: overlap }))
   return { startFrame, endFrame, frameCount, samples }

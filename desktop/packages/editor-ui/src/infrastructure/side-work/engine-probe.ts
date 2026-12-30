@@ -153,86 +153,70 @@ async function transcodeLane(codec: string, pool: VideoFrame[], lane: LaneContex
     decoder: null,
     failed: null,
   }
+  const fail = (error: unknown) => {
+    state.failed ??= error instanceof Error ? error : new Error(String(error))
+  }
   const encoder = new VideoEncoder({
     output: (chunk, meta) => {
-      const data = new Uint8Array(chunk.byteLength)
-      chunk.copyTo(data)
-      if (!state.decoder) {
-        const decoder = new VideoDecoder({
-          output: (frame) => {
-            frame.close()
-            lane.count()
-          },
-          error: (e) => {
-            state.failed = e instanceof Error ? e : new Error(String(e))
-          },
-        })
-        state.decoder = decoder
-        decoder.configure({
-          codec,
-          codedWidth: WIDTH,
-          codedHeight: HEIGHT,
-          hardwareAcceleration: 'prefer-hardware',
-          ...(meta?.decoderConfig?.description
-            ? { description: meta.decoderConfig.description }
-            : {}),
-        })
-      }
-      if (state.decoder.decodeQueueSize <= MAX_QUEUE * 2) {
-        state.decoder.decode(
-          new EncodedVideoChunk({ type: chunk.type, timestamp: chunk.timestamp, data }),
-        )
+      // The decoder can fail while the encoder still has output queued.
+      if (state.failed || encoder.state === 'closed') return
+      try {
+        if (!state.decoder) {
+          state.decoder = new VideoDecoder({
+            output: (frame) => {
+              frame.close()
+              lane.count()
+            },
+            error: fail,
+          })
+          state.decoder.configure({
+            codec,
+            codedWidth: WIDTH,
+            codedHeight: HEIGHT,
+            hardwareAcceleration: 'prefer-hardware',
+            ...(meta?.decoderConfig?.description
+              ? { description: meta.decoderConfig.description }
+              : {}),
+          })
+        }
+        state.decoder.decode(chunk)
+      } catch (error) {
+        fail(error)
       }
     },
-    error: (e) => {
-      state.failed = e instanceof Error ? e : new Error(String(e))
-    },
+    error: fail,
   })
-  encoder.configure({
-    codec,
-    width: WIDTH,
-    height: HEIGHT,
-    bitrate: 4_000_000,
-    framerate: FRAME_RATE,
-    hardwareAcceleration: 'prefer-hardware',
-    latencyMode: 'realtime',
-    ...(codec === HEVC ? {} : { avc: { format: 'avc' as const } }),
-  })
-  let i = 0
   try {
+    encoder.configure({
+      codec,
+      width: WIDTH,
+      height: HEIGHT,
+      bitrate: 4_000_000,
+      framerate: FRAME_RATE,
+      hardwareAcceleration: 'prefer-hardware',
+      latencyMode: 'realtime',
+      ...(codec === HEVC ? {} : { avc: { format: 'avc' as const } }),
+    })
+    let i = 0
     while (performance.now() < lane.stopAt && !state.failed) {
-      if (encoder.encodeQueueSize > MAX_QUEUE) {
+      // Throttle input instead of dropping encoded frames needed by later deltas.
+      if (encoder.encodeQueueSize > MAX_QUEUE || (state.decoder?.decodeQueueSize ?? 0) > MAX_QUEUE * 2) {
         await sleep(1)
         continue
       }
       const frame = new VideoFrame(pool[i % pool.length]!, { timestamp: i * 33_333 })
-      encoder.encode(frame, { keyFrame: i % KEY_INTERVAL === 0 })
-      frame.close()
+      try {
+        encoder.encode(frame, { keyFrame: i % KEY_INTERVAL === 0 })
+      } finally {
+        frame.close()
+      }
       i++
     }
-  } finally {
     if (state.failed) throw state.failed
-    try {
-      encoder.close()
-    } catch {
-      // already closed
-    }
-    try {
-      state.decoder?.close()
-    } catch {
-      // already closed
-    }
+  } finally {
+    if (encoder.state !== 'closed') encoder.close()
+    if (state.decoder && state.decoder.state !== 'closed') state.decoder.close()
   }
-}
-
-async function runLanes(
-  lanes: number,
-  ms: number,
-  pool: VideoFrame[],
-  codec: string,
-): Promise<void> {
-  const lane: LaneContext = { stopAt: performance.now() + ms, count: () => {} }
-  await Promise.all(Array.from({ length: lanes }, () => transcodeLane(codec, pool, lane)))
 }
 
 async function trial(
@@ -250,7 +234,9 @@ async function trial(
       if (now >= warmupAt && now <= stopAt) counted++
     },
   }
-  await Promise.all(Array.from({ length: lanes }, () => startLane(lane)))
+  const results = await Promise.allSettled(Array.from({ length: lanes }, () => startLane(lane)))
+  const failure = results.find((result) => result.status === 'rejected')
+  if (failure) throw failure.reason
   return (counted * 1000) / TRIAL_WINDOW_MS
 }
 
@@ -294,7 +280,7 @@ export async function probeEngineLanes(options: ProbeOptions = {}): Promise<Engi
     const codec = await pickCodec()
     if (!codec) return fallback('no hardware video encoder')
     pool = makeFramePool()
-    await runLanes(1, WARMUP_TRIAL_MS, pool, codec)
+    await transcodeLane(codec, pool, { stopAt: performance.now() + WARMUP_TRIAL_MS, count: () => {} })
     const rates = await measureLoad(limit, (lane) => transcodeLane(codec, pool, lane))
     const result: EngineProbeResult = {
       transcode: chooseWidth(rates),

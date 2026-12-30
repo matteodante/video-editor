@@ -1,5 +1,6 @@
 import {
   formatRate,
+  frameToSeconds,
   LEGACY_RATES,
   RATES,
   rateValue,
@@ -7,6 +8,7 @@ import {
   toRate,
   type Rate,
 } from '@/studio/time'
+import type { Project } from '@/types/project'
 
 export interface ProjectFpsOption {
   label: string
@@ -38,6 +40,23 @@ function optionFor(rate: Rate, suffix = ''): ProjectFpsOption {
 export function projectFpsValue(fps: number): number {
   const rate = toProjectRate(fps)
   return rate ? rateValue(rate) : fps
+}
+
+export function projectRetime(project: Project, fps: number) {
+  const previous = toProjectRate(project.metadata.fps)
+  const next = toProjectRate(fps)
+  if (!previous || !next || ratesEqual(previous, next)) return null
+
+  const frames = project.timeline?.items?.reduce(
+    (end, item) => Math.max(end, item.from + item.durationInFrames),
+    0,
+  )
+  if (!frames) return null
+  return {
+    frames,
+    before: frameToSeconds(previous, frames),
+    after: frameToSeconds(next, frames),
+  }
 }
 
 export function isAllowedProjectFps(value: number): boolean {

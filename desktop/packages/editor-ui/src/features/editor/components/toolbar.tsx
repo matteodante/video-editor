@@ -51,6 +51,7 @@ import {
   useMediaDependencyStore,
   useTimelineSettingsStore,
 } from '@/features/editor/deps/timeline-store'
+import { useProjectStore } from '@/features/editor/deps/projects'
 import { useMediaLibraryStore } from '@/features/editor/deps/media-library'
 import { formatDuration } from '@/shared/utils/time-utils'
 import { CaptionsDialog, captionsBridge, type CaptionsDialogMode } from '@/features/captions'
@@ -135,9 +136,14 @@ export const Toolbar = memo(function Toolbar({
         : undefined,
     [activeCompositionId, compositions],
   )
-  const displayWidth = activeComposition?.width ?? project?.width
-  const displayHeight = activeComposition?.height ?? project?.height
-  const displayFps = activeComposition?.fps ?? project?.fps ?? 0
+  const currentFormat = useProjectStore((state) =>
+    state.currentProject?.id === project.id ? state.currentProject.metadata : null,
+  )
+  const rootFps = currentFormat?.fps ?? project.fps
+  const format = activeComposition ?? currentFormat ?? project
+  const displayWidth = format.width
+  const displayHeight = format.height
+  const displayFps = format.fps
   const projectSummary = useMemo(
     () => {
       const projectMediaIds = new Set(mediaDependencyIds)
@@ -145,6 +151,7 @@ export const Toolbar = memo(function Toolbar({
       const stashedTimelines = mainHolder ? [...stashStack, mainHolder] : stashStack
       const missingExtensionCount = collectProjectMissingExtensionFiles({
         activeItems: items,
+        fps: rootFps,
         activeCompositionId,
         stashedTimelines,
         compositions,
@@ -167,6 +174,7 @@ export const Toolbar = memo(function Toolbar({
       maxItemEndFrame,
       mediaDependencyIds,
       missingFilesOf,
+      rootFps,
       stashStack,
     ],
   )
@@ -376,7 +384,7 @@ export const Toolbar = memo(function Toolbar({
         <Separator orientation="vertical" className="hidden min-[1360px]:block h-4 shrink-0" />
 
         <div
-          className="flex min-w-[72px] max-w-[140px] min-[1360px]:max-w-[300px] flex-col -space-y-0.5"
+          className="hidden min-[800px]:flex min-w-[72px] max-w-[95px] min-[960px]:max-w-[140px] min-[1360px]:max-w-[300px] flex-col -space-y-0.5"
           data-testid="toolbar-project-specs"
           data-tooltip={detailedSpecs}
           data-tooltip-side="bottom"
@@ -393,7 +401,7 @@ export const Toolbar = memo(function Toolbar({
         </div>
       </div>
 
-      <div className="flex flex-1 min-w-0 items-center justify-center gap-1 min-[1360px]:gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+      <div className="flex flex-1 min-w-0 items-center justify-center-safe gap-1 min-[1360px]:gap-1.5 overflow-x-auto [&>*]:shrink-0 max-[960px]:[&_[role=tab]]:max-w-9 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
         <WorkspaceSwitcher />
         <SecondMonitorControl />
       </div>
@@ -414,7 +422,7 @@ export const Toolbar = memo(function Toolbar({
         <Separator orientation="vertical" className="hidden min-[1360px]:block h-4" />
 
         {headerActions && headerActions.length > 0 && (
-          <div className="flex min-w-0 max-w-[170px] min-[1360px]:max-w-none items-center gap-1 overflow-hidden [&_button]:max-w-full [&_button]:truncate">
+          <div className="flex min-w-0 max-w-[100px] min-[960px]:max-w-[170px] min-[1360px]:max-w-none items-center gap-1 overflow-hidden [&_button]:max-w-full [&_button]:truncate">
             {headerActions.map((Action, index) => (
               <Action key={index} />
             ))}
@@ -423,7 +431,7 @@ export const Toolbar = memo(function Toolbar({
         <Button
           variant="outline"
           size="icon"
-          className="h-7 w-7"
+          className="hidden min-[960px]:inline-flex h-7 w-7"
           onClick={handleOpenUserGuide}
           data-tooltip={t('toolbar.userGuide', { defaultValue: 'User Guide' })}
           data-tooltip-side="bottom"
@@ -434,7 +442,7 @@ export const Toolbar = memo(function Toolbar({
         <Button
           variant="outline"
           size="icon"
-          className="h-7 w-7 relative"
+          className="hidden min-[960px]:inline-flex h-7 w-7 relative"
           onClick={openWhatsNew}
           data-tooltip={t('toolbar.whatsNew')}
           data-tooltip-side="bottom"
@@ -462,7 +470,7 @@ export const Toolbar = memo(function Toolbar({
         <Button
           variant="outline"
           size="icon"
-          className="h-7 w-7"
+          className="hidden min-[960px]:inline-flex h-7 w-7"
           onClick={() => setShowShortcutsDialog(true)}
           data-tooltip={t('toolbar.keyboardShortcuts')}
           data-tooltip-side="bottom"
@@ -487,6 +495,21 @@ export const Toolbar = memo(function Toolbar({
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end">
+            <div className="min-[960px]:hidden">
+              <DropdownMenuItem className="gap-2" onClick={handleOpenUserGuide}>
+                <BookOpen className="h-4 w-4" />
+                {t('toolbar.userGuide', { defaultValue: 'User Guide' })}
+              </DropdownMenuItem>
+              <DropdownMenuItem className="gap-2" onClick={openWhatsNew}>
+                <History className="h-4 w-4" />
+                {t('toolbar.whatsNew')}
+              </DropdownMenuItem>
+              <DropdownMenuItem className="gap-2" onClick={() => setShowShortcutsDialog(true)}>
+                <Keyboard className="h-4 w-4" />
+                {t('toolbar.keyboardShortcuts')}
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+            </div>
             <DropdownMenuItem
               onClick={() => useMulticamStore.getState().openSyncDialog()}
               className="gap-2"
@@ -592,31 +615,32 @@ export const Toolbar = memo(function Toolbar({
           </Button>
         )}
 
-        <DropdownMenu>
+        <DropdownMenu modal={false}>
           <DropdownMenuTrigger asChild>
             <Button
               size="sm"
               className="h-7 gap-1 min-[1360px]:gap-1.5 px-2 min-[1360px]:px-2.5 text-xs shrink-0"
               data-testid="toolbar-export-menu"
+              aria-label={t('toolbar.export')}
               data-tooltip={exportTooltip}
               data-tooltip-side="bottom"
             >
               <Download className="h-3.5 w-3.5 shrink-0" />
-              <span className="max-w-[82px] truncate min-[1360px]:max-w-none">
+              <span className="hidden min-[960px]:inline max-w-[82px] truncate min-[1360px]:max-w-none">
                 {t('toolbar.export')}
               </span>
               <ChevronDown className="h-3 w-3 shrink-0" />
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end">
-            <DropdownMenuItem onClick={onExport} className="gap-2">
+            <DropdownMenuItem onSelect={onExport} className="gap-2">
               <Video className="h-4 w-4" />
               <span className="flex-1">{t('toolbar.exportVideo')}</span>
               {exportHotkey && (
                 <span className="ml-2 text-xs text-muted-foreground">{exportHotkey}</span>
               )}
             </DropdownMenuItem>
-            <DropdownMenuItem onClick={onExportBundle} className="gap-2">
+            <DropdownMenuItem onSelect={onExportBundle} className="gap-2">
               <FolderArchive className="h-4 w-4" />
               {t('toolbar.downloadProjectZip')}
             </DropdownMenuItem>

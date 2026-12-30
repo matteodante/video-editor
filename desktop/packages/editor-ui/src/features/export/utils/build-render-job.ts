@@ -13,6 +13,7 @@ import {
   mapRequestedClientSettings,
   resolveClientSettings,
 } from '../deps/renderer'
+import { getTimelineDurationFrames } from './export-range'
 import { assessSmartCopyEligibility } from './smart-copy'
 import type { ClientExportSettings } from '../deps/renderer'
 import {
@@ -31,13 +32,6 @@ function clone<T>(value: T): T {
   return typeof structuredClone === 'function'
     ? structuredClone(value)
     : (JSON.parse(JSON.stringify(value)) as T)
-}
-
-function timelineDurationFrames(
-  items: ReadonlyArray<{ from: number; durationInFrames: number }>,
-): number {
-  if (items.length === 0) return 0
-  return Math.max(...items.map((item) => item.from + item.durationInFrames))
 }
 
 interface TimelineCapture {
@@ -96,7 +90,7 @@ function captureTimeline(
     fps: seq.fps,
     projectId: currentProject?.id,
     projectName,
-    durationFrames: seq.durationFrames || timelineDurationFrames(seq.items),
+    durationFrames: getTimelineDurationFrames(seq.items),
     storeInPoint: seq.inPoint,
     storeOutPoint: seq.outPoint,
     markers: seq.markers,

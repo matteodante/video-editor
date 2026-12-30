@@ -5,6 +5,7 @@ import {
   Suspense,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -27,6 +28,7 @@ import { CanvasPanel } from './canvas-panel'
 import { useSettingsStore } from '@/features/editor/deps/settings'
 import {
   EDITOR_LAYOUT_CSS_VALUES,
+  INSPECTOR_OPEN_MS,
   clampRightEditorSidebarWidth,
   getEditorLayout,
 } from '@/config/editor-layout'
@@ -202,6 +204,11 @@ export const PropertiesSidebar = memo(function PropertiesSidebar() {
     ),
   )
 
+  const panelRef = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    if (panelRef.current) panelRef.current.scrollTop = 0
+  }, [selectedItemIds, activeCompositionId, clipInspectorTab, selectedTransitionId, selectedMarkerId])
+
   const hasClipSelection = selectedItemIds.length > 0 && !selectedMarkerId && !selectedTransitionId
   const clipHeader = useMemo(() => getClipHeader(selectedItems), [selectedItems])
   const activeClipHeader = !selectedTransitionId && !selectedMarkerId ? clipHeader : null
@@ -285,7 +292,7 @@ export const PropertiesSidebar = memo(function PropertiesSidebar() {
         transition={
           isResizingRef.current || prefersReducedMotion
             ? { duration: 0 }
-            : { type: 'tween', duration: rightSidebarOpen ? 0.26 : 0.2, ease: [0.32, 0.72, 0, 1] }
+            : { type: 'tween', duration: rightSidebarOpen ? INSPECTOR_OPEN_MS / 1000 : 0.2, ease: [0.32, 0.72, 0, 1] }
         }
         onAnimationComplete={() => {
           if (!rightSidebarOpen) setContentVisible(false)
@@ -405,6 +412,7 @@ export const PropertiesSidebar = memo(function PropertiesSidebar() {
 
             {/* Properties Panel */}
             <div
+              ref={panelRef}
               className={
                 workspace === 'motion' && clipInspectorTab === 'motion' && hasClipSelection
                   ? 'min-h-0 flex-1 overflow-hidden p-2'

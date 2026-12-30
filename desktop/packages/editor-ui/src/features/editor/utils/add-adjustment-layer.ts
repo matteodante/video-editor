@@ -17,6 +17,7 @@ import {
   getDefaultGeneratedLayerDurationInFrames,
   getTrackKind,
 } from '@/features/editor/deps/timeline-utils'
+import { selectInsertedLayer } from '@/shared/timeline/inserted-layer'
 import { useSelectionStore } from '@/shared/state/selection'
 import { usePlaybackStore } from '@/shared/state/playback'
 import { createLogger } from '@/shared/logging/logger'
@@ -35,7 +36,7 @@ export function addAdjustmentLayer(
 ): boolean {
   const { tracks, items } = useItemsStore.getState()
   const { fps } = useTimelineSettingsStore.getState()
-  const { activeTrackId, selectItems } = useSelectionStore.getState()
+  const { activeTrackId } = useSelectionStore.getState()
 
   const referenceTrack = findCompatibleTrackForItemType({
     tracks,
@@ -139,6 +140,6 @@ export function addAdjustmentLayer(
       },
     },
   )
-  selectItems([adjustmentItem.id])
+  selectInsertedLayer(adjustmentItem)
   return true
 }

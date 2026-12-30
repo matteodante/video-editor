@@ -1,3 +1,4 @@
+export const INSPECTOR_OPEN_MS = 260
 const EDIT_DOPESHEET_COLUMN_WIDTH = 288
 
 const EDITOR_DENSITY_PRESETS = {
@@ -17,9 +18,6 @@ const EDITOR_DENSITY_PRESETS = {
     previewSplitHeaderHeight: 32,
     previewControlsHeight: 32,
     previewControlButtonSize: 30,
-    timelineDefaultSize: 28,
-    timelineMinSize: 14,
-    timelineMaxSize: 80,
     graphPanelSizeIncrease: 10,
     timelineHeaderHeight: 30,
     timelineTracksHeaderHeight: 24,
@@ -35,8 +33,6 @@ const EDITOR_DENSITY_PRESETS = {
 
 export type EditorDensityPresetName = keyof typeof EDITOR_DENSITY_PRESETS
 export type EditorLayout = (typeof EDITOR_DENSITY_PRESETS)[EditorDensityPresetName]
-type LeftSidebarLayoutBounds = { leftSidebarMinWidth: number; leftSidebarMaxWidth: number }
-type RightSidebarLayoutBounds = { rightSidebarMinWidth: number; rightSidebarMaxWidth: number }
 
 export const DEFAULT_EDITOR_DENSITY_PRESET: EditorDensityPresetName = 'compact'
 
@@ -115,70 +111,69 @@ export function getEditorLayoutCssVars(layout = EDITOR_LAYOUT): Record<string, s
   }
 }
 
-const LEFT_SIDEBAR_MAX_VIEWPORT_RATIO = 0.45
-
-function clampSidebarWidth(width: number, bounds: { minWidth: number; maxWidth: number }): number {
-  return Math.min(bounds.maxWidth, Math.max(bounds.minWidth, width))
+export function clampLeftEditorSidebarWidth(width: number, layout = EDITOR_LAYOUT): number {
+  const max = typeof window === 'undefined'
+    ? layout.leftSidebarMaxWidth
+    : Math.min(layout.leftSidebarMaxWidth, Math.floor(window.innerWidth * 0.45))
+  return Math.max(layout.leftSidebarMinWidth, Math.min(max, width))
 }
 
-function getViewportWidth(): number | null {
-  if (
-    typeof window !== 'undefined' &&
-    Number.isFinite(window.innerWidth) &&
-    window.innerWidth > 0
-  ) {
-    return window.innerWidth
-  }
-
-  if (typeof document !== 'undefined') {
-    const documentWidth = document.documentElement?.clientWidth
-    if (Number.isFinite(documentWidth) && documentWidth > 0) {
-      return documentWidth
-    }
-  }
-
-  return null
+export function clampRightEditorSidebarWidth(width: number, layout = EDITOR_LAYOUT): number {
+  return Math.max(layout.rightSidebarMinWidth, Math.min(layout.rightSidebarMaxWidth, width))
 }
 
-export function getLeftEditorSidebarBounds(
-  layoutOrPreset: EditorLayout | LeftSidebarLayoutBounds | EditorDensityPresetName = EDITOR_LAYOUT,
-): { minWidth: number; maxWidth: number } {
-  const layout =
-    typeof layoutOrPreset === 'string' ? getEditorLayout(layoutOrPreset) : layoutOrPreset
-  const viewportWidth = getViewportWidth()
-  const viewportMaxWidth =
-    viewportWidth === null
-      ? layout.leftSidebarMaxWidth
-      : Math.floor(viewportWidth * LEFT_SIDEBAR_MAX_VIEWPORT_RATIO)
+const MIN_TIMELINE_HEIGHT = EDITOR_LAYOUT.timelineHeaderHeight + 34 +
+  EDITOR_LAYOUT.timelineRulerHeight + 24 + 2 * EDITOR_LAYOUT.timelineTrackHeight + 16
+const MIN_PREVIEW_HEIGHT = 160
+const MIN_PREVIEW_WIDTH = 272
+const MIN_TIMELINE_WIDTH = EDITOR_LAYOUT.timelineSidebarWidth + EDITOR_LAYOUT.timelineMeterWidth + 160
 
-  return {
-    minWidth: layout.leftSidebarMinWidth,
-    maxWidth: Math.max(layout.leftSidebarMinWidth, viewportMaxWidth),
-  }
+export function timelineBounds(height: number, preferred: number) {
+  // The split handle takes one CSS pixel out of the panel group.
+  const available = Math.max(1, height - 1)
+  const min = Math.min(60, Math.ceil(100 * MIN_TIMELINE_HEIGHT / available))
+  const max = Math.max(min, Math.min(65, Math.floor(100 * (1 - MIN_PREVIEW_HEIGHT / available))))
+  return { min, max, size: Math.max(min, Math.min(max, preferred)) }
 }
 
-export function getRightEditorSidebarBounds(
-  layoutOrPreset: EditorLayout | RightSidebarLayoutBounds | EditorDensityPresetName = EDITOR_LAYOUT,
-): { minWidth: number; maxWidth: number } {
-  const layout =
-    typeof layoutOrPreset === 'string' ? getEditorLayout(layoutOrPreset) : layoutOrPreset
+export type EditorDockMode = 'split' | 'mixer' | 'color'
 
-  return {
-    minWidth: layout.rightSidebarMinWidth,
-    maxWidth: layout.rightSidebarMaxWidth,
-  }
-}
-
-export function clampLeftEditorSidebarWidth(
+export function fitEditorPanels(
   width: number,
-  layoutOrPreset: EditorLayout | EditorDensityPresetName = EDITOR_LAYOUT,
-): number {
-  return clampSidebarWidth(width, getLeftEditorSidebarBounds(layoutOrPreset))
-}
-
-export function clampRightEditorSidebarWidth(
-  width: number,
-  layoutOrPreset: EditorLayout | EditorDensityPresetName = EDITOR_LAYOUT,
-): number {
-  return clampSidebarWidth(width, getRightEditorSidebarBounds(layoutOrPreset))
+  panels: { left: number; right: number; mediaFull: boolean; propertiesFull: boolean },
+  mode: EditorDockMode,
+  priority: 'media' | 'properties' | null,
+) {
+  const available = width - EDITOR_LAYOUT.sidebarRailWidth
+  const mixer = mode === 'mixer'
+  const rightWidth = mode === 'color' ? 0 : panels.right
+  const sidebarSpace = available - MIN_PREVIEW_WIDTH
+  const sideBySide = sidebarSpace - EDITOR_LAYOUT.timelineMixerWidth
+  const stackMixer = mixer && priority !== null && sideBySide < EDITOR_LAYOUT.rightSidebarMinWidth
+  const space = Math.max(0, mixer && !stackMixer ? sideBySide : sidebarSpace)
+  const left = Math.min(space, panels.left)
+  const right = Math.min(space, rightWidth)
+  const bothFit = panels.left + rightWidth <= space
+  const showLeft = left >= EDITOR_LAYOUT.leftSidebarMinWidth &&
+    (bothFit || priority === 'media' || right < EDITOR_LAYOUT.rightSidebarMinWidth)
+  const showRight = right >= EDITOR_LAYOUT.rightSidebarMinWidth && (bothFit || !showLeft)
+  const mediaFull = mode === 'color' || (panels.mediaFull && (!showLeft || available - left >= MIN_TIMELINE_WIDTH))
+  const timelineWidth = available - (mediaFull && showLeft ? left : 0)
+  const propertiesFull = panels.propertiesFull && (!showRight || timelineWidth - right >= MIN_TIMELINE_WIDTH)
+  const center = available - (showLeft ? left : 0) - (showRight ? right : 0)
+  const audioPreviewMin = stackMixer
+    ? 48
+    : Math.min(50, Math.max(28, 100 * MIN_PREVIEW_WIDTH / Math.max(1, center - 1)))
+  return {
+    leftSidebarOpen: showLeft,
+    rightSidebarOpen: showRight,
+    sidebarWidth: showLeft ? left : panels.left,
+    rightSidebarWidth: showRight ? right : panels.right,
+    mediaFull,
+    propertiesFull,
+    center,
+    canExpandTimeline: mode === 'split' && center >= MIN_TIMELINE_WIDTH,
+    stackMixer,
+    audioPreviewMin,
+  }
 }

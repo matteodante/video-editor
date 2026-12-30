@@ -58,10 +58,8 @@ export interface ProjectTemplate {
   id: string
   platform: string
   name: string
-  namePrefix: string
   width: number
   height: number
-  fps: number
 }
 
 export const PROJECT_TEMPLATES: readonly ProjectTemplate[] = [
@@ -69,64 +67,50 @@ export const PROJECT_TEMPLATES: readonly ProjectTemplate[] = [
     id: 'youtube-1080p',
     platform: 'YouTube',
     name: 'YouTube 1080p',
-    namePrefix: 'YouTube',
     width: 1920,
     height: 1080,
-    fps: 30,
   },
   {
     id: 'youtube-4k',
     platform: 'YouTube',
     name: '4K UHD (2160p)',
-    namePrefix: '4K',
     width: 3840,
     height: 2160,
-    fps: 30,
   },
   {
     id: 'vertical-9-16',
     platform: 'Vertical',
     name: 'Shorts / TikTok / Reels',
-    namePrefix: 'Vertical',
     width: 1080,
     height: 1920,
-    fps: 30,
   },
   {
     id: 'instagram-square',
     platform: 'Instagram',
     name: 'Instagram Square',
-    namePrefix: 'Instagram Square',
     width: 1080,
     height: 1080,
-    fps: 30,
   },
   {
     id: 'instagram-portrait',
     platform: 'Instagram',
     name: 'Instagram Portrait',
-    namePrefix: 'Instagram Portrait',
     width: 1080,
     height: 1350,
-    fps: 30,
   },
   {
     id: 'twitter-x',
     platform: 'Twitter/X',
     name: 'Twitter/X',
-    namePrefix: 'Twitter/X',
     width: 1200,
     height: 675,
-    fps: 30,
   },
   {
     id: 'linkedin',
     platform: 'LinkedIn',
     name: 'LinkedIn',
-    namePrefix: 'LinkedIn',
     width: 1200,
     height: 627,
-    fps: 30,
   },
 ] as const
 

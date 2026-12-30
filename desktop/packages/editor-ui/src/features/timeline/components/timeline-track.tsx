@@ -62,6 +62,7 @@ import {
 import {
   applyResolvedTimelineDrop,
   getAudioOnVideoDropDetail,
+  prepareTimelineMediaDrop,
   resolveDroppedMediaEntriesFromExternalFiles,
   resolveDroppedMediaEntriesFromPayload,
   type DroppedMediaEntry,
@@ -334,21 +335,11 @@ export const TimelineTrack = memo(function TimelineTrack({ track }: TimelineTrac
     async (
       entries: DroppedMediaEntry[],
       dropFrame: number,
+      pointerFps: number,
     ): Promise<{ items: TimelineItemType[]; tracks: TimelineTrackType[] }> => {
+      const { timelineFps, ...placement } = prepareTimelineMediaDrop(entries, dropFrame, pointerFps)
       const { plannedItems, tracks: workingTracks } = planTrackMediaDropPlacements({
-        entries: entries.map((entry) => ({
-          payload: entry,
-          label: entry.label,
-          mediaType: entry.mediaType,
-          durationInFrames: getDroppedMediaDurationInFrames(
-            entry.media,
-            entry.mediaType,
-            fps,
-            entry.sourceRange,
-          ),
-          hasLinkedAudio: entry.mediaType === 'video' && !!entry.media.audioCodec,
-        })),
-        dropFrame,
+        ...placement,
         tracks: useItemsStore.getState().tracks,
         existingItems: useItemsStore.getState().items,
         existingTrackItemsById: getCollisionTrackItemsMap(),
@@ -384,7 +375,7 @@ export const TimelineTrack = memo(function TimelineTrack({ track }: TimelineTrac
             mediaId: droppedEntry.mediaId,
             mediaType: entry.mediaType,
             label: entry.label,
-            timelineFps: fps,
+            timelineFps,
             blobUrl,
             thumbnailUrl: null,
             canvasWidth: canvasSize.width,
@@ -414,7 +405,7 @@ export const TimelineTrack = memo(function TimelineTrack({ track }: TimelineTrac
         tracks: workingTracks,
       }
     },
-    [fps, getCollisionTrackItemsMap, getCurrentCanvasSize, track.id],
+    [getCollisionTrackItemsMap, getCurrentCanvasSize, track.id],
   )
 
   const buildGhostPreviewsForEntries = useCallback(
@@ -1058,6 +1049,7 @@ export const TimelineTrack = memo(function TimelineTrack({ track }: TimelineTrac
       return
     }
 
+    const pointerFps = useTimelineSettingsStore.getState().fps
     const rawJson = e.dataTransfer.getData('application/json')
     if (rawJson) {
       try {
@@ -1140,7 +1132,7 @@ export const TimelineTrack = memo(function TimelineTrack({ track }: TimelineTrac
           return
         }
 
-        const dropResult = await resolveTimelineItemsForEntries(entries, dropFrame)
+        const dropResult = await resolveTimelineItemsForEntries(entries, dropFrame, pointerFps)
         prewarmDroppedTimelineAudio(entries, dropResult.items)
         applyResolvedTimelineDrop({
           addItem,
@@ -1173,7 +1165,7 @@ export const TimelineTrack = memo(function TimelineTrack({ track }: TimelineTrac
       return
     }
 
-    const dropResult = await resolveTimelineItemsForEntries(droppedEntries, dropFrame)
+    const dropResult = await resolveTimelineItemsForEntries(droppedEntries, dropFrame, pointerFps)
     prewarmDroppedTimelineAudio(droppedEntries, dropResult.items)
     applyResolvedTimelineDrop({
       addItem,

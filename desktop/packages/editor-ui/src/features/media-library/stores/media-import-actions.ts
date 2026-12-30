@@ -1,3 +1,6 @@
+import { toast } from 'sonner'
+import { i18n } from '@/i18n'
+import { importProblem, importSummary } from '../utils/import-feedback'
 import type { MediaLibraryState, MediaLibraryActions, UnsupportedCodecFile } from '../types'
 import type { MediaAttribution, MediaMetadata } from '@/types/storage'
 import { loadMediaLibraryService } from './media-library-service-access'
@@ -127,13 +130,13 @@ function processImportResults(
   importedCount: number
   duplicateNames: string[]
   unsupportedCodecFiles: UnsupportedCodecFile[]
-  failedCount: number
+  failures: string[]
 } {
   const results: MediaMetadata[] = []
   const duplicateNames: string[] = []
   const unsupportedCodecFiles: UnsupportedCodecFile[] = []
   let importedCount = 0
-  let failedCount = 0
+  const failures: string[] = []
 
   importResults.forEach((result, index) => {
     const importTask = importTasks[index]
@@ -165,97 +168,33 @@ function processImportResults(
         }
       }
     } else {
-      failedCount++
+      failures.push(importProblem(importTask.file.name, 'read'))
       removeImportPlaceholder(set, importTask.tempId)
       logger.error(`Failed to import ${importTask.file.name}`, result.reason)
     }
   })
 
-  return { results, importedCount, duplicateNames, unsupportedCodecFiles, failedCount }
+  return { results, importedCount, duplicateNames, unsupportedCodecFiles, failures }
 }
 
-function pluralFile(count: number): string {
-  return count === 1 ? 'file' : 'files'
-}
-
-function formatNameList(names: string[]): string {
-  if (names.length === 0) return ''
-  if (names.length <= 3) return names.join(', ')
-  return `${names.slice(0, 3).join(', ')} and ${names.length - 3} more`
-}
-
-function buildImportSummaryMessage({
-  importedCount,
-  duplicateNames,
-  unsupportedCodecFiles,
-  failedCount,
-}: {
-  importedCount: number
-  duplicateNames: string[]
-  unsupportedCodecFiles: UnsupportedCodecFile[]
-  failedCount: number
-}): string | null {
-  const hasProblems =
-    duplicateNames.length > 0 || unsupportedCodecFiles.length > 0 || failedCount > 0
-  if (!hasProblems) return null
-
-  const parts: string[] = []
-
-  if (importedCount > 0) {
-    parts.push(`Imported ${importedCount} ${pluralFile(importedCount)}.`)
-  }
-
-  if (duplicateNames.length > 0) {
-    if (importedCount === 0 && unsupportedCodecFiles.length === 0 && failedCount === 0) {
-      parts.push(
-        duplicateNames.length === 1
-          ? `"${duplicateNames[0]}" already exists in library`
-          : `${duplicateNames.length} files already exist in library`,
-      )
-    } else if (duplicateNames.length === 1) {
-      parts.push(`Skipped 1 duplicate: ${duplicateNames[0]}.`)
-    } else {
-      parts.push(`Skipped ${duplicateNames.length} duplicates: ${formatNameList(duplicateNames)}.`)
-    }
-  }
-
-  if (unsupportedCodecFiles.length > 0) {
-    const codecList = [...new Set(unsupportedCodecFiles.map((f) => f.audioCodec))].join(', ')
-    parts.push(
-      `${unsupportedCodecFiles.length} ${pluralFile(
-        unsupportedCodecFiles.length,
-      )} ${unsupportedCodecFiles.length === 1 ? 'has' : 'have'} unsupported audio codec (${codecList}). Waveforms may not be available.`,
-    )
-  }
-
-  if (failedCount > 0) {
-    parts.push(
-      failedCount === 1
-        ? '1 file failed to import. Check the file and try again.'
-        : `${failedCount} files failed to import. Check the files and try again.`,
-    )
-  }
-
-  return parts.length > 0 ? parts.join(' ') : null
-}
+const IMPORT_TOAST = 'media-import-feedback'
 
 function showImportNotifications(
   importedCount: number,
-  duplicateNames: string[],
-  unsupportedCodecFiles: UnsupportedCodecFile[],
-  failedCount: number,
+  duplicates: string[],
+  codecs: UnsupportedCodecFile[],
+  errors: string[],
   get: Get,
+  placement = false,
 ): void {
-  const message = buildImportSummaryMessage({
-    importedCount,
-    duplicateNames,
-    unsupportedCodecFiles,
-    failedCount,
-  })
+  const message = importSummary(importedCount, duplicates, codecs.map((file) => file.audioCodec), errors)
   if (!message) return
-
-  const type = failedCount > 0 || unsupportedCodecFiles.length > 0 ? 'warning' : 'info'
-  get().showNotification({ type, message })
+  const type = errors.length || codecs.length ? 'warning' : 'info'
+  if (placement) {
+    if (type === 'warning') toast.warning(message, { id: IMPORT_TOAST })
+  } else {
+    get().showNotification({ type, message })
+  }
 }
 
 export function createImportActions(
@@ -272,6 +211,7 @@ export function createImportActions(
   const createOptimisticImportTasks = async (
     handles: FileSystemFileHandle[],
     storageMode: ImportStorageMode,
+    errors: string[],
   ): Promise<ImportTask[]> => {
     const importTasks: ImportTask[] = []
 
@@ -283,6 +223,7 @@ export function createImportActions(
       try {
         file = await handle.getFile()
       } catch (error) {
+        errors.push(importProblem(handle.name, 'read'))
         logger.error(`Failed to read file from handle "${handle.name}":`, error)
         continue
       }
@@ -343,6 +284,7 @@ export function createImportActions(
   const importHandlesInternal = async (
     handles: FileSystemFileHandle[],
     options?: {
+      errors?: string[]
       includeDuplicatesInResults?: boolean
       waitForPreparation?: boolean
       storageMode?: ImportStorageMode
@@ -365,7 +307,11 @@ export function createImportActions(
 
     const storageMode = options?.storageMode ?? 'link'
     const serviceModulePromise = loadMediaLibraryService()
-    const importTasks = await createOptimisticImportTasks(handles, storageMode)
+    const errors = [...(options?.errors ?? [])]
+    get().clearNotification()
+    get().clearError()
+    toast.dismiss(IMPORT_TOAST)
+    const importTasks = await createOptimisticImportTasks(handles, storageMode, errors)
     const importResults = await runImportTasks(
       importTasks,
       currentProjectId,
@@ -373,10 +319,11 @@ export function createImportActions(
       storageMode,
     )
 
-    const { results, importedCount, duplicateNames, unsupportedCodecFiles, failedCount } =
+    const { results, importedCount, duplicateNames, unsupportedCodecFiles, failures } =
       processImportResults(importResults, importTasks, set, options)
 
-    showImportNotifications(importedCount, duplicateNames, unsupportedCodecFiles, failedCount, get)
+    errors.push(...failures)
+    showImportNotifications(importedCount, duplicateNames, unsupportedCodecFiles, errors, get, options?.includeDuplicatesInResults)
 
     if (options?.waitForPreparation && results.length > 0) {
       const { mediaLibraryService } = await serviceModulePromise
@@ -386,7 +333,7 @@ export function createImportActions(
     event.success({
       imported: importedCount,
       duplicates: duplicateNames.length,
-      failed: failedCount,
+      failed: errors.length,
       unsupportedCodecs: unsupportedCodecFiles.length,
     })
 
@@ -409,38 +356,33 @@ export function createImportActions(
         event.set('source', 'native-picker')
         event.set('projectId', currentProjectId)
         try {
-          const picked = await files.pickMediaFiles({ multiple: true })
+          const importMode = options?.storageMode ?? 'link'
+          const picked = await files.pickMediaFiles({ multiple: true, importMode })
           event.set('fileCount', picked.length)
           if (picked.length === 0) {
             event.success({ outcome: 'cancelled', imported: 0, duplicates: 0, failed: 0, unsupportedCodecs: 0 })
             return []
           }
+          get().clearNotification()
+          get().clearError()
+          toast.dismiss(IMPORT_TOAST)
           const { mediaLibraryService } = await loadMediaLibraryService()
-          const sources = await Promise.all(
-            picked.map(async (f) => ({
-              path: f.path,
-              name: f.name,
-              size: f.size,
-              lastModified: f.mtimeMs,
-              url: await files.mediaUrl(f.path),
-            })),
-          )
-          const imported = await mediaLibraryService.importLinkedPaths(sources, currentProjectId)
-          const importedById = new Map(imported.map((item) => [item.id, item]))
-          set((state) => ({
-            mediaItems: [
-              ...imported.filter((item) => !state.mediaItems.some((m) => m.id === item.id)),
-              ...state.mediaItems.map((m) => importedById.get(m.id) ?? m),
-            ],
-            error: null,
-            errorLink: null,
-          }))
-          showImportNotifications(imported.length, [], [], 0, get)
-          event.success({ imported: imported.length, duplicates: 0, failed: 0, unsupportedCodecs: 0 })
-          return imported
+          const results = await mediaLibraryService.importPickedMedia(picked, currentProjectId)
+          if (get().currentProjectId !== currentProjectId) return []
+          const errors = results.filter((result) => typeof result === 'string')
+          const imported = results.filter((result) => typeof result !== 'string')
+          const duplicates = imported.filter((item) => get().mediaById[item.id])
+          const added = imported.filter((item) => !get().mediaById[item.id])
+          for (const media of added) setupImportedVideoProxy(media)
+          set((state) => ({ mediaItems: [...added, ...state.mediaItems] }))
+          const codecs = added.flatMap((m) => m.audioCodecSupported === false && m.audioCodec
+            ? [{ fileName: m.fileName, audioCodec: m.audioCodec }] : [])
+          showImportNotifications(added.length, duplicates.map((m) => m.fileName), codecs, errors, get)
+          event.success({ imported: added.length, duplicates: duplicates.length, failed: errors.length, unsupportedCodecs: codecs.length })
+          return added
         } catch (error) {
-          if (error instanceof Error && error.name !== 'AbortError') {
-            set({ error: error.message })
+          if (!(error instanceof Error && error.name === 'AbortError')) {
+            set({ error: i18n.t('media.importFeedback.save'), errorLink: null })
             event.failure(error)
           }
           return []
@@ -458,57 +400,12 @@ export function createImportActions(
         return []
       }
 
-      const opId = createOperationId()
-      const event = logger.startEvent('import', opId)
-      event.set('source', 'picker')
-      event.set('projectId', currentProjectId)
-
       try {
         const handles = await showMediaFilePicker({ multiple: true })
-
-        event.set('fileCount', handles.length)
-
-        const serviceModulePromise = loadMediaLibraryService()
-        const storageMode = options?.storageMode ?? 'link'
-        const importTasks = await createOptimisticImportTasks(handles, storageMode)
-        const importResults = await runImportTasks(
-          importTasks,
-          currentProjectId,
-          serviceModulePromise,
-          storageMode,
-        )
-
-        const { results, importedCount, duplicateNames, unsupportedCodecFiles, failedCount } =
-          processImportResults(importResults, importTasks, set)
-
-        showImportNotifications(
-          importedCount,
-          duplicateNames,
-          unsupportedCodecFiles,
-          failedCount,
-          get,
-        )
-
-        event.success({
-          imported: importedCount,
-          duplicates: duplicateNames.length,
-          failed: failedCount,
-          unsupportedCodecs: unsupportedCodecFiles.length,
-        })
-
-        return results
+        return await importHandlesInternal(handles, options)
       } catch (error) {
-        if (error instanceof Error && error.name !== 'AbortError') {
-          set({ error: error.message })
-          event.failure(error)
-        } else {
-          event.success({
-            outcome: 'cancelled',
-            imported: 0,
-            duplicates: 0,
-            failed: 0,
-            unsupportedCodecs: 0,
-          })
+        if (!(error instanceof Error && error.name === 'AbortError')) {
+          set({ error: i18n.t('media.importFeedback.read'), errorLink: null })
         }
         return []
       }
@@ -547,7 +444,7 @@ export function createImportActions(
         const metadata = await mediaLibraryService.importMediaFromUrl(trimmedUrl, currentProjectId)
 
         if (metadata.isDuplicate) {
-          showImportNotifications(0, [metadata.fileName], [], 0, get)
+          showImportNotifications(0, [metadata.fileName], [], [], get)
           event.success({
             imported: 0,
             duplicates: 1,
@@ -564,7 +461,7 @@ export function createImportActions(
           metadata.hasUnsupportedCodec && metadata.audioCodec
             ? [{ fileName: metadata.fileName, audioCodec: metadata.audioCodec }]
             : []
-        showImportNotifications(1, [], unsupportedCodecFiles, 0, get)
+        showImportNotifications(1, [], unsupportedCodecFiles, [], get)
 
         event.success({
           imported: 1,
@@ -610,13 +507,13 @@ export function createImportActions(
         )
 
         if (metadata.isDuplicate) {
-          showImportNotifications(0, [metadata.fileName], [], 0, get)
+          showImportNotifications(0, [metadata.fileName], [], [], get)
           event.success({ imported: 0, duplicates: 1, failed: 0, unsupportedCodecs: 0 })
           return metadata
         }
 
         prependImportedMedia(set, metadata)
-        showImportNotifications(1, [], [], 0, get)
+        showImportNotifications(1, [], [], [], get)
         event.success({ imported: 1, duplicates: 0, failed: 0, unsupportedCodecs: 0 })
         return metadata
       } catch (error) {
@@ -631,8 +528,9 @@ export function createImportActions(
       return importHandlesInternal(handles, options)
     },
 
-    importHandlesForPlacement: async (handles: FileSystemFileHandle[]) =>
+    importHandlesForPlacement: async (handles, errors) =>
       importHandlesInternal(handles, {
+        errors,
         includeDuplicatesInResults: true,
         waitForPreparation: true,
         storageMode: 'link',

@@ -1,0 +1,16 @@
+{
+  "projects": {
+    "form": {
+      "confirmRetime": "Alle {{frames}} Frames beibehalten und die Dauer der Timeline von {{before}} s auf {{after}} s ändern."
+    }
+  },
+  "export": {
+    "settings": {
+      "outputLandscape": "Querformat",
+      "outputPortrait": "Hochformat",
+      "outputSquare": "Quadratisch",
+      "socialNoCrop": "Diese Vorgabe behält die Projektausrichtung bei und beschneidet das Bild nicht.",
+      "socialVertical": "Für ein Hochformat von 9:16 öffne „{{edit}}“ auf der Projektkarte, wähle Shorts / TikTok / Reels und prüfe den Bildausschnitt."
+    }
+  }
+}

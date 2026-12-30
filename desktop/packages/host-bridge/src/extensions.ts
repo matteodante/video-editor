@@ -250,7 +250,7 @@ export interface EditorExtensions {
   readonly clipPropertySections?: readonly ComponentType<ClipPropertySectionProps>[]
   readonly clipInspectorTabs?: readonly ClipInspectorTabExtension[]
   readonly clipSourceMarks?: (item: unknown) => readonly ClipSourceMark[]
-  readonly missingFilesOf?: (item: unknown) => readonly MissingExtensionFile[]
+  readonly missingFilesOf?: (item: unknown, timelineFps?: number) => readonly MissingExtensionFile[]
   readonly clearMediaBoundItemFields?: (
     item: Record<string, unknown>,
     nextMedia: ReplacedClipMediaInfo,

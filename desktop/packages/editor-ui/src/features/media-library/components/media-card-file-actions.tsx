@@ -1,3 +1,5 @@
+import { resolveMediaFilePath } from '@/shared/projects/media-map'
+import { getWorkspaceRoot } from '@/infrastructure/storage/workspace-fs/root'
 import { Fragment, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
@@ -472,9 +474,22 @@ export function MediaCardTitle({
     )
   }
 
+  const location = media.codec !== 'importing...' && resolveMediaFilePath(media, getWorkspaceRoot())
+  const status = media.storageType === 'workspace'
+    ? t('media.importFeedback.copied')
+    : t('media.importFeedback.linked')
   return (
-    <h3 className={className} title={displayName}>
-      {displayName}
-    </h3>
+    <div className="@container min-w-0 flex-1">
+      <h3 className={className} title={displayName}>{displayName}</h3>
+      {location && (
+        <div
+          className="truncate text-[10px] leading-3 text-muted-foreground"
+          title={location}
+          data-testid="media-card-location"
+        >
+          {status}<span className="hidden @min-[150px]:inline"> · {location}</span>
+        </div>
+      )}
+    </div>
   )
 }

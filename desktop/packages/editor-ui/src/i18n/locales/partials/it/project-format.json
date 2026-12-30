@@ -1,0 +1,16 @@
+{
+  "projects": {
+    "form": {
+      "confirmRetime": "Confermo di mantenere tutti i {{frames}} fotogrammi e cambiare la durata della timeline da {{before}} s a {{after}} s."
+    }
+  },
+  "export": {
+    "settings": {
+      "outputLandscape": "Orizzontale",
+      "outputPortrait": "Verticale",
+      "outputSquare": "Quadrato",
+      "socialNoCrop": "Il preset mantiene l’orientamento del progetto senza ritagliare il video.",
+      "socialVertical": "Per il formato verticale 9:16, apri {{edit}} sulla scheda del progetto, scegli Shorts / TikTok / Reels e controlla l’inquadratura."
+    }
+  }
+}

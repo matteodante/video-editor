@@ -973,6 +973,69 @@ The SIL OFL 1.1 font subsets in `crates/editor-text/tests/fonts/` are third-part
 | `desktop/packages/editor-ui/src/features/timeline/timeline-human-ux-regressions.test.tsx` | `v2` | Vitest regression specs for linked-audio replace media, speed graph layout, sync-lock notice, ETA dedup, and cross-timeline undo |
 | `desktop/scripts/e2e-timeline-ux.mjs` | `v2` | hidden Electron CDP E2E suite for track auto-fit, go-to-time, Q/W trims, cross-timeline undo, export reveal, keyframe zoom, and speed panel UX |
 | `desktop/scripts/e2e-ui-polish.mjs` | `v2` | hidden Electron CDP E2E suite for PNG thumbnails, 4K template, Tools menu imports, Null inspector, narrow text align, draft inputs, Color UX, root project cover, and live paint/Motion checks |
+| `desktop/packages/editor-ui/src/shared/utils/source-frame-coverage.ts` | `v2` | source frame coverage |
+| `desktop/packages/editor-ui/src/features/timeline/utils/drop-execution.test.ts` | `v2` | drop execution tests |
+| `desktop/scripts/e2e-ux-drop.mjs` | `v2` | Hidden Electron UX regression drop |
+| `desktop/scripts/e2e-ux-identity.mjs` | `v2` | Hidden Electron UX regression identity |
+| `desktop/packages/editor-ui/src/config/editor-layout.test.ts` | `v2` | editor layout tests |
+| `desktop/packages/editor-ui/src/features/editor/hooks/use-editor-sizing.ts` | `v2` | use editor sizing |
+| `desktop/packages/editor-ui/src/features/editor/utils/effects-catalogue.test.ts` | `v2` | effects catalogue tests |
+| `desktop/packages/editor-ui/src/features/media-library/services/media-import.test.ts` | `v2` | media import tests |
+| `desktop/packages/editor-ui/src/features/media-library/utils/import-feedback.ts` | `v2` | import feedback |
+| `desktop/packages/editor-ui/src/features/projects/utils/project-fps.test.ts` | `v2` | project fps tests |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/de/editor-sizing.json` | `v2` | editor sizing strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/de/effects-catalogue.json` | `v2` | effects catalogue strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/de/media-import.json` | `v2` | media import strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/de/project-format.json` | `v2` | project format strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/en/editor-sizing.json` | `v2` | editor sizing strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/en/effects-catalogue.json` | `v2` | effects catalogue strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/en/media-import.json` | `v2` | media import strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/en/project-format.json` | `v2` | project format strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/es/editor-sizing.json` | `v2` | editor sizing strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/es/effects-catalogue.json` | `v2` | effects catalogue strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/es/media-import.json` | `v2` | media import strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/es/project-format.json` | `v2` | project format strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/fr/editor-sizing.json` | `v2` | editor sizing strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/fr/effects-catalogue.json` | `v2` | effects catalogue strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/fr/media-import.json` | `v2` | media import strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/fr/project-format.json` | `v2` | project format strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/it/editor-sizing.json` | `v2` | editor sizing strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/it/effects-catalogue.json` | `v2` | effects catalogue strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/it/media-import.json` | `v2` | media import strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/it/project-format.json` | `v2` | project format strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/ja/editor-sizing.json` | `v2` | editor sizing strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/ja/effects-catalogue.json` | `v2` | effects catalogue strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/ja/media-import.json` | `v2` | media import strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/ja/project-format.json` | `v2` | project format strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/ko/editor-sizing.json` | `v2` | editor sizing strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/ko/effects-catalogue.json` | `v2` | effects catalogue strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/ko/media-import.json` | `v2` | media import strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/ko/project-format.json` | `v2` | project format strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/pt-BR/editor-sizing.json` | `v2` | editor sizing strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/pt-BR/effects-catalogue.json` | `v2` | effects catalogue strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/pt-BR/media-import.json` | `v2` | media import strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/pt-BR/project-format.json` | `v2` | project format strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/tr/editor-sizing.json` | `v2` | editor sizing strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/tr/effects-catalogue.json` | `v2` | effects catalogue strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/tr/media-import.json` | `v2` | media import strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/tr/project-format.json` | `v2` | project format strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/zh/editor-sizing.json` | `v2` | editor sizing strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/zh/effects-catalogue.json` | `v2` | effects catalogue strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/zh/media-import.json` | `v2` | media import strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/zh/project-format.json` | `v2` | project format strings |
+| `desktop/packages/editor-ui/src/shared/timeline/inserted-layer.ts` | `v2` | inserted layer |
+| `desktop/packages/editor-ui/src/shared/utils/effect-search.ts` | `v2` | effect search |
+| `desktop/packages/editor-ui/src/viewport/program-surface.tsx` | `v2` | program surface |
+| `desktop/packages/electron-main/src/copy-picked-media.ts` | `v2` | copy picked media |
+| `desktop/packages/electron-main/test/media-import.test.ts` | `v2` | media import tests |
+| `desktop/packages/host-bridge/src/workspace-filename.ts` | `v2` | workspace filename |
+| `desktop/scripts/e2e-ux-effects.mjs` | `v2` | Hidden Electron UX regression effects |
+| `desktop/scripts/e2e-ux-import.mjs` | `v2` | Hidden Electron UX regression import |
+| `desktop/scripts/e2e-ux-layout.mjs` | `v2` | Hidden Electron UX regression layout |
+| `desktop/scripts/e2e-ux-preview.mjs` | `v2` | Hidden Electron UX regression preview |
+| `desktop/scripts/e2e-ux-projects.mjs` | `v2` | Hidden Electron UX regression projects |
+| `desktop/scripts/e2e-ux.mjs` | `v2` | Hidden Electron UX regression |
+| `desktop/scripts/ux-picker.cjs` | `v2` | ux picker |
 | `desktop/scripts/e2e-effects-mixer-parity.mjs` | `v2` | hidden Electron CDP E2E suite for Luma Key, Warp rows, Audio Ducking, Audio Mixer UX, custom transition bezier, text spanLayout, workingFormat, and multicam cut rolling |
 | `desktop/packages/editor-ui/src/features/editor/components/properties-sidebar/transition-panel/transition-bezier-popover.test.tsx` | `v2` | Vitest specs for TransitionBezierPopover drag-end commit, close flush, and toolbar-safe popover layout |
 | `desktop/packages/editor-ui/src/features/audio-mixer/components/master-strip.test.tsx` | `v2` | Vitest specs for MasterStrip pointercancel pre-drag restoration and single-commit release |

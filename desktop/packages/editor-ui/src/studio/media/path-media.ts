@@ -27,7 +27,7 @@ async function describePaths(paths: readonly string[]): Promise<readonly PathMed
     const info = stats[targetPath]
     if (!info) continue
     const url = await files.mediaUrl(info.path)
-    described.push({ path: info.path, url })
+    described.push({ path: targetPath, url })
   }
   return described
 }

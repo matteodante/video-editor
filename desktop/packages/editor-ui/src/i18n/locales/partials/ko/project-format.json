@@ -1,0 +1,16 @@
+{
+  "projects": {
+    "form": {
+      "confirmRetime": "{{frames}}프레임을 유지하고 타임라인 길이를 {{before}}초에서 {{after}}초로 변경합니다."
+    }
+  },
+  "export": {
+    "settings": {
+      "outputLandscape": "가로",
+      "outputPortrait": "세로",
+      "outputSquare": "정사각형",
+      "socialNoCrop": "이 프리셋은 영상을 자르지 않고 프로젝트 방향을 유지합니다.",
+      "socialVertical": "세로 9:16으로 만들려면 프로젝트 카드의 ‘{{edit}}’에서 Shorts / TikTok / Reels를 선택하고 구도를 확인하세요."
+    }
+  }
+}

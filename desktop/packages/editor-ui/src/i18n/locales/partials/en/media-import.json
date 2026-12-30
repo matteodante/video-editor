@@ -1,0 +1,17 @@
+{
+  "media": {
+    "importFeedback": {
+      "copied": "Copied",
+      "linked": "Linked",
+      "read": "Cannot read this file. Check access or choose a playable file.",
+      "copy": "Copy failed. Check free space and workspace permissions, then try again.",
+      "save": "Could not save the import. Check workspace access and try again.",
+      "empty": "Empty file. Choose a file with content.",
+      "unsupported": "Unsupported format. Choose a supported media file.",
+      "imported": "Imported files · {{count}}.",
+      "duplicates": "Already in the library · {{files}}.",
+      "codecs": "Unsupported audio · {{codecs}}. Waveforms may be unavailable.",
+      "track": "Drop into free space on a compatible track."
+    }
+  }
+}

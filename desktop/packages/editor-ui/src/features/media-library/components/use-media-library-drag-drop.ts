@@ -1,14 +1,11 @@
 import { useCallback, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import {
-  extractValidMediaFileEntriesFromDataTransfer,
-  formatMediaDropRejectionMessage,
-} from '../utils/file-drop'
-import type { MediaLibraryNotification } from '../types'
+import { extractValidMediaFileEntriesFromDataTransfer } from '../utils/file-drop'
+import type { MediaLibraryActions, MediaLibraryNotification } from '../types'
 
 interface UseMediaLibraryDragDropParams {
   showNotification: (notification: MediaLibraryNotification) => void
-  importHandles: (handles: FileSystemFileHandle[]) => Promise<void>
+  importHandles: MediaLibraryActions['importHandles']
 }
 
 export function useMediaLibraryDragDrop({
@@ -78,14 +75,10 @@ export function useMediaLibraryDragDrop({
         return
       }
 
-      if (errors.length > 0) {
-        showNotification({
-          type: 'error',
-          message: formatMediaDropRejectionMessage(errors),
-        })
-      }
-      if (entries.length > 0) {
-        await importHandles(entries.map((entry) => entry.handle))
+      try {
+        await importHandles(entries.map((entry) => entry.handle), { errors })
+      } catch {
+        showNotification({ type: 'error', message: t('media.importFeedback.save') })
       }
     },
     [showNotification, importHandles, t],

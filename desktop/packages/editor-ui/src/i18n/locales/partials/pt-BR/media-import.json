@@ -1,0 +1,17 @@
+{
+  "media": {
+    "importFeedback": {
+      "copied": "Copiado",
+      "linked": "Vinculado",
+      "read": "Não foi possível ler o arquivo. Verifique as permissões ou escolha um arquivo reproduzível.",
+      "copy": "Falha na cópia. Verifique o espaço livre e as permissões da área de trabalho e tente novamente.",
+      "save": "Importação não salva. Verifique o acesso à área de trabalho e tente novamente.",
+      "empty": "Arquivo vazio. Escolha um arquivo com conteúdo.",
+      "unsupported": "Formato incompatível. Escolha um arquivo de mídia compatível.",
+      "imported": "Arquivos importados · {{count}}.",
+      "duplicates": "Já na biblioteca · {{files}}.",
+      "codecs": "Áudio incompatível · {{codecs}}. As formas de onda podem não estar disponíveis.",
+      "track": "Solte em um espaço livre de uma faixa compatível."
+    }
+  }
+}

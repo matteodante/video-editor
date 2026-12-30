@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, type RefObject } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Type, Palette, WandSparkles } from 'lucide-react'
 import type { TextItem, TimelineItem } from '@/types/timeline'
@@ -23,6 +23,7 @@ import { TextEffectsControls } from './text-effects-controls'
 interface TextSectionProps {
   items: TimelineItem[]
   canvas: CanvasSettings
+  focusNewTitle?: RefObject<string | null>
 }
 
 type TextSectionSlot = 'content' | 'effects' | 'animation' | 'animators'
@@ -43,7 +44,7 @@ export function TextEffectsSection(props: TextSectionProps) {
   return <TextSectionComposer {...props} slots={['effects', 'animation']} />
 }
 
-function TextSectionComposer({ items, canvas, slots }: TextSectionComposerProps) {
+function TextSectionComposer({ items, canvas, slots, focusNewTitle }: TextSectionComposerProps) {
   const { t } = useTranslation()
 
   const setPropertiesPreviewNew = useGizmoStore((s) => s.setPropertiesPreviewNew)
@@ -176,7 +177,17 @@ function TextSectionComposer({ items, canvas, slots }: TextSectionComposerProps)
         >
           {/* Content editors run full-width (no gutter label) directly under
               the TEXT section header — no redundant "Content" sub-header. */}
-          <div className="flex w-full min-w-0 flex-col gap-2">
+          <div
+            className="flex w-full min-w-0 flex-col gap-2"
+            ref={(container) => {
+              if (!container || !focusNewTitle?.current || focusNewTitle.current !== firstTextItem?.id) return
+              const input = container.querySelector('textarea')
+              if (!input) return
+              focusNewTitle.current = null
+              input.focus()
+              input.select()
+            }}
+          >
             <TextLayoutControls
               hasStructuredSpans={Boolean(firstTextItem?.textSpans?.length)}
               activeSpanCount={activeEditorSpans.length}

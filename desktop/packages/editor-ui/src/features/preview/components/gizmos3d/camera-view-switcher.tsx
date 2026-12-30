@@ -1,3 +1,4 @@
+import { useLayoutEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   Focus,
@@ -5,6 +6,7 @@ import {
   Hand,
   LocateFixed,
   Maximize2,
+  MoreHorizontal,
   Move,
   Orbit,
   Rotate3d,
@@ -13,6 +15,7 @@ import {
   ZoomIn,
   type LucideIcon,
 } from 'lucide-react'
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { Button } from '@/components/ui/button'
 import {
   CAMERA_VIEW_PRESETS,
@@ -162,6 +165,18 @@ export function CameraViewSwitcher({
   onLayerMove,
 }: CameraViewSwitcherProps) {
   const { t } = useTranslation()
+  const bar = useRef<HTMLDivElement>(null)
+  const [width, setWidth] = useState(Infinity)
+  const [open, setOpen] = useState(false)
+  useLayoutEffect(() => {
+    const monitor = bar.current?.closest('[role="region"]')
+    if (!monitor) return
+    const observer = new ResizeObserver(([entry]) => {
+      if (entry) setWidth(entry.contentRect.width)
+    })
+    observer.observe(monitor)
+    return () => observer.disconnect()
+  }, [])
   const isCameraView = viewPreset === 'activeCamera'
 
   const gizmoProblem = (mode: GizmoMode3D): string | null => {
@@ -181,10 +196,70 @@ export function CameraViewSwitcher({
     return tool === 'orbit' && isFlatView(viewPreset) ? t('scene3d.viewport.flatView') : null
   }
 
+  const hasMoves = isCameraView && camera === 'ready' && selected === 'layer'
+  const compact = width < (hasMoves ? 456 : 396)
+  const tools = (
+    <>
+      <div className="flex shrink-0 items-center gap-0.5">
+        {VIEW_TOOLS.map(({ id, labelKey, shortcutKey, Icon }) => {
+          const problem = toolProblem(id)
+          return (
+            <BarButton
+              key={id}
+              testId={`scene3d-nav-${id}`}
+              label={t(labelKey)}
+              Icon={Icon}
+              pressed={viewTool === id && !problem}
+              shortcut={isCameraView || !shortcutKey ? null : t(shortcutKey)}
+              problem={problem}
+              onClick={() => {
+                setOpen(false)
+                onViewToolToggle(id)
+              }}
+            />
+          )
+        })}
+        {!isCameraView && (
+          <BarButton
+            testId="scene3d-fit"
+            label={t('scene3d.viewport.fit')}
+            Icon={ScanSearch}
+            onClick={() => {
+              setOpen(false)
+              onFit()
+            }}
+          />
+        )}
+      </div>
+
+      {hasMoves && (
+        <>
+          <Divider />
+          <div className="flex shrink-0 items-center gap-0.5">
+            {LAYER_MOVES.map(({ id, labelKey, testId, Icon }) => (
+              <BarButton
+                key={id}
+                testId={testId}
+                label={t(labelKey)}
+                Icon={Icon}
+                onClick={() => {
+                  setOpen(false)
+                  onLayerMove(id)
+                }}
+              />
+            ))}
+          </div>
+        </>
+      )}
+    </>
+  )
+
   return (
     <div
+      ref={bar}
       data-testid="camera-view-switcher"
-      className="flex flex-nowrap items-center gap-1 rounded-md border border-border/60 bg-background/80 px-1.5 py-0.5 text-xs shadow-md backdrop-blur-md"
+      style={compact ? { maxWidth: Math.max(160, width - 12) } : undefined}
+      className="flex w-max flex-nowrap items-center gap-1 rounded-md border border-border/60 bg-background/80 px-1.5 py-0.5 text-xs shadow-md backdrop-blur-md"
     >
       <div className="flex shrink-0 items-center gap-0.5">
         {GIZMO_MODES.map(({ id, labelKey, Icon }) => (
@@ -202,48 +277,31 @@ export function CameraViewSwitcher({
 
       <Divider />
 
-      <div className="flex shrink-0 items-center gap-0.5">
-        {VIEW_TOOLS.map(({ id, labelKey, shortcutKey, Icon }) => {
-          const problem = toolProblem(id)
-          return (
-            <BarButton
-              key={id}
-              testId={`scene3d-nav-${id}`}
-              label={t(labelKey)}
-              Icon={Icon}
-              pressed={viewTool === id && !problem}
-              shortcut={isCameraView || !shortcutKey ? null : t(shortcutKey)}
-              problem={problem}
-              onClick={() => onViewToolToggle(id)}
-            />
-          )
-        })}
-        {!isCameraView && (
-          <BarButton
-            testId="scene3d-fit"
-            label={t('scene3d.viewport.fit')}
-            Icon={ScanSearch}
-            onClick={onFit}
-          />
-        )}
-      </div>
-
-      {isCameraView && camera === 'ready' && selected === 'layer' && (
-        <>
-          <Divider />
-          <div className="flex shrink-0 items-center gap-0.5">
-            {LAYER_MOVES.map(({ id, labelKey, testId, Icon }) => (
-              <BarButton
-                key={id}
-                testId={testId}
-                label={t(labelKey)}
-                Icon={Icon}
-                onClick={() => onLayerMove(id)}
-              />
-            ))}
-          </div>
-        </>
-      )}
+      {compact ? (
+        <Popover open={open} onOpenChange={setOpen}>
+          <PopoverTrigger asChild>
+            <Button
+              variant={viewTool ? 'secondary' : 'ghost'}
+              size="icon"
+              className="h-6 w-6 shrink-0"
+              data-testid="scene3d-more"
+              aria-label={t('editorSizing.cameraTools')}
+              data-tooltip={open ? undefined : t('editorSizing.cameraTools')}
+            >
+              <MoreHorizontal className="h-3.5 w-3.5" />
+            </Button>
+          </PopoverTrigger>
+          <PopoverContent
+            data-scene3d-bar=""
+            aria-label={t('editorSizing.cameraTools')}
+            className="flex items-center gap-1 p-1"
+            side="top"
+            collisionPadding={8}
+          >
+            {tools}
+          </PopoverContent>
+        </Popover>
+      ) : tools}
 
       <Divider />
 
@@ -256,7 +314,7 @@ export function CameraViewSwitcher({
         value={viewPreset}
         onChange={(e) => onViewPresetChange(e.target.value as CameraViewPreset)}
         title={t('scene3d.views.label')}
-        className="h-6 max-w-[128px] shrink-0 rounded border border-border/60 bg-background/90 px-1.5 text-[11px] text-foreground focus:outline-none focus:ring-1 focus:ring-ring"
+        className="h-6 min-w-0 max-w-[144px] rounded border border-border/60 bg-background/90 px-1.5 text-[11px] text-foreground focus:outline-none focus:ring-1 focus:ring-ring"
       >
         {CAMERA_VIEW_PRESETS.map((preset) => (
           <option key={preset} value={preset}>

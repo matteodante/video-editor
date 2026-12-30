@@ -1,14 +1,16 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ClipInspectorTabExtension, ClipPropertySectionProps } from '@editor/host-bridge'
+import { TooltipProvider } from '@/components/ui/tooltip'
 import { normalizeEditorWorkspaceLayout } from '@/config/editor-workspaces'
 import { setEditorExtensions } from '@/extensions'
 import { useEditorStore } from '@/shared/state/editor'
+import { selectInsertedLayer } from '@/shared/timeline/inserted-layer'
 import { useSelectionStore } from '@/shared/state/selection'
 import { useItemsStore } from '@/features/timeline/stores/items-store'
 import { useKeyframesStore } from '@/features/timeline/stores/keyframes-store'
 import { useMediaLibraryStore } from '@/features/media-library/stores/media-library-store'
-import { makeTimelineVideoItem } from '@/features/timeline/test-helpers'
+import { makeTimelineTextItem, makeTimelineVideoItem } from '@/features/timeline/test-helpers'
 import type { AudioItem, TimelineItem, VideoItem } from '@/types/timeline'
 import { ClipPanel, computeClipTabActiveDots } from './index'
 import {
@@ -74,6 +76,20 @@ describe('clip inspector extension tabs & core Looks mount', () => {
 
   afterEach(() => {
     setEditorExtensions({})
+  })
+
+  it('opens content for a new title and respects the inspector choice on reselection', () => {
+    const title = makeTimelineTextItem()
+    useItemsStore.getState().setItems([title])
+    selectInsertedLayer(title)
+    expect(useSelectionStore.getState().activeTrackId).toBe(title.trackId)
+    const activeTab = () => renderToStaticMarkup(
+      <TooltipProvider><ClipPanel /></TooltipProvider>,
+    ).match(/<button(?=[^>]*aria-selected="true")[^>]*data-testid="clip-tab-([^"]+)"/)?.[1]
+    expect(activeTab()).toBe('content')
+    useSelectionStore.getState().clearSelection()
+    useSelectionStore.getState().selectItems([title.id])
+    expect(activeTab()).toBe('transform')
   })
 
   it('persists ext:<id> tab ids in workspace layout normalization and rejects empty ext:', () => {

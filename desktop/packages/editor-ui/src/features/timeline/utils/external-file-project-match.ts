@@ -21,25 +21,20 @@ export async function preflightFirstTimelineVideoProjectMatch(
     return
   }
 
-  const firstVideoEntry = entries.find((entry) => entry.mediaType === 'video')
-  if (!firstVideoEntry) {
+  for (const entry of entries) {
+    if (entry.mediaType !== 'video') continue
+    const probe = await mediaProcessorService.processMedia(entry.file, getMimeType(entry.file), {
+      generateThumbnail: false,
+      fastMetadata: true,
+      sourcePath: entry.sourcePath,
+    }).catch(() => null)
+    if (probe?.metadata.type !== 'video') continue
+    await useProjectMediaMatchDialogStore.getState().requestProjectMediaMatch(currentProjectId, {
+      fileName: entry.file.name,
+      width: probe.metadata.width,
+      height: probe.metadata.height,
+      fps: probe.metadata.fps,
+    })
     return
   }
-
-  const mimeType = getMimeType(firstVideoEntry.file)
-  const { metadata } = await mediaProcessorService.processMedia(firstVideoEntry.file, mimeType, {
-    generateThumbnail: false,
-    fastMetadata: true,
-  })
-
-  if (metadata.type !== 'video') {
-    throw new Error('Unable to inspect dropped video.')
-  }
-
-  await useProjectMediaMatchDialogStore.getState().requestProjectMediaMatch(currentProjectId, {
-    fileName: firstVideoEntry.file.name,
-    width: metadata.width,
-    height: metadata.height,
-    fps: metadata.fps,
-  })
 }

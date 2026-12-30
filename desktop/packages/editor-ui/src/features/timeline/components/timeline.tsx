@@ -8,6 +8,8 @@ import { TransitionDragTooltip } from './transition-drag-tooltip'
 import { FirstTrackRowFrame, TrackRowFrame, TrackSectionDivider } from './track-row-frame'
 import { useTimelineTracks } from '../hooks/use-timeline-tracks'
 import { useItemsStore } from '../stores/items-store'
+import { useInsertedLayer } from '@/shared/timeline/inserted-layer'
+import { frameToPixelsNow } from '../utils/zoom-conversions'
 import { useSelectionStore } from '@/shared/state/selection'
 import { useEditorStore } from '@/shared/state/editor'
 import { closeAllGapsOnTrack, setTracks } from '../stores/actions'
@@ -32,7 +34,7 @@ import {
 import { createClassicTrack, getAdjacentTrackOrder, getTrackKind } from '../utils/classic-tracks'
 import { getEmptyTrackIdsForRemoval, getRemovableTrackIds } from '../utils/track-removal'
 import { resolveEffectiveTrackStates } from '../utils/group-utils'
-import { EDITOR_LAYOUT_CSS_VALUES, getEditorLayout } from '@/config/editor-layout'
+import { EDITOR_LAYOUT_CSS_VALUES, getEditorLayout, INSPECTOR_OPEN_MS } from '@/config/editor-layout'
 import { useTrackHeightResize } from '../hooks/use-track-height-resize'
 import { resizeTracksOfKindByDelta } from '../utils/track-resize'
 import {
@@ -42,7 +44,7 @@ import {
 } from '../stores/actions/track-height-actions'
 import { setAutoFitPaneHeights } from '../utils/track-heights'
 import { useZoomStore } from '../stores/zoom-store'
-import { computeWheelZoomStep } from '../constants'
+import { computeWheelZoomStep, ZOOM_MIN } from '../constants'
 import {
   clampSectionDividerPosition,
   getBottomAnchoredSectionScrollTop,
@@ -491,6 +493,57 @@ export const Timeline = memo(function Timeline({ duration }: TimelineProps) {
     videoDisplayHeight,
     videoTracks.length,
   ])
+
+  const insertedLayer = useInsertedLayer()
+  useLayoutEffect(() => {
+    if (!activeTrackId) return
+    const panes = [
+      [videoTrackContentScrollRef.current, videoTrackHeadersScrollRef.current],
+      [audioTrackContentScrollRef.current, audioTrackHeadersScrollRef.current],
+      [allTrackContentScrollRef.current, allTrackHeadersScrollRef.current],
+    ] as const
+    for (const [pane, header] of panes) {
+      const row = pane?.querySelector<HTMLElement>(`[data-track-id="${CSS.escape(activeTrackId)}"]`)
+      if (!pane || !row) continue
+      const top = row.getBoundingClientRect().top - pane.getBoundingClientRect().top
+      const bottom = top + row.offsetHeight
+      if (top < 0 || bottom > pane.clientHeight) {
+        pane.scrollTop += top < 0 || row.offsetHeight > pane.clientHeight ? top : bottom - pane.clientHeight
+        if (header) header.scrollTop = pane.scrollTop
+      }
+      break
+    }
+  }, [activeTrackId, insertedLayer, videoTracks.length, audioTracks.length, tracksLength, videoDisplayHeight, videoPaneHeight])
+
+  useLayoutEffect(() => {
+    const timeline = timelineContentRef.current
+    const margin = 12
+    if (!timeline || !insertedLayer || timeline.clientWidth <= margin * 2) return
+    const fitLayer = () => {
+      const width = frameToPixelsNow(insertedLayer.durationInFrames)
+      if (width > timeline.clientWidth - margin) {
+        const zoom = useZoomStore.getState()
+        const fit = (timeline.clientWidth - margin * 2) / width
+        zoom.setZoomLevelSynchronized(Math.max(ZOOM_MIN, zoom.level * fit))
+      }
+      const start = frameToPixelsNow(insertedLayer.from)
+      const end = frameToPixelsNow(insertedLayer.from + insertedLayer.durationInFrames)
+      if (start < timeline.scrollLeft + margin || end > timeline.scrollLeft + timeline.clientWidth - margin) {
+        timeline.scrollLeft = Math.max(0, start - margin)
+      }
+    }
+    fitLayer()
+    const observer = new ResizeObserver(fitLayer)
+    observer.observe(timeline)
+    const stop = setTimeout(() => {
+      observer.disconnect()
+      fitLayer()
+    }, INSPECTOR_OPEN_MS)
+    return () => {
+      clearTimeout(stop)
+      observer.disconnect()
+    }
+  }, [insertedLayer])
 
   useEffect(() => {
     if (!isTrackDragging) {

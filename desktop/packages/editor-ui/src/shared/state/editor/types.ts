@@ -51,14 +51,9 @@ export interface EditorActions {
   setClipInspectorTab: (tab: ClipInspectorTab) => void
   setSidebarWidth: (width: number) => void
   setRightSidebarWidth: (width: number) => void
-  syncSidebarLayout: (layout: {
-    leftSidebarDefaultWidth: number
-    leftSidebarMinWidth: number
-    leftSidebarMaxWidth: number
-    rightSidebarDefaultWidth: number
-    rightSidebarMinWidth: number
-    rightSidebarMaxWidth: number
-  }) => void
+  syncSidebarLayout: (layout: Pick<EditorState,
+    'leftSidebarOpen' | 'rightSidebarOpen' | 'sidebarWidth' | 'rightSidebarWidth'
+  >) => void
   setTimelineHeight: (height: number) => void
   setSourcePreviewMediaId: (mediaId: string | null) => void
   setMediaSkimPreview: (mediaId: string | null, frame?: number | null) => void

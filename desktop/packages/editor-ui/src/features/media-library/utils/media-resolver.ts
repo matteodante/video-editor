@@ -1,3 +1,5 @@
+import { mediaSourceByFileName } from '@/infrastructure/storage/workspace-fs/paths'
+import { getHostBridge } from '@/studio/desktop/bridge'
 import { useMediaLibraryStore } from '@/features/media-library/stores/media-library-store'
 import { proxyService } from '@/features/media-library/services/proxy-service'
 import { getSharedProxyKey } from '@/features/media-library/utils/proxy-key'
@@ -8,18 +10,6 @@ import type { TimelineTrack } from '@/types/timeline'
 import { createLogger } from '@/shared/logging/logger'
 
 const logger = createLogger('MediaResolver')
-
-async function linkedPathUrl(media: {
-  id: string
-  storageType: string
-  filePath?: string
-}): Promise<string | null> {
-  if (media.storageType !== 'path' || !media.filePath) return null
-  const { pathMediaUrl } = await import('@/studio/media/path-media')
-  const url = await pathMediaUrl({ id: media.id, filePath: media.filePath })
-  if (url) useMediaLibraryStore.getState().markMediaHealthy(media.id)
-  return url
-}
 
 function markBlobMissing(mediaId: string, fileName: string | undefined): string {
   logger.warn(`Media blob not found: ${mediaId}`)
@@ -53,9 +43,18 @@ export async function resolveMediaUrl(mediaId: string): Promise<string> {
         return ''
       }
 
+      const host = getHostBridge()
+      const filePath = media.storageType === 'workspace' && host?.workspace
+        ? await host.workspace.resolvePath(mediaSourceByFileName(media.id, media.fileName).join('/'))
+        : media.storageType === 'path' ? media.filePath : undefined
+      if (filePath && host?.files) {
+        const { pathMediaUrl } = await import('@/studio/media/path-media')
+        const url = await pathMediaUrl({ id: media.id, filePath })
+        return url ?? markBlobMissing(mediaId, media.fileName)
+      }
       const blob = await mediaLibraryService.getMediaFile(media)
 
-      if (!blob) return (await linkedPathUrl(media)) ?? markBlobMissing(mediaId, media.fileName)
+      if (!blob) return markBlobMissing(mediaId, media.fileName)
 
       const blobUrl = blobUrlManager.acquire(mediaId, blob, {
         mediaId,

@@ -1,4 +1,4 @@
-import type { ExportCapabilities, MissingExtensionFile } from '@editor/host-bridge'
+import type { ExportCapabilities } from '@editor/host-bridge'
 import { getEditorExtensions } from '@/extensions'
 import { i18n } from '@/i18n'
 import type { CompositionInputProps, ExtendedExportSettings } from '@/types/export'
@@ -8,6 +8,7 @@ import { isGifUrl, isItemEnabled, isWebpUrl } from '@/shared/utils/media-utils'
 import {
   collectExportedMissingExtensionFiles,
   type ExportMissingFilesScope,
+  type MissingExtensionFilesLookup,
 } from '@/shared/utils/missing-extension-files'
 import { ensureAudioEncoderSupport } from '@/shared/media/audio-encoder-support'
 import type { ClientCodec, ClientExportSettings, ClientVideoContainer } from '../deps/renderer'
@@ -52,7 +53,7 @@ export interface AssessExportPreflightOptions {
   brokenMediaIds?: string[]
   items?: readonly TimelineItem[]
   compositions?: readonly ExportMissingFilesScope[]
-  missingFilesOf?: (item: unknown) => readonly MissingExtensionFile[]
+  missingFilesOf?: MissingExtensionFilesLookup
   smartCopyAssessment?: SmartCopyAssessment
   deliveryCodec?: string
 }

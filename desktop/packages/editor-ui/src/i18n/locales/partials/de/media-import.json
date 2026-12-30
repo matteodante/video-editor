@@ -1,0 +1,17 @@
+{
+  "media": {
+    "importFeedback": {
+      "copied": "Kopiert",
+      "linked": "Verknüpft",
+      "read": "Datei nicht lesbar. Zugriffsrechte prüfen oder eine abspielbare Datei wählen.",
+      "copy": "Kopieren fehlgeschlagen. Speicherplatz und Schreibrechte im Arbeitsbereich prüfen und erneut versuchen.",
+      "save": "Import nicht gespeichert. Zugriff auf den Arbeitsbereich prüfen und erneut versuchen.",
+      "empty": "Leere Datei. Eine Datei mit Inhalt wählen.",
+      "unsupported": "Format nicht unterstützt. Eine kompatible Mediendatei wählen.",
+      "imported": "Importierte Dateien · {{count}}.",
+      "duplicates": "Bereits in der Bibliothek · {{files}}.",
+      "codecs": "Audio nicht unterstützt · {{codecs}}. Wellenformen sind eventuell nicht verfügbar.",
+      "track": "Auf einer kompatiblen Spur in einem freien Bereich ablegen."
+    }
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "projects": {
+    "form": {
+      "confirmRetime": "Conservar los {{frames}} fotogramas y cambiar la duración de la línea de tiempo de {{before}} s a {{after}} s."
+    }
+  },
+  "export": {
+    "settings": {
+      "outputLandscape": "Horizontal",
+      "outputPortrait": "Vertical",
+      "outputSquare": "Cuadrado",
+      "socialNoCrop": "Este ajuste conserva la orientación del proyecto sin recortar el vídeo.",
+      "socialVertical": "Para un formato vertical 9:16, abre «{{edit}}» en la tarjeta del proyecto, elige Shorts / TikTok / Reels y comprueba el encuadre."
+    }
+  }
+}

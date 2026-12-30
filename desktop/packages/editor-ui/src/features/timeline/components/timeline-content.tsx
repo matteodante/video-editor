@@ -89,35 +89,6 @@ const DENSE_TIMELINE_HOVER_PREVIEW_DELAY_MS = 150
 
 type TrackScrollbarSection = 'video' | 'audio' | 'single'
 
-function revealTrackInScrollContainer(container: HTMLDivElement | null, trackId: string): boolean {
-  if (!container) {
-    return false
-  }
-
-  const trackElement = Array.from(container.querySelectorAll<HTMLElement>('[data-track-id]')).find(
-    (element) => element.getAttribute('data-track-id') === trackId,
-  )
-
-  if (!trackElement) {
-    return false
-  }
-
-  const containerRect = container.getBoundingClientRect()
-  const trackRect = trackElement.getBoundingClientRect()
-  const trackTop = trackRect.top - containerRect.top + container.scrollTop
-  const trackBottom = trackTop + trackRect.height
-  const viewTop = container.scrollTop
-  const viewBottom = viewTop + container.clientHeight
-
-  if (trackTop < viewTop) {
-    container.scrollTop = Math.max(0, trackTop)
-  } else if (trackBottom > viewBottom) {
-    container.scrollTop = Math.max(0, trackBottom - container.clientHeight)
-  }
-
-  return true
-}
-
 function useTrackSectionHasOverflow(
   scrollRef?: React.RefObject<HTMLDivElement | null>,
   hasTrackSections?: boolean,
@@ -750,7 +721,6 @@ export const TimelineContent = memo(function TimelineContent({
   const selectItems = useSelectionStore((s) => s.selectItems)
   const selectMarker = useSelectionStore((s) => s.selectMarker)
   const clearItemSelection = useSelectionStore((s) => s.clearItemSelection)
-  const activeTrackId = useSelectionStore((s) => s.activeTrackId)
   const isTranscriptionDialogOpen = useEditorStore((s) => s.transcriptionDialogDepth > 0)
   const isDragging = useSelectionStore((s) => !!s.dragState?.isDragging)
   const containerRef = useRef<HTMLDivElement>(null)
@@ -1049,32 +1019,6 @@ export const TimelineContent = memo(function TimelineContent({
     container.scrollLeft = Math.max(0, frameX - vw / 2)
     syncViewportFromContainer()
   }, [pendingScrollToFrame, syncViewportFromContainer])
-
-  useLayoutEffect(() => {
-    if (!activeTrackId) {
-      return
-    }
-
-    const scrollContainers = [
-      videoTracksScrollRef?.current ?? null,
-      audioTracksScrollRef?.current ?? null,
-      allTracksScrollRef?.current ?? null,
-    ]
-
-    for (const container of scrollContainers) {
-      if (revealTrackInScrollContainer(container, activeTrackId)) {
-        break
-      }
-    }
-  }, [
-    activeTrackId,
-    videoTracks.length,
-    audioTracks.length,
-    tracks.length,
-    videoTracksScrollRef,
-    audioTracksScrollRef,
-    allTracksScrollRef,
-  ])
 
   const itemIds = useItemsStore(selectItemIds)
 

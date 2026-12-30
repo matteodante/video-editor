@@ -747,8 +747,20 @@ export type ShowItemInFolderResult =
   | { readonly ok: true }
   | { readonly ok: false; readonly error: 'invalid_path' | 'not_found' | 'unavailable' }
 
+export { mediaSourceFileName, sanitizeWorkspaceFileName } from './workspace-filename'
+
+export interface MediaPickOptions {
+  readonly multiple?: boolean
+  readonly importMode?: 'link' | 'copy'
+}
+
+export interface PickedMedia extends NativeFileInfo {
+  readonly workspaceMediaId?: string
+  readonly importError?: 'copy' | 'read'
+}
+
 export interface NativeFilesBridge {
-  pickMediaFiles(options?: { readonly multiple?: boolean }): Promise<readonly NativeFileInfo[]>
+  pickMediaFiles(options?: MediaPickOptions): Promise<readonly PickedMedia[]>
   pickDirectory(): Promise<string | null>
   /** One existing file, limited to `filters` when given; `null` when the user cancels. */
   pickOpenFile(options?: { readonly filters?: readonly NativeSaveFileFilter[] }): Promise<string | null>

@@ -40,14 +40,14 @@ describe('Slice 3B UI polish unit regressions', () => {
     useGradeClipboardStore.setState({ grade: null })
   })
 
-  it('#22 includes 4K UHD (3840x2160 30fps) immediately after 1080p in PROJECT_TEMPLATES', () => {
+  it('#22 includes 4K UHD (3840x2160) immediately after 1080p in PROJECT_TEMPLATES', () => {
     expect(PROJECT_TEMPLATES[0]?.id).toBe('youtube-1080p')
     expect(PROJECT_TEMPLATES[1]).toMatchObject({
       id: 'youtube-4k',
       width: 3840,
       height: 2160,
-      fps: 30,
     })
+    for (const template of PROJECT_TEMPLATES) expect(template).not.toHaveProperty('fps')
   })
 
   it('#13 renders all 6 text align controls with flex-1 min-w-0 and accessible labels', () => {

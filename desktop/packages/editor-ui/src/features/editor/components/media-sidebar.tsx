@@ -41,6 +41,7 @@ import {
   useTimelineSettingsStore,
 } from '@/features/editor/deps/timeline-store'
 import { usePlaybackStore } from '@/shared/state/playback'
+import { selectInsertedLayer } from '@/shared/timeline/inserted-layer'
 import { useSelectionStore } from '@/shared/state/selection'
 import { useProjectStore } from '@/features/editor/deps/projects'
 import { DEFAULT_PROJECT_HEIGHT, DEFAULT_PROJECT_WIDTH } from '@/shared/projects/defaults'
@@ -382,7 +383,7 @@ export const MediaSidebar = memo(function MediaSidebar() {
     (presetId?: (typeof TEXT_STYLE_PRESETS)[number]['id']) => {
       const { tracks } = useItemsStore.getState()
       const { fps } = useTimelineSettingsStore.getState()
-      const { activeTrackId, selectItems, setActiveTrack } = useSelectionStore.getState()
+      const { activeTrackId } = useSelectionStore.getState()
       const currentProject = useProjectStore.getState().currentProject
 
       const newTrack = createOverlayLayerTrack({ tracks, activeTrackId })
@@ -409,14 +410,16 @@ export const MediaSidebar = memo(function MediaSidebar() {
           canvasHeight,
           fps,
         },
-        label: textStylePreset?.label,
+        label: textStylePreset?.label ?? t('editor.mediaSidebar.text'),
         text: t('editor.textSection.defaultText'),
         textStylePresetId: presetId,
       })
 
+      // Rust projects even a plain title as one span. Keep its editor mounted across the reply.
+      if (!textItem.textSpans?.length) textItem.textSpans = [{ text: textItem.text }]
       addItemOnNewTrack(textItem, newTrack.tracks)
-      setActiveTrack(newTrack.trackId)
-      selectItems([textItem.id])
+      useEditorStore.getState().setRightSidebarOpen(true)
+      selectInsertedLayer(textItem)
     },
     [t],
   )
@@ -424,7 +427,7 @@ export const MediaSidebar = memo(function MediaSidebar() {
   const handleAddShape = useCallback((shapeType: ShapeType, shapePreset?: 'solid' | 'gradient') => {
     const { tracks } = useItemsStore.getState()
     const { fps } = useTimelineSettingsStore.getState()
-    const { activeTrackId, selectItems, setActiveTrack } = useSelectionStore.getState()
+    const { activeTrackId } = useSelectionStore.getState()
     const currentProject = useProjectStore.getState().currentProject
     const activeCompositionId =
       useCompositionNavigationStore.getState().activeCompositionId
@@ -460,25 +463,15 @@ export const MediaSidebar = memo(function MediaSidebar() {
           : createDefaultShapeItem(placement)
 
     addItemOnNewTrack(shapeItem, newTrack.tracks)
-    setActiveTrack(newTrack.trackId)
-    selectItems([shapeItem.id])
+    selectInsertedLayer(shapeItem)
   }, [])
 
   const handleAddAdjustmentLayer = useCallback((effects?: VisualEffect[], label?: string) => {
-    addAdjustmentLayer(effects, label)
-  }, [])
-
-  const handleAddPreset = useCallback(
-    (presetId: string) => {
-      const preset = EFFECT_PRESETS.find((p) => p.id === presetId)
-      if (!preset) return
-      handleAddAdjustmentLayer(preset.effects, t(`effects.builtInPresets.${preset.id}`, { defaultValue: preset.name }))
-    },
-    [handleAddAdjustmentLayer, t],
-  )
+    addAdjustmentLayer(effects, label ?? t('editor.mediaSidebar.adjustmentLayer'))
+  }, [t])
 
   const handleAddGpuEffect = useCallback(
-    (gpuEffectId: string) => {
+    (gpuEffectId: string, label: string) => {
       const { selectedItemIds } = useSelectionStore.getState()
       const { items } = useItemsStore.getState()
 
@@ -487,20 +480,13 @@ export const MediaSidebar = memo(function MediaSidebar() {
         return item && item.type !== 'audio'
       })
 
-      if (visualIds.length > 0) {
-        const defaults = getGpuEffectDefaultParams(gpuEffectId)
-        const effect: GpuEffect = {
-          type: 'gpu-effect',
-          gpuEffectType: gpuEffectId,
-          params: defaults,
-        }
-        visualIds.forEach((id) => addEffect(id, effect))
-      } else {
-        const defaults = getGpuEffectDefaultParams(gpuEffectId)
-        handleAddAdjustmentLayer([
-          { type: 'gpu-effect', gpuEffectType: gpuEffectId, params: defaults },
-        ])
+      const effect: GpuEffect = {
+        type: 'gpu-effect',
+        gpuEffectType: gpuEffectId,
+        params: getGpuEffectDefaultParams(gpuEffectId),
       }
+      if (visualIds.length > 0) visualIds.forEach((id) => addEffect(id, effect))
+      else handleAddAdjustmentLayer([effect], label)
     },
     [handleAddAdjustmentLayer],
   )
@@ -575,19 +561,14 @@ export const MediaSidebar = memo(function MediaSidebar() {
     [isRsmbActive, isTwixtorActive, selectedVideoTargets, t],
   )
 
-  const localizedEffectPresets = useMemo(
-    () => EFFECT_PRESETS.map((p) => ({ ...p, name: t(`effects.builtInPresets.${p.id}`, { defaultValue: p.name }) })),
-    [t],
-  )
   const filteredEffects = useMemo(
-    () =>
-      filterEffectsCatalogue({
-        query: effectsSearchQuery,
-        presets: localizedEffectPresets,
-        gpuCategories,
-      }),
-    [effectsSearchQuery, localizedEffectPresets, gpuCategories],
+    () => filterEffectsCatalogue({ query: effectsSearchQuery, t, presets: EFFECT_PRESETS, gpuCategories }),
+    [effectsSearchQuery, t, gpuCategories],
   )
+  const visiblePresets = filteredEffects.presets.map((preset) => ({
+    ...preset,
+    name: t(`effects.builtInPresets.${preset.id}`, { defaultValue: preset.name }),
+  }))
   const textTemplatesByLayout = useMemo(() => {
     const grouped = {
       single: [] as TextStylePreset[],
@@ -1097,6 +1078,8 @@ export const MediaSidebar = memo(function MediaSidebar() {
                     ref={effectsSearchInputRef}
                     type="text"
                     data-testid="effects-search-input"
+                    aria-label={t('effects.section.searchEffects')}
+                    data-tooltip={t('editor.mediaSidebar.effectsSearchPlaceholder')}
                     value={effectsSearchQuery}
                     onChange={(e) => setEffectsSearchQuery(e.target.value)}
                     onKeyDown={(e) => {
@@ -1253,13 +1236,13 @@ export const MediaSidebar = memo(function MediaSidebar() {
                 )}
 
                 {/* Presets */}
-                {filteredEffects.presets.length > 0 && (
+                {visiblePresets.length > 0 && (
                   <div>
                     <div className="text-[10px] font-medium text-muted-foreground uppercase tracking-wider mb-1.5">
                       {t('editor.mediaSidebar.presets')}
                     </div>
                     <div className="grid grid-cols-3 gap-1.5">
-                      {filteredEffects.presets.map((preset) => (
+                      {visiblePresets.map((preset) => (
                         <button
                           key={preset.id}
                           draggable={true}
@@ -1275,7 +1258,7 @@ export const MediaSidebar = memo(function MediaSidebar() {
                           }
                           onClick={() => {
                             if (shouldSuppressGeneratedItemClick()) return
-                            handleAddPreset(preset.id)
+                            handleAddAdjustmentLayer(preset.effects, preset.name)
                           }}
                           className="flex flex-col items-center gap-1 p-1.5 rounded-md border border-border bg-secondary/30 hover:bg-secondary/50 hover:border-primary/50 transition-[transform,background-color,border-color,color] duration-150 active:scale-[0.98] group"
                         >
@@ -1303,6 +1286,7 @@ export const MediaSidebar = memo(function MediaSidebar() {
                       {catEffects.map((def) => (
                         <button
                           key={def.id}
+                          data-tooltip={getEffectDefinitionName(t, def)}
                           draggable={true}
                           onDragStart={handleTemplateDragStart({
                             itemType: 'adjustment',
@@ -1320,7 +1304,7 @@ export const MediaSidebar = memo(function MediaSidebar() {
                           onMouseLeave={() => setHoveredEffectKey((k) => (k === def.id ? null : k))}
                           onClick={() => {
                             if (shouldSuppressGeneratedItemClick()) return
-                            handleAddGpuEffect(def.id)
+                            handleAddGpuEffect(def.id, getEffectDefinitionName(t, def))
                           }}
                           className="flex flex-col items-center gap-1 p-1.5 rounded-md border border-border bg-secondary/30 hover:bg-secondary/50 hover:border-primary/50 transition-[transform,background-color,border-color,color] duration-150 active:scale-[0.98] group"
                         >
@@ -1329,7 +1313,7 @@ export const MediaSidebar = memo(function MediaSidebar() {
                             active={hoveredEffectKey === def.id}
                             className="w-full aspect-video rounded-sm"
                           />
-                          <span className="text-[9px] text-muted-foreground group-hover:text-foreground text-center leading-tight truncate w-full">
+                          <span className="text-[9px] text-muted-foreground group-hover:text-foreground text-center leading-tight line-clamp-2 [overflow-wrap:anywhere] w-full">
                             {getEffectDefinitionName(t, def)}
                           </span>
                         </button>

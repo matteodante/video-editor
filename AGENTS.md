@@ -79,6 +79,7 @@ cargo xtask gen-types                                   # regenerate TS EditorCo
 cargo xtask verify                                      # fmt, clippy -D warnings, tests, check-boundaries, cargo-machete (if installed), editor-cli, TS, Vitest, MCP (--reuse: skip engine tests passed on the same code)
 npm --prefix desktop run check                          # TypeScript + Vitest + AST boundary check
 npm --prefix desktop run test:e2e                       # Every Electron CDP E2E suite in `run-e2e.mjs`
+npm --prefix desktop run test:e2e -- --only ux         # Import, project format, effects, compact layouts and preview continuity
 npm --prefix desktop/packages/mcp-server test           # MCP unit + stdio integration tests
 npm --prefix desktop/apps/standalone run build:addon    # rebuild release dist/editor_bridge.node
 ```

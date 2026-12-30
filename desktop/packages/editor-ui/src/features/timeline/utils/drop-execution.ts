@@ -1,17 +1,19 @@
+import { i18n } from '@/i18n'
 import type { TimelineItem } from '@/types/timeline'
 import type { MediaMetadata } from '@/types/storage'
 import {
   extractValidMediaFileEntriesFromDataTransfer,
-  formatMediaDropRejectionMessage,
   getMediaType,
 } from '@/features/timeline/deps/media-library-resolver'
 import {
+  getDroppedMediaDurationInFrames,
   readDroppedSourceRange,
   type DroppableMediaType,
   type DroppedSourceRange,
 } from './dropped-media'
 import { isDroppableMediaType, isValidDragMediaItem, type DragMediaItem } from './drag-drop-preview'
 import { preflightFirstTimelineVideoProjectMatch } from './external-file-project-match'
+import { useTimelineSettingsStore } from '../stores/timeline-settings-store'
 
 export interface DroppedMediaEntry {
   media: MediaMetadata
@@ -33,7 +35,7 @@ interface DropNotifications {
 
 interface ResolveDroppedMediaEntriesFromExternalFilesOptions {
   dataTransfer: DataTransfer
-  importHandlesForPlacement: (handles: FileSystemFileHandle[]) => Promise<MediaMetadata[]>
+  importHandlesForPlacement: (handles: FileSystemFileHandle[], errors?: string[]) => Promise<MediaMetadata[]>
   notify: DropNotifications
 }
 
@@ -169,48 +171,51 @@ export async function resolveDroppedMediaEntriesFromExternalFiles({
   const { supported, entries, errors } =
     await extractValidMediaFileEntriesFromDataTransfer(dataTransfer)
   if (!supported) {
-    notify.warning('Drag-drop not supported in this browser. Use Chrome or Edge.')
+    notify.warning(i18n.t('media.library.dragDropUnsupported'))
     return null
   }
 
-  if (errors.length > 0) {
-    notify.error(formatMediaDropRejectionMessage(errors))
-  }
-
-  if (entries.length === 0) {
-    return null
-  }
-
+  let importedMedia: MediaMetadata[]
   try {
     await preflightFirstTimelineVideoProjectMatch(entries)
-  } catch (error) {
-    notify.error('Unable to inspect dropped file.', {
-      description: error instanceof Error ? error.message : 'Please try again.',
-    })
+    importedMedia = await importHandlesForPlacement(entries.map((entry) => entry.handle), errors)
+  } catch {
+    notify.error(i18n.t('media.importFeedback.save'))
     return null
   }
-
-  let importedMedia: Awaited<ReturnType<typeof importHandlesForPlacement>>
-  try {
-    importedMedia = await importHandlesForPlacement(entries.map((entry) => entry.handle))
-  } catch (error) {
-    notify.error('Unable to import dropped files.', {
-      description: error instanceof Error ? error.message : 'Please try again.',
-    })
-    return null
-  }
-  if (importedMedia.length === 0) {
-    notify.error('Unable to import dropped files')
-    return null
-  }
+  if (importedMedia.length === 0) return null
 
   const droppedEntries = buildDroppedMediaEntriesFromImportedMedia(importedMedia)
   if (droppedEntries.length === 0) {
-    notify.warning('Dropped files were imported, but none could be placed on the timeline.')
+    notify.warning(i18n.t('timeline.track.noSupportedMediaInDrop'))
     return null
   }
 
   return droppedEntries
+}
+
+export function prepareTimelineMediaDrop(
+  entries: DroppedMediaEntry[],
+  dropFrame: number,
+  pointerFps: number,
+) {
+  const timelineFps = useTimelineSettingsStore.getState().fps
+  return {
+    timelineFps,
+    dropFrame: Math.round((dropFrame * timelineFps) / pointerFps),
+    entries: entries.map((entry) => ({
+      payload: entry,
+      label: entry.label,
+      mediaType: entry.mediaType,
+      durationInFrames: getDroppedMediaDurationInFrames(
+        entry.media,
+        entry.mediaType,
+        timelineFps,
+        entry.sourceRange,
+      ),
+      hasLinkedAudio: entry.mediaType === 'video' && !!entry.media.audioCodec,
+    })),
+  }
 }
 
 function buildTimelinePlacementFailureMessage(params: {
@@ -220,15 +225,11 @@ function buildTimelinePlacementFailureMessage(params: {
   requestedCount: number
   label: string
 }): string {
-  const failedCount = Math.max(0, params.requestedCount - params.placedCount)
-  if (params.placedCount === 0) {
-    const detail =
-      params.emptyDetail ??
-      `No compatible track or open space was available for ${params.requestedCount} ${params.label}.`
-    return `${params.emptyMessage ?? 'Unable to add dropped items'}. ${detail}`
+  const detail = params.emptyDetail ?? i18n.t('media.importFeedback.track')
+  if (!params.placedCount) {
+    return `${params.emptyMessage ?? i18n.t('timeline.track.unableToAddDroppedItem')}. ${detail}`
   }
-
-  return `Added ${params.placedCount} of ${params.requestedCount} ${params.label}. ${failedCount} could not be placed because no compatible track or open space was available.`
+  return `${params.label} · ${params.placedCount}/${params.requestedCount}. ${detail}`
 }
 
 const AUDIO_NEEDS_AUDIO_TRACK =
@@ -274,10 +275,11 @@ export function applyResolvedTimelineDrop<TTracks>({
     setTracks(dropResult.tracks)
   }
 
-  if (dropResult.items.length < requestedCount) {
+  const placedCount = new Set(dropResult.items.map((item) => item.originId ?? item.id)).size
+  if (placedCount < requestedCount) {
     notify.warning(
       buildTimelinePlacementFailureMessage({
-        placedCount: dropResult.items.length,
+        placedCount,
         requestedCount,
         label: partialFailureLabel,
       }),

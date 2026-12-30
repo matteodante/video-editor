@@ -148,16 +148,14 @@ export const EFFECT_PRESETS: EffectPreset[] = [
     id: 'cold',
     name: 'Cold',
     effects: [
-      { type: 'gpu-effect', gpuEffectType: 'gpu-hue-shift', params: { shift: 0.5 } },
-      { type: 'gpu-effect', gpuEffectType: 'gpu-saturation', params: { amount: 0.8 } },
+      { type: 'gpu-effect', gpuEffectType: 'gpu-temperature', params: { temperature: -0.75, tint: 0 } },
     ],
   },
   {
     id: 'warm',
     name: 'Warm',
     effects: [
-      { type: 'gpu-effect', gpuEffectType: 'gpu-sepia', params: { amount: 0.2 } },
-      { type: 'gpu-effect', gpuEffectType: 'gpu-saturation', params: { amount: 1.2 } },
+      { type: 'gpu-effect', gpuEffectType: 'gpu-temperature', params: { temperature: 0.75, tint: 0 } },
     ],
   },
   {

@@ -109,9 +109,9 @@ export interface MediaLibraryActions {
   }) => Promise<MediaMetadata | null>
   importHandles: (
     handles: FileSystemFileHandle[],
-    options?: { storageMode?: 'copy' | 'link' },
+    options?: { storageMode?: 'copy' | 'link'; errors?: string[] },
   ) => Promise<MediaMetadata[]>
-  importHandlesForPlacement: (handles: FileSystemFileHandle[]) => Promise<MediaMetadata[]>
+  importHandlesForPlacement: (handles: FileSystemFileHandle[], errors?: string[]) => Promise<MediaMetadata[]>
   deleteMedia: (id: string) => Promise<void>
   deleteMediaBatch: (ids: string[]) => Promise<void>
   prependMediaItem: (media: MediaMetadata) => void

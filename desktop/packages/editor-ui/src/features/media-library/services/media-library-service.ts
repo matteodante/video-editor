@@ -1,32 +1,10 @@
+import type { PickedMedia } from '@editor/host-bridge'
+import { requireNativeFilesHost } from '@/studio/desktop/bridge'
+import { mapWithConcurrency } from '@/shared/utils/async-utils'
+import { importProblem } from '../utils/import-feedback'
 import { requireFeature } from '@/shared/utils/host-policy'
 import type { MediaAttribution, MediaMetadata, ThumbnailData } from '@/types/storage'
 import { createLogger } from '@/shared/logging/logger'
-
-const logger = createLogger('MediaLibraryService')
-
-async function readMediaSourceSafe(id: string): Promise<Blob | null> {
-  try {
-    return await readMediaSource(id)
-  } catch (error) {
-    logger.warn(`readMediaSource(${id}) failed:`, error)
-    return null
-  }
-}
-
-function mirrorSourceToWorkspaceInBackground(
-  id: string,
-  blob: Blob,
-  fileName: string | undefined,
-): void {
-  void (async () => {
-    try {
-      if (await hasMediaSource(id)) return
-      await writeMediaSource(id, blob, fileName)
-    } catch (error) {
-      logger.warn(`mirrorSourceToWorkspace(${id}) failed:`, error)
-    }
-  })()
-}
 
 import {
   getAllMedia as getAllMediaDB,
@@ -49,9 +27,7 @@ import {
   readAiOutput,
   saveCaptions,
   deleteCaptions,
-  hasMediaSource,
   readMediaSource,
-  writeMediaSource,
   writeMediaSourceLink,
 } from '@/features/media-library/deps/storage'
 import {
@@ -83,42 +59,28 @@ import {
 } from '@/features/media-library/deps/composition-runtime'
 export { FileAccessError } from './file-access'
 
+
+const logger = createLogger('MediaLibraryService')
+
+async function readMediaSourceSafe(id: string): Promise<Blob | null> {
+  try {
+    return await readMediaSource(id)
+  } catch (error) {
+    logger.warn(`readMediaSource(${id}) failed:`, error)
+    return null
+  }
+}
+
 const IMPORT_BACKGROUND_WARM_DELAY_MS = 600
 const IMPORT_BACKGROUND_HEAVY_DELAY_MS = 2200
 
-export interface LinkedPathSource {
-  readonly path: string
-  readonly name: string
-  readonly size: number
-  readonly lastModified: number
-  readonly url: string
-}
-
-const LINKED_PATH_PROBE_CONCURRENCY = 2
-
-interface LinkedPathProbe {
-  readonly mimeType: string
-  readonly metadata: VideoMetadata | AudioMetadata | ImageMetadata | GltfMetadata
-  readonly thumbnail?: Blob
-}
-
-interface PlannedLinkedPath {
-  readonly source: LinkedPathSource
-  readonly existing?: MediaMetadata
-}
-
-function findExistingMediaForPath(
-  media: readonly MediaMetadata[],
-  source: LinkedPathSource,
-): MediaMetadata | undefined {
-  const samePath = media.find((entry) => entry.filePath === source.path)
-  if (samePath) return samePath
-  return media.find(
-    (entry) =>
-      entry.fileName === source.name &&
-      entry.fileSize === source.size &&
-      entry.fileLastModified === source.lastModified,
-  )
+function matchesLinkedFile(media: MediaMetadata, path: string, size: number, mtimeMs: number): boolean {
+  const previous = media.fileLastModified
+  if (media.storageType !== 'path' || media.filePath !== path || media.fileSize !== size || previous == null) return false
+  // File.lastModified only exposes whole milliseconds. Preserve finer precision between native picks.
+  return Number.isInteger(previous) || Number.isInteger(mtimeMs)
+    ? Math.trunc(previous) === Math.trunc(mtimeMs)
+    : previous === mtimeMs
 }
 
 function applyVideoProbeFields(record: MediaMetadata, metadata: VideoMetadata): void {
@@ -573,7 +535,7 @@ class MediaLibraryService {
 
     const projectMedia = await getMediaForProjectDB(projectId)
     const existingMedia = projectMedia.find(
-      (media) => media.fileName === file.name && media.fileSize === file.size,
+      (media) => media.storageType === 'workspace' && media.fileName === file.name && media.fileSize === file.size,
     )
     if (existingMedia) {
       this.schedulePostImportWork(file, existingMedia, {
@@ -853,7 +815,7 @@ class MediaLibraryService {
   private buildImportedMediaRecord(
     id: string,
     source: {
-      storageType: 'handle' | 'path'
+      storageType: 'handle' | 'path' | 'workspace'
       fileName: string
       fileSize: number
       fileLastModified?: number
@@ -923,84 +885,19 @@ class MediaLibraryService {
     }
 
     const workspaceMedia = await getAllMediaMetadataDB()
-    const workspaceDuplicate = workspaceMedia.find(
-      (m) =>
-        m.fileName === file.name &&
-        m.fileSize === file.size &&
-        m.fileLastModified === file.lastModified,
+    const duplicate = workspaceMedia.find((m) =>
+      filePath
+        ? matchesLinkedFile(m, filePath, file.size, file.lastModified)
+        : m.storageType === 'handle' && m.fileName === file.name &&
+          m.fileSize === file.size && m.fileLastModified === file.lastModified,
     )
-    if (workspaceDuplicate) {
-      let resolvedDuplicate = workspaceDuplicate
-      if (workspaceDuplicate.storageType === 'handle') {
-        resolvedDuplicate = await updateMediaDB(workspaceDuplicate.id, {
-          fileHandle: handle,
-          fileName: file.name,
-          fileSize: file.size,
-          fileLastModified: file.lastModified,
-          ...(filePath ? { filePath } : {}),
-          updatedAt: Date.now(),
-        })
-      }
-      if (resolvedDuplicate.storageType === 'handle') {
-        await persistMediaSourceLink(resolvedDuplicate.id, file, filePath)
-      } else {
-        mirrorSourceToWorkspaceInBackground(resolvedDuplicate.id, file, file.name)
-      }
-      this.schedulePostImportWork(file, resolvedDuplicate, {
-        isVideo: resolvedDuplicate.mimeType.startsWith('video/'),
-        previewAudioCodec: resolvedDuplicate.mimeType.startsWith('audio/')
-          ? resolvedDuplicate.codec
-          : resolvedDuplicate.audioCodec,
-      })
-      const projectMediaIds = await getProjectMediaIds(projectId).catch(() => [] as string[])
-      const alreadyInThisProject = projectMediaIds.includes(resolvedDuplicate.id)
-      if (!alreadyInThisProject) {
-        await associateMediaWithProject(projectId, resolvedDuplicate.id)
-      }
-      return { ...resolvedDuplicate, isDuplicate: alreadyInThisProject }
-    }
-
-    const projectMediaIds = await getProjectMediaIds(projectId).catch(() => [] as string[])
-    const projectMediaIdSet = new Set(projectMediaIds)
-    const projectMedia = workspaceMedia.filter((media) => projectMediaIdSet.has(media.id))
-    const existingMedia = projectMedia.find(
-      (m) =>
-        m.fileName === file.name &&
-        m.fileSize === file.size &&
-        (m.fileLastModified === null || m.fileLastModified === undefined),
-    )
-    if (existingMedia) {
-      const updates: Partial<MediaMetadata> = {
-        fileName: file.name,
-        fileSize: file.size,
-        fileLastModified: file.lastModified,
-        updatedAt: Date.now(),
-      }
-
-      if (existingMedia.storageType === 'handle' || existingMedia.storageType === 'path' || !existingMedia.opfsPath) {
-        if (filePath) {
-          updates.storageType = 'path'
-          updates.filePath = filePath
-          updates.fileHandle = undefined
-        } else {
-          updates.storageType = 'handle'
-          updates.fileHandle = handle
-        }
-      }
-
-      const refreshedMedia = await updateMediaDB(existingMedia.id, updates)
-      if (refreshedMedia.storageType === 'handle') {
-        await persistMediaSourceLink(refreshedMedia.id, file, filePath)
-      } else {
-        mirrorSourceToWorkspaceInBackground(refreshedMedia.id, file, file.name)
-      }
-      this.schedulePostImportWork(file, refreshedMedia, {
-        isVideo: refreshedMedia.mimeType.startsWith('video/'),
-        previewAudioCodec: refreshedMedia.mimeType.startsWith('audio/')
-          ? refreshedMedia.codec
-          : refreshedMedia.audioCodec,
-      })
-      return { ...refreshedMedia, isDuplicate: true }
+    if (duplicate) {
+      const existing = duplicate.storageType === 'handle'
+        ? await updateMediaDB(duplicate.id, { fileHandle: handle, updatedAt: Date.now() })
+        : duplicate
+      const linked = (await getProjectMediaIds(projectId)).includes(existing.id)
+      if (!linked) await associateMediaWithProject(projectId, existing.id)
+      return { ...existing, isDuplicate: linked }
     }
 
     const resolvedMimeType = getMimeType(file)
@@ -1075,7 +972,7 @@ class MediaLibraryService {
     const { metadata, thumbnail } = await mediaProcessorService.processMedia(
       file,
       resolvedMimeType,
-      { thumbnailTimestamp: 1, fastMetadata: true },
+      { thumbnailTimestamp: 1, fastMetadata: true, sourcePath: filePath },
     )
 
     let thumbnailBlob = thumbnail
@@ -1186,135 +1083,70 @@ class MediaLibraryService {
     return results
   }
 
-  async importLinkedPaths(
-    sources: readonly LinkedPathSource[],
-    projectId: string,
-  ): Promise<MediaMetadata[]> {
-    if (!projectId) {
-      throw new Error('No project selected')
-    }
-    if (sources.length === 0) return []
-
-    const workspaceMedia = await getAllMediaMetadataDB()
-    const planned: PlannedLinkedPath[] = sources.map((source) => ({
-      source,
-      existing: findExistingMediaForPath(workspaceMedia, source),
-    }))
-    const probes = await this.probeLinkedPaths(planned)
-
-    const imported: MediaMetadata[] = []
-    for (const entry of planned) {
-      if (entry.existing) {
+  async importPickedMedia(picked: readonly PickedMedia[], projectId: string) {
+    const existing = picked.some((file) => !file.workspaceMediaId && !file.importError)
+      ? await getAllMediaMetadataDB()
+      : []
+    const files = requireNativeFilesHost()
+    const results = await mapWithConcurrency([...picked], 2, async (file) => {
+      if (file.importError) return importProblem(file.name, file.importError)
+      const id = file.workspaceMediaId ?? crypto.randomUUID()
+      const mimeType = getMimeType({ name: file.name, type: '' })
+      let problem: 'unsupported' | 'read' | 'save' = 'read'
+      const linked = existing.find((m) => matchesLinkedFile(m, file.path, file.size, file.mtimeMs))
+      if (linked) {
         try {
-          await associateMediaWithProject(projectId, entry.existing.id)
-        } catch (error) {
-          logger.warn(`Failed to associate ${entry.existing.id} with ${projectId}:`, error)
-        }
-        imported.push(entry.existing)
-        continue
-      }
-      const probe = probes.get(entry.source.path)
-      if (!probe) throw new Error(`"${entry.source.name}" was not probed`)
-      const record = await this.writeLinkedPathRecord(entry.source, probe, projectId)
-      this.schedulePostImportWork(null, record, {
-        isVideo: record.mimeType.startsWith('video/'),
-        freshImport: true,
-        sourceUrl: entry.source.url,
-      })
-      imported.push(record)
-    }
-
-    logger.info(`Imported ${imported.length} media by path into ${projectId}`)
-    return imported
-  }
-
-  private async probeLinkedPath(source: LinkedPathSource): Promise<LinkedPathProbe> {
-    const mimeType = getMimeType({ name: source.name, type: '' })
-    if (getMediaType(mimeType) === 'unknown') {
-      throw new Error(`"${source.name}" is not a supported video, audio, image, Lottie or 3D model file`)
-    }
-    try {
-      const probed = await mediaProcessorService.processMediaFromUrl(source.url, mimeType, {
-        thumbnailTimestamp: 1,
-        fastMetadata: true,
-        sourcePath: source.path,
-      })
-      return { mimeType, ...probed }
-    } catch (error) {
-      const reason = error instanceof Error ? error.message : String(error)
-      throw new Error(`"${source.name}" could not be read: ${reason}`)
-    }
-  }
-
-  private async probeLinkedPaths(
-    planned: readonly PlannedLinkedPath[],
-  ): Promise<Map<string, LinkedPathProbe>> {
-    const probes = new Map<string, LinkedPathProbe>()
-    const queue = planned.filter((entry) => entry.existing === undefined)
-    let failure: Error | null = null
-    const probeNext = async (): Promise<void> => {
-      while (queue.length > 0 && failure === null) {
-        const entry = queue.shift()
-        if (!entry) return
-        try {
-          probes.set(entry.source.path, await this.probeLinkedPath(entry.source))
-        } catch (error) {
-          failure = error instanceof Error ? error : new Error(String(error))
+          await associateMediaWithProject(projectId, linked.id)
+          return linked
+        } catch {
+          return importProblem(file.name, 'save')
         }
       }
-    }
-    const workers = Math.min(LINKED_PATH_PROBE_CONCURRENCY, queue.length)
-    await Promise.all(Array.from({ length: workers }, () => probeNext()))
-    if (failure !== null) throw failure
-    return probes
-  }
-
-  private async writeLinkedPathRecord(
-    source: LinkedPathSource,
-    probe: LinkedPathProbe,
-    projectId: string,
-  ): Promise<MediaMetadata> {
-    const id = crypto.randomUUID()
-    let thumbnailId: string | undefined
-    if (probe.thumbnail) {
       try {
-        thumbnailId = crypto.randomUUID()
-        await saveThumbnailDB({
-          id: thumbnailId,
-          mediaId: id,
-          blob: probe.thumbnail,
-          timestamp: 1,
-          width: 320,
-          height: 180,
+        if (getMediaType(mimeType) === 'unknown') {
+          problem = 'unsupported'
+          throw new Error('Unsupported file type')
+        }
+        const url = await files.mediaUrl(file.path)
+        const { metadata, thumbnail } = await mediaProcessorService.processMediaFromUrl(url, mimeType, {
+          thumbnailTimestamp: 1, fastMetadata: true, sourcePath: file.path,
         })
+        problem = 'save'
+        const thumbnailId = thumbnail ? crypto.randomUUID() : undefined
+        const record = this.buildImportedMediaRecord(id, {
+          ...(file.workspaceMediaId ? { storageType: 'workspace' } : { storageType: 'path', filePath: file.path }),
+          fileName: file.name, fileSize: file.size, fileLastModified: file.mtimeMs,
+        }, mimeType, metadata, thumbnailId)
+        if (thumbnail && thumbnailId) {
+          await saveThumbnailDB({
+            id: thumbnailId, mediaId: id, blob: thumbnail, timestamp: 1, width: 320, height: 180,
+          }).catch(() => { record.thumbnailId = undefined })
+        }
+        await createMediaDB(record)
+        if (!file.workspaceMediaId) {
+          await writeMediaSourceLink(id, {
+            version: 1, fileName: file.name, fileSize: file.size, fileLastModified: file.mtimeMs,
+            filePath: file.path,
+          })
+        }
+        await associateMediaWithProject(projectId, id)
+        try {
+          this.schedulePostImportWork(null, record, {
+            isVideo: record.mimeType.startsWith('video/'), freshImport: true, sourceUrl: url,
+          })
+        } catch (error) {
+          logger.warn('Could not schedule media preparation', error)
+        }
+        return record
       } catch (error) {
-        logger.warn(`Failed to save the thumbnail of ${source.name}:`, error)
+        logger.warn('Native media import failed', error)
+        if (file.workspaceMediaId || problem === 'save') {
+          await deleteMediaDB(id).catch((err) => logger.warn('Could not remove incomplete import', err))
+        }
+        return importProblem(file.name, problem)
       }
-    }
-
-    const record = this.buildImportedMediaRecord(
-      id,
-      {
-        storageType: 'path',
-        fileName: source.name,
-        fileSize: source.size,
-        fileLastModified: source.lastModified,
-        filePath: source.path,
-      },
-      probe.mimeType,
-      probe.metadata,
-      thumbnailId,
-    )
-    await createMediaDB(record)
-    await writeMediaSourceLink(id, {
-      version: 1,
-      fileName: source.name,
-      fileSize: source.size,
-      fileLastModified: source.lastModified,
-      filePath: source.path,
     })
-    await associateMediaWithProject(projectId, id)
-    return record
+    return results.map((result, index) => result ?? importProblem(picked[index]!.name, 'read'))
   }
 
   async importMediaFromUrl(

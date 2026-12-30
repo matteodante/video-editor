@@ -122,8 +122,8 @@ export async function prepareNativeQueueSpecs(
     const subtitles = prepareSubtitleExport(job.clientSettings.subtitleMode, composition)
     const payload = buildNativeProjectPayload({
       snapshot,
-      inPoint: job.inPoint,
-      outPoint: job.outPoint,
+      inPoint: job.inPoint ?? 0,
+      outPoint: job.outPoint ?? job.durationFrames,
       omitSubtitles: subtitles.omitFromVideo,
     })
     await assertShadowPiecesPresent(payload.projectJson, payload.mediaFiles, {

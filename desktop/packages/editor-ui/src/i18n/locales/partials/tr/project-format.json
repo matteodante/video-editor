@@ -1,0 +1,16 @@
+{
+  "projects": {
+    "form": {
+      "confirmRetime": "{{frames}} karenin tümünü koruyarak zaman çizelgesi süresini {{before}} sn yerine {{after}} sn olarak değiştirmeyi onaylıyorum."
+    }
+  },
+  "export": {
+    "settings": {
+      "outputLandscape": "Yatay",
+      "outputPortrait": "Dikey",
+      "outputSquare": "Kare",
+      "socialNoCrop": "Bu ön ayar videoyu kırpmadan projenin yönünü korur.",
+      "socialVertical": "Dikey 9:16 için proje kartında “{{edit}}” menüsünü açın, Shorts / TikTok / Reels seçeneğini belirleyin ve kadrajı kontrol edin."
+    }
+  }
+}

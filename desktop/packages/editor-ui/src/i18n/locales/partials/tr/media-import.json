@@ -1,0 +1,17 @@
+{
+  "media": {
+    "importFeedback": {
+      "copied": "Kopyalandı",
+      "linked": "Bağlandı",
+      "read": "Dosya okunamıyor. Erişim izinlerini kontrol edin veya oynatılabilir bir dosya seçin.",
+      "copy": "Kopyalanamadı. Boş alanı ve çalışma alanı izinlerini kontrol edip tekrar deneyin.",
+      "save": "İçe aktarma kaydedilemedi. Çalışma alanına erişimi kontrol edip tekrar deneyin.",
+      "empty": "Dosya boş. İçerik bulunan bir dosya seçin.",
+      "unsupported": "Biçim desteklenmiyor. Uyumlu bir medya dosyası seçin.",
+      "imported": "İçe aktarılan dosya sayısı · {{count}}.",
+      "duplicates": "Zaten kitaplıkta · {{files}}.",
+      "codecs": "Ses desteklenmiyor · {{codecs}}. Dalga biçimleri görüntülenemeyebilir.",
+      "track": "Uyumlu bir parçadaki boş alana bırakın."
+    }
+  }
+}

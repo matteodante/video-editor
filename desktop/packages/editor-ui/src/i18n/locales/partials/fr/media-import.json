@@ -1,0 +1,17 @@
+{
+  "media": {
+    "importFeedback": {
+      "copied": "Copié",
+      "linked": "Lié",
+      "read": "Fichier illisible. Vérifiez les autorisations ou choisissez un fichier lisible.",
+      "copy": "Échec de la copie. Vérifiez l’espace libre et les autorisations de l’espace de travail, puis réessayez.",
+      "save": "Importation non enregistrée. Vérifiez l’accès à l’espace de travail et réessayez.",
+      "empty": "Fichier vide. Choisissez un fichier non vide.",
+      "unsupported": "Format non pris en charge. Choisissez un fichier multimédia compatible.",
+      "imported": "Fichiers importés · {{count}}.",
+      "duplicates": "Déjà dans la bibliothèque · {{files}}.",
+      "codecs": "Audio non pris en charge · {{codecs}}. Les formes d’onde peuvent être indisponibles.",
+      "track": "Déposez le fichier dans une zone libre sur une piste compatible."
+    }
+  }
+}

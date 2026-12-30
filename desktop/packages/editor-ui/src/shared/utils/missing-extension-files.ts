@@ -1,9 +1,13 @@
-import type { MissingExtensionFile } from '@editor/host-bridge'
-import { hasActiveTimeRemap } from '@/shared/utils/media-utils'
-import { clipSourcePosition, type ClipTiming } from '@/studio/speed/position'
+import type { EditorExtensions, MissingExtensionFile } from '@editor/host-bridge'
+import {
+  clipFrameSamples,
+  compositionFrameSamples,
+  sourceFrameCoverage,
+  type FrameSamples,
+} from './source-frame-coverage'
 import type { TimelineItem, TimelineTrack } from '@/types/timeline'
 
-export type MissingExtensionFilesLookup = (item: unknown) => readonly MissingExtensionFile[]
+export type MissingExtensionFilesLookup = NonNullable<EditorExtensions['missingFilesOf']>
 
 export interface MissingExtensionFileSummary {
   readonly files: readonly MissingExtensionFile[]
@@ -24,15 +28,16 @@ export interface ExportMissingFilesScope {
 
 export function collectMissingExtensionFiles(
   items: readonly TimelineItem[],
-  compositions: readonly { readonly items: readonly TimelineItem[] }[] = [],
+  compositions: readonly Pick<ExportMissingFilesScope, 'items' | 'fps'>[] = [],
   missingFilesOf: MissingExtensionFilesLookup | undefined,
+  fps?: number,
 ): MissingExtensionFileSummary {
   if (!missingFilesOf) return { files: [], clipNames: [] }
   const byId = new Map<string, MissingExtensionFile>()
   const clipNames = new Set<string>()
-  const scan = (list: readonly TimelineItem[]) => {
+  const scan = (list: readonly TimelineItem[], scopeFps?: number) => {
     for (const item of list) {
-      const missing = missingFilesOf(item)
+      const missing = missingFilesOf(item, scopeFps)
       if (!missing || missing.length === 0) continue
       for (const file of missing) {
         if (!file.id) continue
@@ -41,8 +46,8 @@ export function collectMissingExtensionFiles(
       }
     }
   }
-  scan(items)
-  for (const comp of compositions) scan(comp.items)
+  scan(items, fps)
+  for (const comp of compositions) scan(comp.items, comp.fps)
   return {
     files: Array.from(byId.values()),
     clipNames: Array.from(clipNames),
@@ -85,8 +90,7 @@ export function collectExportedMissingExtensionFiles(params: {
     scopeTracks: readonly TimelineTrack[],
     scopeExtraItems: readonly TimelineItem[],
     scopeKeyframes: ExportMissingFilesScope['keyframes'],
-    scopeStart: number,
-    scopeEnd: number,
+    samples: FrameSamples,
     scopeFps: number,
   ) => {
     const hiddenTracks = new Set<string>()
@@ -121,15 +125,8 @@ export function collectExportedMissingExtensionFiles(params: {
       }
       if (hiddenTracks.has(item.trackId)) continue
 
-      const itemFrom = Number.isFinite(item.from) ? item.from : 0
-      const itemDuration = Number.isFinite(item.durationInFrames) ? item.durationInFrames : 0
-      const overlapStart = Math.max(itemFrom, scopeStart)
-      const overlapEnd = Math.min(itemFrom + itemDuration, scopeEnd)
-      if (!(overlapEnd > overlapStart)) continue
-
-      const firstClip = Math.max(0, Math.floor(overlapStart - itemFrom))
-      const lastClip = Math.min(Math.floor(itemDuration) - 1, Math.ceil(overlapEnd - itemFrom) - 1)
-      if (lastClip < firstClip) continue
+      const clipSamples = clipFrameSamples(samples, item)
+      if (!clipSamples) continue
 
       if (item.type === 'composition' && item.compositionId) {
         if (visiting.has(item.compositionId)) continue
@@ -138,49 +135,18 @@ export function collectExportedMissingExtensionFiles(params: {
         const compFps = typeof comp.fps === 'number' && comp.fps > 0 ? comp.fps : scopeFps
         visiting.add(item.compositionId)
         try {
-          if (hasActiveTimeRemap(item, scopeKeyframes)) {
-            scanScope(comp.tracks ?? [], comp.items, comp.keyframes, 0, Number.POSITIVE_INFINITY, compFps)
-          } else {
-            const compTiming: ClipTiming = { ...item, sourceFps: item.sourceFps ?? compFps }
-            const s0 = clipSourcePosition(compTiming, firstClip, scopeFps).frame
-            const s1 = clipSourcePosition(compTiming, lastClip, scopeFps).frame
-            scanScope(
-              comp.tracks ?? [],
-              comp.items,
-              comp.keyframes,
-              Math.max(0, Math.min(s0, s1)),
-              Math.max(s0, s1) + 1,
-              compFps,
-            )
-          }
+          const nested = compositionFrameSamples(clipSamples, item, scopeFps, compFps, scopeKeyframes)
+          scanScope(comp.tracks ?? [], comp.items, comp.keyframes, nested, compFps)
         } finally {
           visiting.delete(item.compositionId)
         }
         continue
       }
 
-      const missing = missingFilesOf(item)
+      const missing = missingFilesOf(item, scopeFps)
       if (!missing || missing.length === 0) continue
 
-      let sourceRange: { srcMin: number; srcMax: number } | null = null
-      const getSourceRange = () => {
-        if (sourceRange === null) {
-          const timing = item as ClipTiming
-          const s0 = clipSourcePosition(timing, firstClip, scopeFps).frame
-          const s1 = clipSourcePosition(timing, lastClip, scopeFps).frame
-          const mb = 'motionBlur' in item ? item.motionBlur : undefined
-          const hasMotionBlur =
-            mb !== undefined &&
-            ((mb.shutterDegrees ?? 0) > 0 || mb.smoothSlowMotion !== undefined)
-          const pad = hasMotionBlur ? 2 : 0
-          sourceRange = {
-            srcMin: Math.min(s0, s1) - pad,
-            srcMax: Math.max(s0, s1) + pad,
-          }
-        }
-        return sourceRange
-      }
-
+      let coverage: ReturnType<typeof sourceFrameCoverage> | undefined
       for (const file of missing) {
         if (!file.id) continue
         if (
@@ -189,9 +155,8 @@ export function collectExportedMissingExtensionFiles(params: {
           Number.isFinite(file.startFrame) &&
           Number.isFinite(file.endFrame)
         ) {
-          if (!(file.endFrame > file.startFrame)) continue
-          const { srcMin, srcMax } = getSourceRange()
-          if (file.startFrame > srcMax || file.endFrame <= srcMin) continue
+          coverage ??= sourceFrameCoverage(item, scopeFps, ...clipSamples)
+          if (coverage.firstUse(file.startFrame, file.endFrame) === null) continue
         }
         if (!byId.has(file.id)) byId.set(file.id, file)
         if (file.clipName) clipNames.add(file.clipName)
@@ -199,7 +164,7 @@ export function collectExportedMissingExtensionFiles(params: {
     }
   }
 
-  scanScope(tracks, items, keyframes, fromFrame, toFrame, rootFps)
+  scanScope(tracks, items, keyframes, [fromFrame, toFrame - 1], rootFps)
   return {
     files: Array.from(byId.values()),
     clipNames: Array.from(clipNames),
@@ -214,7 +179,8 @@ export function collectProjectMissingExtensionFiles(params: {
     readonly items: readonly TimelineItem[]
   }[]
   readonly rootSnapshotItems?: readonly TimelineItem[]
-  readonly compositions: readonly { readonly id: string; readonly items: readonly TimelineItem[] }[]
+  readonly fps?: number
+  readonly compositions: readonly ExportMissingFilesScope[]
   readonly missingFilesOf: MissingExtensionFilesLookup | undefined
 }): MissingExtensionFileSummary {
   const {
@@ -228,17 +194,18 @@ export function collectProjectMissingExtensionFiles(params: {
   if (!missingFilesOf) return { files: [], clipNames: [] }
   const coveredCompIds = new Set<string>()
   if (activeCompositionId !== null) coveredCompIds.add(activeCompositionId)
-  const extraGroups: Array<{ readonly items: readonly TimelineItem[] }> = []
+  const scopeFps = (id: string | null) => compositions.find((comp) => comp.id === id)?.fps ?? params.fps
+  const extraGroups: Array<Pick<ExportMissingFilesScope, 'items' | 'fps'>> = []
   if (rootSnapshotItems.length > 0) {
-    extraGroups.push({ items: rootSnapshotItems })
+    extraGroups.push({ items: rootSnapshotItems, fps: params.fps })
   }
   for (const stashed of stashedTimelines) {
     if (stashed.compositionId !== null) coveredCompIds.add(stashed.compositionId)
-    extraGroups.push({ items: stashed.items })
+    extraGroups.push({ items: stashed.items, fps: scopeFps(stashed.compositionId) })
   }
   for (const comp of compositions) {
     if (coveredCompIds.has(comp.id)) continue
-    extraGroups.push({ items: comp.items })
+    extraGroups.push(comp)
   }
-  return collectMissingExtensionFiles(activeItems, extraGroups, missingFilesOf)
+  return collectMissingExtensionFiles(activeItems, extraGroups, missingFilesOf, scopeFps(activeCompositionId))
 }

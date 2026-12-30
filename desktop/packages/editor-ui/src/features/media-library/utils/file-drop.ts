@@ -1,9 +1,12 @@
+import { i18n } from '@/i18n'
 import { rememberHandleFilePath } from '../services/linked-media-source'
+import { importProblem } from './import-feedback'
 import { getMediaType, getMimeType, validateMediaFileContent } from './validation'
 
 export interface ExtractedMediaFileEntry {
   handle: FileSystemFileHandle
   file: File
+  sourcePath?: string
   mediaType: 'video' | 'audio' | 'image' | 'lottie' | 'gltf' | 'unknown'
 }
 
@@ -13,90 +16,48 @@ export interface ExtractedMediaFileDropResult {
   errors: string[]
 }
 
-function supportsFileSystemDragDrop(dataTransfer: DataTransfer): boolean {
-  const firstItem = dataTransfer.items[0]
-  return !!firstItem && 'getAsFileSystemHandle' in firstItem
-}
-
-export function formatMediaDropRejectionMessage(errors: string[]): string {
-  const count = errors.length
-  if (count === 0) return ''
-
-  const examples = errors.slice(0, 3).join('; ')
-  const overflow = count > 3 ? `; and ${count - 3} more` : ''
-  const subject =
-    count === 1 ? '1 dropped item was rejected' : `${count} dropped items were rejected`
-  return `${subject}: ${examples}${overflow}.`
-}
-
 export async function extractValidMediaFileEntriesFromDataTransfer(
   dataTransfer: DataTransfer,
 ): Promise<ExtractedMediaFileDropResult> {
-  if (!supportsFileSystemDragDrop(dataTransfer)) {
-    return {
-      supported: false,
-      entries: [],
-      errors: [],
-    }
-  }
-
   const host = typeof window !== 'undefined' ? window.editorHost : undefined
-  const items = Array.from(dataTransfer.items)
-  // Capture native OS paths synchronously while the drop DataTransfer is live:
-  // Electron's `getPathForFile` resolves `DataTransferItem.getAsFile()` but not `handle.getFile()`.
-  const nativePaths: string[] = []
-  const handlePromises: Promise<FileSystemHandle | null>[] = []
-  for (const item of items) {
-    if ('getAsFileSystemHandle' in item) {
-      const nativeFile = item.getAsFile()
-      nativePaths.push((nativeFile && host?.files?.getPathForFile(nativeFile)) || '')
-      handlePromises.push(item.getAsFileSystemHandle())
+  const items = Array.from(dataTransfer.items).filter((item) =>
+    item.kind === 'file' && 'getAsFileSystemHandle' in item,
+  )
+  // Only the original drop File has a native path. Capture it and all handles before yielding.
+  const handles = await Promise.all(items.map(async (item) => {
+    const file = item.getAsFile()
+    const sourcePath = file && host?.files?.getPathForFile(file) || undefined
+    try {
+      return { file, sourcePath, handle: await item.getAsFileSystemHandle() }
+    } catch {
+      return { file, sourcePath, handle: null }
     }
-  }
-
-  const rawHandles = await Promise.all(handlePromises)
+  }))
   const entries: ExtractedMediaFileEntry[] = []
   const errors: string[] = []
-
-  for (let i = 0; i < rawHandles.length; i++) {
-    const handle = rawHandles[i]
+  for (const { file: original, sourcePath, handle } of handles) {
     if (!handle) {
+      errors.push(importProblem(original?.name ?? i18n.t('media.info.source'), 'read'))
       continue
     }
-
     if (handle.kind !== 'file') {
-      const name = 'name' in handle ? handle.name : 'Dropped folder'
-      errors.push(`${name}: folders are not supported yet. Drop media files directly.`)
+      errors.push(`${handle.name} — ${i18n.t('media.grid.folderDropUnsupported')}`)
       continue
     }
-
     const fileHandle = handle as FileSystemFileHandle
-    const nativePath = nativePaths[i] || undefined
-    if (nativePath) {
-      rememberHandleFilePath(fileHandle, nativePath)
-    }
+    if (sourcePath) rememberHandleFilePath(fileHandle, sourcePath)
     try {
-      const file = await fileHandle.getFile()
-      const validation = await validateMediaFileContent(file, nativePath)
+      const file = original ?? await fileHandle.getFile()
+      const mediaType = getMediaType(getMimeType(file))
+      const validation = await validateMediaFileContent(file, sourcePath)
       if (!validation.valid) {
-        errors.push(`${file.name}: ${validation.error}`)
+        errors.push(importProblem(file.name, !file.size ? 'empty' : mediaType === 'unknown' ? 'unsupported' : 'read'))
         continue
       }
-
-      entries.push({
-        handle: fileHandle,
-        file,
-        mediaType: getMediaType(getMimeType(file)),
-      })
-    } catch (error) {
-      const message = error instanceof Error ? error.message : 'Unable to read file'
-      errors.push(`Unknown file: ${message}`)
+      entries.push({ handle: fileHandle, file, sourcePath, mediaType })
+    } catch {
+      errors.push(importProblem(handle.name, 'read'))
     }
   }
-
-  return {
-    supported: true,
-    entries,
-    errors,
-  }
+  return { supported: items.length > 0, entries, errors }
 }

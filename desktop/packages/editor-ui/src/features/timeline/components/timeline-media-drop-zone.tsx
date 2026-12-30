@@ -56,6 +56,7 @@ import {
 import {
   applyResolvedTimelineDrop,
   getAudioOnVideoDropDetail,
+  prepareTimelineMediaDrop,
   resolveDroppedMediaEntriesFromExternalFiles,
   resolveDroppedMediaEntriesFromPayload,
   type DroppedMediaEntry,
@@ -247,6 +248,7 @@ export const TimelineMediaDropZone = memo(function TimelineMediaDropZone({
     async (
       entries: DroppedMediaEntry[],
       dropFrame: number,
+      pointerFps: number,
     ): Promise<{
       items: TimelineItemType[]
       tracks: TimelineState['tracks']
@@ -254,20 +256,9 @@ export const TimelineMediaDropZone = memo(function TimelineMediaDropZone({
       const currentTracks = useItemsStore.getState().tracks
       const preferredTrackHeight =
         currentTracks.find((track) => track.id === anchorTrackId)?.height ?? 64
+      const { timelineFps, ...placement } = prepareTimelineMediaDrop(entries, dropFrame, pointerFps)
       const { plannedItems, tracks: workingTracks } = planNewTrackZonePlacements({
-        entries: entries.map((entry) => ({
-          payload: entry,
-          label: entry.label,
-          mediaType: entry.mediaType,
-          durationInFrames: getDroppedMediaDurationInFrames(
-            entry.media,
-            entry.mediaType,
-            fps,
-            entry.sourceRange,
-          ),
-          hasLinkedAudio: entry.mediaType === 'video' && !!entry.media.audioCodec,
-        })),
-        dropFrame,
+        ...placement,
         tracks: currentTracks,
         existingItems: useItemsStore.getState().items,
         existingTrackItemsById: getCollisionTrackItemsMap(),
@@ -305,7 +296,7 @@ export const TimelineMediaDropZone = memo(function TimelineMediaDropZone({
             mediaId: droppedEntry.mediaId,
             mediaType: entry.mediaType,
             label: entry.label,
-            timelineFps: fps,
+            timelineFps,
             blobUrl,
             thumbnailUrl: null,
             canvasWidth: canvasSize.width,
@@ -335,7 +326,7 @@ export const TimelineMediaDropZone = memo(function TimelineMediaDropZone({
         tracks: workingTracks,
       }
     },
-    [anchorTrackId, fps, getCollisionTrackItemsMap, getCurrentCanvasSize, zone],
+    [anchorTrackId, getCollisionTrackItemsMap, getCurrentCanvasSize, zone],
   )
 
   const buildGhostPreviewsForEntries = useCallback(
@@ -927,6 +918,7 @@ export const TimelineMediaDropZone = memo(function TimelineMediaDropZone({
         return
       }
 
+      const pointerFps = useTimelineSettingsStore.getState().fps
       const rawJson = e.dataTransfer.getData('application/json')
       if (rawJson) {
         try {
@@ -1034,7 +1026,7 @@ export const TimelineMediaDropZone = memo(function TimelineMediaDropZone({
             return
           }
 
-          const dropResult = await resolveTimelineItemsForEntries(entries, dropFrame)
+          const dropResult = await resolveTimelineItemsForEntries(entries, dropFrame, pointerFps)
           prewarmDroppedTimelineAudio(entries, dropResult.items)
           applyResolvedTimelineDrop({
             addItem,
@@ -1067,7 +1059,7 @@ export const TimelineMediaDropZone = memo(function TimelineMediaDropZone({
         return
       }
 
-      const dropResult = await resolveTimelineItemsForEntries(droppedEntries, dropFrame)
+      const dropResult = await resolveTimelineItemsForEntries(droppedEntries, dropFrame, pointerFps)
       prewarmDroppedTimelineAudio(droppedEntries, dropResult.items)
       applyResolvedTimelineDrop({
         addItem,

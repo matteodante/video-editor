@@ -1,0 +1,16 @@
+{
+  "projects": {
+    "form": {
+      "confirmRetime": "Manter os {{frames}} quadros e alterar a duração da linha do tempo de {{before}} s para {{after}} s."
+    }
+  },
+  "export": {
+    "settings": {
+      "outputLandscape": "Horizontal",
+      "outputPortrait": "Vertical",
+      "outputSquare": "Quadrado",
+      "socialNoCrop": "Esta predefinição mantém a orientação do projeto sem cortar o vídeo.",
+      "socialVertical": "Para usar o formato vertical 9:16, abra “{{edit}}” no cartão do projeto, escolha Shorts / TikTok / Reels e confira o enquadramento."
+    }
+  }
+}

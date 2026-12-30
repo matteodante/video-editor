@@ -36,6 +36,7 @@ import { EffectPanelHeaderRow } from './panels/effect-panel-header-actions'
 import { ensureSecondaryColorEffectsRegistered } from '../utils/secondary-color-definitions'
 import { getGpuEffect, getGpuEffectDefaultParams } from '@/infrastructure/gpu-effects'
 import { useGpuEffectPreviewData } from '../hooks/use-gpu-effect-preview-data'
+import { createEffectSearch } from '@/shared/utils/effect-search'
 import { EffectThumbnail } from './effect-thumbnail'
 import { commitEffectParams, editEffectSelection } from '../utils/effect-selection'
 import { useUserPresetsStore } from '../stores/user-presets-store'
@@ -340,6 +341,7 @@ export const EffectsSection = memo(function EffectsSection({
     setHoveredPickerKey(null)
   }, [])
 
+  const search = useMemo(() => createEffectSearch(searchQuery, t), [searchQuery, t])
   const filteredCategories = useMemo(() => {
     const visibleCategories =
       hiddenGpuEffectTypeSet.size === 0
@@ -352,28 +354,26 @@ export const EffectsSection = memo(function EffectsSection({
             .filter(({ effects: catEffects }) => catEffects.length > 0)
 
     if (!searchQuery.trim()) return visibleCategories
-    const q = searchQuery.toLowerCase()
     return visibleCategories
       .map(({ category, effects: catEffects }) => ({
         category,
-        effects: catEffects.filter((def) => getEffectDefinitionName(t, def).toLowerCase().includes(q)),
+        effects: catEffects.filter(search.effect),
       }))
       .filter(({ effects: catEffects }) => catEffects.length > 0)
-  }, [gpuCategories, hiddenGpuEffectTypeSet, searchQuery, t])
+  }, [gpuCategories, hiddenGpuEffectTypeSet, searchQuery, search])
 
   const filteredPresets = useMemo(() => {
     const visiblePresets =
       hiddenGpuEffectTypeSet.size === 0
         ? EFFECT_PRESETS
         : EFFECT_PRESETS.filter((preset) => !hasHiddenGpuEffect(preset.effects))
-    const query = searchQuery.trim().toLocaleLowerCase()
     return visiblePresets
+      .filter((preset) => !searchQuery.trim() || search.preset(preset))
       .map((preset) => ({
         ...preset,
         name: t(`effects.builtInPresets.${preset.id}`, { defaultValue: preset.name }),
       }))
-      .filter((preset) => preset.name.toLocaleLowerCase().includes(query))
-  }, [hasHiddenGpuEffect, hiddenGpuEffectTypeSet, searchQuery, t])
+  }, [hasHiddenGpuEffect, hiddenGpuEffectTypeSet, searchQuery, t, search])
 
   const filteredUserPresets = useMemo(() => {
     const visibleUserPresets =
@@ -381,9 +381,8 @@ export const EffectsSection = memo(function EffectsSection({
         ? userPresets
         : userPresets.filter((preset) => !hasHiddenGpuEffect(preset.effects))
     if (!searchQuery.trim()) return visibleUserPresets
-    const q = searchQuery.toLowerCase()
-    return visibleUserPresets.filter((p) => p.name.toLowerCase().includes(q))
-  }, [hasHiddenGpuEffect, hiddenGpuEffectTypeSet, searchQuery, userPresets])
+    return visibleUserPresets.filter((p) => search.matches([p.name]))
+  }, [hasHiddenGpuEffect, hiddenGpuEffectTypeSet, search, searchQuery, userPresets])
 
   const hasResults =
     filteredCategories.length > 0 || filteredPresets.length > 0 || filteredUserPresets.length > 0

@@ -3,6 +3,7 @@ import { mainPreviewPlayback, type MainPreview } from '@/shared/state/preview-br
 import { ProgramMonitorRefusalOverlay } from './program-monitor-refusal'
 export { ProgramMonitorRefusalOverlay } from './program-monitor-refusal'
 import { FALLBEHIND_GRACE_MS, VideoViewport, type ExtendedCapture, type Presented } from '@/VideoViewport'
+import { ProgramSurface } from '@/viewport/program-surface'
 import { useEditorExtensions } from '@/extensions'
 import type { EditorCommand, HostBridge, SessionDelta, StreamInfo } from '@editor/host-bridge'
 import { EDITOR_LAYOUT_CSS_VALUES } from '@/config/editor-layout'
@@ -700,6 +701,7 @@ const PreviewBase = memo(function PreviewBase({
   const activeComposition = useCompositionsStore((s) =>
     activeCompositionId ? s.compositionById[activeCompositionId] : undefined,
   )
+  const projectId = useProjectStore((s) => s.currentProject?.id)
   const metadata = useProjectStore((s) => s.currentProject?.metadata)
   const { effectiveProject, effectiveFps } = useMemo(
     () => mainPreview && metadata
@@ -855,6 +857,7 @@ const PreviewBase = memo(function PreviewBase({
   const lastInteractionAtRef = useRef(-Infinity)
   const redraw = useRef<(() => void) | null>(null)
   const resolvedCompositionId = !mainPreview && activeComposition ? (activeCompositionId ?? null) : null
+  const pictureSource = JSON.stringify([projectId, resolvedCompositionId])
   const box: PreviewBox = useMemo(
     () => ({
       width: Math.round(playerSize.width),
@@ -1239,70 +1242,71 @@ const PreviewBase = memo(function PreviewBase({
               backgroundColor: '#000',
             }}
           >
-            {host && stream && (
-              <VideoViewport
-                key={stream.generation}
-                host={host}
-                width={playerSize.width}
-                height={playerSize.height}
-                playing={isPlaying && playbackRate > 0}
-                playbackRate={playbackRate}
-                totalFrames={mainPreview?.end ?? effectiveTotalFrames}
-                playingControlRef={playingControlRef}
-                onResized={() => {
-                  if (!openInFlightRef.current && opened.current?.host === host && opened.current?.box === box && !usePlaybackStore.getState().isPlaying && !usePreviewCacheStore.getState().active) redraw.current?.()
-                }}
-                onPresented={onPresented}
-                // Start the grace period when audio and video actually start, after cold decoder preroll.
-                onStart={() => { lastInteractionAtRef.current = performance.now() }}
-                onSkipped={(n) => record('skipped', { n, at: now() })}
-                onRealtimeFallbehind={(info) => {
-                  if (stream.hdr) return
-                  if (openInFlightRef.current || opened.current?.host !== host || opened.current?.box !== box) return
-                  const pb = usePlaybackStore.getState()
-                  if (!pb.isPlaying || pb.playbackRate !== 1) return
-                  const cacheState = usePreviewCacheStore.getState()
-                  if (cacheState.active) return
-                  if (performance.now() - lastInteractionAtRef.current < FALLBEHIND_GRACE_MS) return false
-                  const localFrame = mainPreview ? mainPreview.toLocal(info.frame) : info.frame
-                  const maxFrame = Math.max(0, totalFramesRef.current - 1)
-                  const rawOrigin =
-                    localFrame - playOriginFrameRef.current <= 180
-                      ? playOriginFrameRef.current
-                      : Math.max(0, localFrame - 15)
-                  const origin = Math.max(0, Math.min(maxFrame, rawOrigin))
-                  const markers = useMarkersStore.getState()
-                  const hasInOut =
-                    markers.inPoint !== null &&
-                    markers.outPoint !== null &&
-                    markers.outPoint > origin &&
-                    origin >= markers.inPoint
-                  const end = hasInOut
-                    ? (markers.outPoint as number)
-                    : Math.max(origin + 1, totalFramesRef.current)
-                  emit('ram_preview.auto_start', {
-                    origin,
-                    end,
-                    stalledFrame: info.frame,
-                    audioFrame: info.audioFrame,
-                    errFrames: info.errFrames,
-                  })
-                  // Pinned mainPreview caches only the bounded visible instance via startRamPreviewSession.
-                  void startRamPreviewSession(origin, end, {
-                    wrapBeforeOrigin: !mainPreview && !hasInOut,
-                  }).catch((error) => {
-                    previewLogger.warn('Failed to auto-start RAM preview session:', error)
-                  })
-                }}
-                onReady={() => {
-                  setReady(stream.generation)
-                  redraw.current?.()
-                }}
-                captureRef={captureRef}
-                captureExtendedRef={captureExtendedRef}
-                onError={(message) => log(`viewport: ${message}`)}
-              />
-            )}
+            <ProgramSurface key={pictureSource + stream?.generation} source={pictureSource}>
+              {(reveal) => host && stream && (
+                <VideoViewport
+                  host={host}
+                  width={playerSize.width}
+                  height={playerSize.height}
+                  playing={isPlaying && playbackRate > 0}
+                  playbackRate={playbackRate}
+                  totalFrames={mainPreview?.end ?? effectiveTotalFrames}
+                  playingControlRef={playingControlRef}
+                  onResized={() => {
+                    if (!openInFlightRef.current && opened.current?.host === host && opened.current?.box === box && !usePlaybackStore.getState().isPlaying && !usePreviewCacheStore.getState().active) redraw.current?.()
+                  }}
+                  onPresented={(frame) => { reveal(); onPresented(frame) }}
+                  // Start the grace period when audio and video actually start, after cold decoder preroll.
+                  onStart={() => { lastInteractionAtRef.current = performance.now() }}
+                  onSkipped={(n) => record('skipped', { n, at: now() })}
+                  onRealtimeFallbehind={(info) => {
+                    if (stream.hdr) return
+                    if (openInFlightRef.current || opened.current?.host !== host || opened.current?.box !== box) return
+                    const pb = usePlaybackStore.getState()
+                    if (!pb.isPlaying || pb.playbackRate !== 1) return
+                    const cacheState = usePreviewCacheStore.getState()
+                    if (cacheState.active) return
+                    if (performance.now() - lastInteractionAtRef.current < FALLBEHIND_GRACE_MS) return false
+                    const localFrame = mainPreview ? mainPreview.toLocal(info.frame) : info.frame
+                    const maxFrame = Math.max(0, totalFramesRef.current - 1)
+                    const rawOrigin =
+                      localFrame - playOriginFrameRef.current <= 180
+                        ? playOriginFrameRef.current
+                        : Math.max(0, localFrame - 15)
+                    const origin = Math.max(0, Math.min(maxFrame, rawOrigin))
+                    const markers = useMarkersStore.getState()
+                    const hasInOut =
+                      markers.inPoint !== null &&
+                      markers.outPoint !== null &&
+                      markers.outPoint > origin &&
+                      origin >= markers.inPoint
+                    const end = hasInOut
+                      ? (markers.outPoint as number)
+                      : Math.max(origin + 1, totalFramesRef.current)
+                    emit('ram_preview.auto_start', {
+                      origin,
+                      end,
+                      stalledFrame: info.frame,
+                      audioFrame: info.audioFrame,
+                      errFrames: info.errFrames,
+                    })
+                    // Pinned mainPreview caches only the bounded visible instance via startRamPreviewSession.
+                    void startRamPreviewSession(origin, end, {
+                      wrapBeforeOrigin: !mainPreview && !hasInOut,
+                    }).catch((error) => {
+                      previewLogger.warn('Failed to auto-start RAM preview session:', error)
+                    })
+                  }}
+                  onReady={() => {
+                    setReady(stream.generation)
+                    redraw.current?.()
+                  }}
+                  captureRef={captureRef}
+                  captureExtendedRef={captureExtendedRef}
+                  onError={(message) => log(`viewport: ${message}`)}
+                />
+              )}
+            </ProgramSurface>
             {stream && !stream.hdr && <GradeComparisonFrame buildDocument={buildDocument} />}
           </div>
           {overlays}

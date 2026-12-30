@@ -118,8 +118,8 @@ async function renderQueuedJob(job: RenderJob): Promise<void> {
     const { buildNativeProjectPayload } = await import('../deps/renderer')
     const nativePayload = buildNativeProjectPayload({
       snapshot,
-      inPoint: job.inPoint,
-      outPoint: job.outPoint,
+      inPoint: job.inPoint ?? 0,
+      outPoint: job.outPoint ?? job.durationFrames,
       omitSubtitles: subtitles.omitFromVideo,
     })
 

@@ -1,4 +1,4 @@
-import { useState, type KeyboardEvent } from 'react'
+import { useRef, useState, type KeyboardEvent } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { toast } from 'sonner'
@@ -47,7 +47,7 @@ import {
 
 interface ProjectCardProps {
   project: Project
-  onEdit?: (project: Project) => void
+  onEdit?: (project: Project, card: HTMLDivElement) => void
   isSelected?: boolean
   onCardMouseDown?: (e: React.MouseEvent, project: Project) => void
   onCardClick?: (e: React.MouseEvent, project: Project) => void
@@ -75,6 +75,7 @@ export function ProjectCard({
   onCardClick,
 }: ProjectCardProps) {
   const navigate = useNavigate()
+  const cardRef = useRef<HTMLDivElement>(null)
   const { t } = useTranslation()
   const [isDeleting, setIsDeleting] = useState(false)
   const [isDuplicating, setIsDuplicating] = useState(false)
@@ -84,12 +85,6 @@ export function ProjectCard({
   const restoreProject = useRestoreProject()
   const duplicateProject = useDuplicateProject()
   const thumbnailUrl = useProjectThumbnail(project)
-
-  const handleDeleteClick = (e: React.MouseEvent) => {
-    e.preventDefault()
-    e.stopPropagation()
-    setShowDeleteDialog(true)
-  }
 
   const handleConfirmDelete = async () => {
     setIsDeleting(true)
@@ -131,10 +126,7 @@ export function ProjectCard({
     })
   }
 
-  const handleDuplicate = async (e: React.MouseEvent) => {
-    e.preventDefault()
-    e.stopPropagation()
-
+  const handleDuplicate = async () => {
     setIsDuplicating(true)
     const result = await duplicateProject(project.id)
     setIsDuplicating(false)
@@ -144,10 +136,8 @@ export function ProjectCard({
     }
   }
 
-  const handleEdit = (e: React.MouseEvent) => {
-    e.preventDefault()
-    e.stopPropagation()
-    onEdit?.(project)
+  const handleEdit = () => {
+    if (cardRef.current) onEdit?.(project, cardRef.current)
   }
 
   const handleClick = (e: React.MouseEvent) => {
@@ -191,6 +181,7 @@ export function ProjectCard({
 
   return (
     <div
+      ref={cardRef}
       data-project-card
       data-project-id={project.id}
       onMouseDown={handleMouseDown}
@@ -275,7 +266,7 @@ export function ProjectCard({
                 <MoreVertical className="w-4 h-4" />
               </Button>
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-48">
+            <DropdownMenuContent align="end" className="w-48" onClick={(e) => e.stopPropagation()}>
               <DropdownMenuItem asChild>
                 <Link
                   to="/editor/$projectId"
@@ -286,12 +277,12 @@ export function ProjectCard({
                   {t('projects.card.openInEditor')}
                 </Link>
               </DropdownMenuItem>
-              <DropdownMenuItem onClick={handleEdit} className="flex items-center gap-2">
+              <DropdownMenuItem onSelect={handleEdit} className="flex items-center gap-2">
                 <Edit2 className="w-4 h-4" />
                 {t('projects.card.editSettings')}
               </DropdownMenuItem>
               <DropdownMenuItem
-                onClick={handleDuplicate}
+                onSelect={handleDuplicate}
                 disabled={isDuplicating}
                 className="flex items-center gap-2"
               >
@@ -300,7 +291,7 @@ export function ProjectCard({
               </DropdownMenuItem>
               <DropdownMenuSeparator />
               <DropdownMenuItem
-                onClick={handleDeleteClick}
+                onSelect={() => setShowDeleteDialog(true)}
                 disabled={isDeleting}
                 className="flex items-center gap-2 text-destructive focus:text-destructive"
               >

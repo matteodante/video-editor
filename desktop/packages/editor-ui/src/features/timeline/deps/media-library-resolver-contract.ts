@@ -11,7 +11,6 @@ export {
 } from '@/features/media-library/utils/drag-data-cache'
 export {
   extractValidMediaFileEntriesFromDataTransfer,
-  formatMediaDropRejectionMessage,
 } from '@/features/media-library/utils/file-drop'
 export type { OrphanedClipInfo } from '@/features/media-library/types'
 export type { ExtractedMediaFileEntry } from '@/features/media-library/utils/file-drop'

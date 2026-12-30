@@ -7,6 +7,7 @@ let proxy = null
 
 function hide(electron) {
   const { BrowserWindow, app } = electron
+  if (process.env.EDITOR_UX_PICKER) require("./ux-picker.cjs")(electron.dialog, process.env.EDITOR_UX_PICKER)
   if (process.platform === 'darwin') app.setActivationPolicy('prohibited')
   let main = true
   class HiddenWindow extends BrowserWindow {
