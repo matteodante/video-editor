@@ -2,6 +2,20 @@
   "current": null,
   "releases": [
     {
+      "version": "2.3.2",
+      "date": "2026-12-30",
+      "groups": {
+        "changed": [
+          { "title": "Inline marker editing directly inside the Markers list while keeping Canvas settings visible, a Back action in Transitions without undo flooding, distinct GPU effect preview thumbnails, and tighter inspector spacing across all 10 locales." }
+        ],
+        "fixed": [
+          { "title": "Fixed multi-selection overwrites on shapes, text shadows/strokes, and subtitle transforms, plus initial timeline filmstrip and waveform visibility on project open." },
+          { "title": "Fixed Export delivery preset invalidation on manual container or codec changes, non-overwriting video + SRT sidecar reservation, OpenEXR preset wrapping, and Audio workspace ResizeObserver loop errors." },
+          { "title": "Fixed 1280×720 Path Edit Mode layout, glTF Source Monitor guard, Media toolbar recovery after tab switches, Scopes and Motion ruler edge clipping, and Whisper/MOSS/Supertonic/MusicGen cancellation and cache verification." }
+        ]
+      }
+    },
+    {
       "version": "2.3.1",
       "date": "2026-12-29",
       "groups": {
