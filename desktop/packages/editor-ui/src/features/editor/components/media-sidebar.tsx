@@ -472,9 +472,9 @@ export const MediaSidebar = memo(function MediaSidebar() {
     (presetId: string) => {
       const preset = EFFECT_PRESETS.find((p) => p.id === presetId)
       if (!preset) return
-      handleAddAdjustmentLayer(preset.effects, preset.name)
+      handleAddAdjustmentLayer(preset.effects, t(`effects.builtInPresets.${preset.id}`, { defaultValue: preset.name }))
     },
-    [handleAddAdjustmentLayer],
+    [handleAddAdjustmentLayer, t],
   )
 
   const handleAddGpuEffect = useCallback(
@@ -575,14 +575,18 @@ export const MediaSidebar = memo(function MediaSidebar() {
     [isRsmbActive, isTwixtorActive, selectedVideoTargets, t],
   )
 
+  const localizedEffectPresets = useMemo(
+    () => EFFECT_PRESETS.map((p) => ({ ...p, name: t(`effects.builtInPresets.${p.id}`, { defaultValue: p.name }) })),
+    [t],
+  )
   const filteredEffects = useMemo(
     () =>
       filterEffectsCatalogue({
         query: effectsSearchQuery,
-        presets: EFFECT_PRESETS,
+        presets: localizedEffectPresets,
         gpuCategories,
       }),
-    [effectsSearchQuery, gpuCategories],
+    [effectsSearchQuery, localizedEffectPresets, gpuCategories],
   )
   const textTemplatesByLayout = useMemo(() => {
     const grouped = {

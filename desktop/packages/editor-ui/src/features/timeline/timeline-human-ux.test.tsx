@@ -16,6 +16,8 @@ import { useCompositionNavigationStore } from './stores/composition-navigation-s
 import { useTransitionsStore } from './stores/transitions-store'
 import { useSessionStore } from './stores/session-store'
 import { useZoomStore } from './stores/zoom-store'
+import { hydrateTimelineStoresFromProject } from './stores/timeline-persistence'
+import { needsClipVisibilityRefreshAfterZoomSettle } from './hooks/use-clip-visibility'
 import { useMediaLibraryStore } from './deps/media-library-store'
 import {
   computeReplacedClipMediaUpdates,
@@ -650,6 +652,111 @@ describe('Slice 2B — Timeline, Media & Export Human UX', () => {
       await openAndUndoTarget('comp-nested')
       expect(useCompositionNavigationStore.getState().activeCompositionId).toBe('comp-nested')
       expect(useSessionStore.getState().undoDepth).toBe(0)
+    })
+  })
+
+  describe('11. Synchronized zoom on open/switch', () => {
+    it('hydrates project zoom and switches compositions without entering isZoomInteracting', async () => {
+      // Simulate an in-flight interactive zoom before opening/hydrating a project
+      useZoomStore.getState().setZoomLevel(1)
+      expect(useZoomStore.getState().isZoomInteracting).toBe(true)
+
+      const comp = {
+        id: 'comp-zoom-sync',
+        name: 'Zoom Sync Comp',
+        editorKind: 'sequence' as const,
+        items: [],
+        tracks: [makeTrack('t-z1', 'video', 0)],
+        transitions: [],
+        keyframes: [],
+        fps: 30,
+        width: 1920,
+        height: 1080,
+        durationInFrames: 90,
+      }
+      await hydrateTimelineStoresFromProject({
+        schemaVersion: '2.1',
+        id: 'proj-zoom-sync',
+        name: 'Zoom Sync',
+        description: '',
+        createdAt: 1,
+        updatedAt: 1,
+        duration: 5,
+        metadata: { width: 1920, height: 1080, fps: 30, backgroundColor: '#000000' },
+        timeline: { tracks: [makeTrack('v1', 'video', 0)], items: [], compositions: [comp], zoomLevel: 1.5 },
+      })
+      expect(useZoomStore.getState().isZoomInteracting).toBe(false)
+      expect(useZoomStore.getState().contentPixelsPerSecond).toBe(150)
+
+      useCompositionNavigationStore.getState().switchToSequence('comp-zoom-sync')
+      expect(useZoomStore.getState().isZoomInteracting).toBe(false)
+      expect(useZoomStore.getState().contentPixelsPerSecond).toBe(100)
+
+      useCompositionNavigationStore.getState().switchToSequence(null)
+      expect(useZoomStore.getState().isZoomInteracting).toBe(false)
+      expect(useZoomStore.getState().contentPixelsPerSecond).toBe(150)
+    })
+
+    it('requests a visibility refresh only when zoom settles back at the same bridged scale with changed visibility', () => {
+      const viewport = { scrollLeft: 0, scrollTop: 0, viewportWidth: 890, viewportHeight: 200 }
+      const hidden = { isVisible: false, visibleStartRatio: 0, visibleEndRatio: 1 }
+      const visible = { isVisible: true, visibleStartRatio: 0, visibleEndRatio: 1 }
+
+      // Same-scale settle while clip became visible -> MUST refresh
+      expect(
+        needsClipVisibilityRefreshAfterZoomSettle({
+          previousIsZoomInteracting: true,
+          isZoomInteracting: false,
+          contentPixelsPerSecond: 100,
+          geometryPixelsPerSecond: 100,
+          viewport,
+          clipLeftPx: 0,
+          clipWidthPx: 300,
+          committed: hidden,
+        }),
+      ).toBe(true)
+
+      // Zoom start (false -> true) -> NO refresh (0 fan-out)
+      expect(
+        needsClipVisibilityRefreshAfterZoomSettle({
+          previousIsZoomInteracting: false,
+          isZoomInteracting: true,
+          contentPixelsPerSecond: 100,
+          geometryPixelsPerSecond: 100,
+          viewport,
+          clipLeftPx: 0,
+          clipWidthPx: 300,
+          committed: hidden,
+        }),
+      ).toBe(false)
+
+      // Different scale settle -> NO refresh (provider's startTransition drives it)
+      expect(
+        needsClipVisibilityRefreshAfterZoomSettle({
+          previousIsZoomInteracting: true,
+          isZoomInteracting: false,
+          contentPixelsPerSecond: 150,
+          geometryPixelsPerSecond: 100,
+          viewport,
+          clipLeftPx: 0,
+          clipWidthPx: 300,
+          committed: hidden,
+        }),
+      ).toBe(false)
+
+      // Same-scale settle with unchanged visibility -> NO refresh
+      expect(
+        needsClipVisibilityRefreshAfterZoomSettle({
+          previousIsZoomInteracting: true,
+          isZoomInteracting: false,
+          contentPixelsPerSecond: 100,
+          geometryPixelsPerSecond: 100,
+          viewport,
+          clipLeftPx: 0,
+          clipWidthPx: 300,
+          committed: visible,
+        }),
+      ).toBe(false)
     })
   })
 })

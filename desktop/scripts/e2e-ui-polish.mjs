@@ -13,6 +13,9 @@
 //      Shift+click multi-select without moving playhead, Copy/Paste grade toasts, trimmed filmstrip start tile non-black
 //  10. #3 Save from inside blue nested composition -> project cover rendered from root timeline (warm/bright, not blue)
 //  11. #26b Live timing check opening example-look-no-hands -> Motion -> Terminal
+//  12. Left sidebar tab round-trip (Effects -> Text -> Media keeps Import label visible, Effects presets & thumbnails painted)
+//  13. Inline Marker editor keeps Canvas visible, closes on Escape, reopens on re-select
+//  14. Settings auto-save interval single-line & Export dialog delivery preset invalidation + unclipped OpenEXR wrap
 // Usage: node desktop/scripts/e2e-ui-polish.mjs [--out-dir <dir>]
 import { execFileSync } from 'node:child_process'
 import { parseArgs, seedSimpleWorkspace } from './e2e-cdp-utils.mjs'
@@ -23,7 +26,6 @@ import zlib from 'node:zlib'
 import {
   assertBuiltArtifacts,
   openProjectFromDashboard,
-  runtimeEnv,
   sleep,
   waitFor,
   waitForEditorReady,
@@ -147,7 +149,7 @@ function generateBlackLeaderClip(outMp4) {
       '+faststart',
       outMp4,
     ],
-    { env: runtimeEnv(process.env), stdio: 'pipe' },
+    { stdio: 'pipe' },
   )
 }
 
@@ -387,6 +389,14 @@ function seedWorkspace(workspaceDir, fixtureDir) {
           timing: 'linear',
         },
       ],
+      markers: [
+        {
+          id: 'mk-1',
+          frame: 30,
+          label: 'Intro Beat',
+          color: '#3B82F6',
+        },
+      ],
       keyframes: [],
       // Deliberately unsorted in JSON to test #15 natural numeric sort:
       // Expected display order: Alpha Nested -> Comp 2 -> Comp 10
@@ -606,12 +616,50 @@ async function runMainPolishChecks(outDir, scratchDir) {
     report.checks.investigation26a = { initialPaint, transitionThumbCheck }
     report.screenshots.transitionsTab26a = path.join(outDir, '02b-transitions-tab-26a.png')
 
-    // Switch back to Media tab
-    await cdp.evalValue(`(() => {
-      const btn = [...document.querySelectorAll('button, [role="tab"]')].find((b) => /^media$/i.test((b.textContent || '').trim()) || /^media$/i.test(b.getAttribute('aria-label') || ''))
-      btn?.click()
-    })()`)
-    await sleep(300)
+    // ------------------------------------------------------------------
+    // 2c. Left sidebar tab round-trip (Effects -> Text -> Media)
+    //     Verify built-in presets, painted GPU effect thumbnails, and
+    //     Media toolbar Import label NOT stuck in icon-only compact mode.
+    // ------------------------------------------------------------------
+    await clickTestId(cdp, 'sidebar-tab-effects')
+    const effectsTabCheck = await waitFor(
+      'Effects tab presets and painted GPU thumbnails',
+      () =>
+        cdp.evalValue(`(() => {
+          const text = document.body.textContent || ''
+          const hasPresets = /Cold/i.test(text) && /Warm/i.test(text) && /Dramatic/i.test(text)
+          const thumbs = [...document.querySelectorAll('canvas, img')].filter((el) => {
+            const r = el.getBoundingClientRect()
+            if (!(r.left < 360 && r.width >= 40 && r.height >= 20)) return false
+            return el.tagName === 'IMG' ? (el.complete && el.naturalWidth > 0) : (el.width > 0 && el.height > 0)
+          })
+          return hasPresets && thumbs.length >= 6
+            ? { hasPresets, paintedThumbCount: thumbs.length }
+            : null
+        })()`),
+      15000,
+    )
+    await clickTestId(cdp, 'sidebar-tab-text')
+    await waitFor('Text tab Add Text action', () =>
+      cdp.evalValue(`[...document.querySelectorAll('button')].some((b) => /add text/i.test(b.textContent || ''))`),
+    )
+    await clickTestId(cdp, 'sidebar-tab-media')
+    const mediaToolbarRecovery = await waitFor('Media toolbar Import label visible after tab round-trip', () =>
+      cdp.evalValue(`(() => {
+        const span = [...document.querySelectorAll('button span')].find((s) => /^Import$/i.test((s.textContent || '').trim()))
+        if (!span) return null
+        const style = getComputedStyle(span)
+        const r = span.getBoundingClientRect()
+        if (style.display === 'none' || r.width <= 12) return null
+        return { display: style.display, width: Number(r.width.toFixed(1)), height: Number(r.height.toFixed(1)) }
+      })()`),
+    )
+    assert(
+      mediaToolbarRecovery.display !== 'none' && mediaToolbarRecovery.width > 12,
+      'Media toolbar Import label must recover and stay visible after switching sidebar tabs',
+      mediaToolbarRecovery,
+    )
+    report.checks.sidebarTabRoundTrip = { passed: true, effectsTabCheck, mediaToolbarRecovery }
 
     // ------------------------------------------------------------------
     // 3. #2 PNG image thumbnail renders (lazy generation via Rust extract_thumbnail)
@@ -700,6 +748,149 @@ async function runMainPolishChecks(outDir, scratchDir) {
     await me.escape()
     await sleep(200)
     report.checks.toolsMenuImports = { passed: true, toolsMenuItems, exportMenuCheck }
+
+    // ------------------------------------------------------------------
+    // 5b. Inline Marker Editor UX: stays inline with Canvas, Esc closes, re-select reopens
+    // ------------------------------------------------------------------
+    const markerOpenCheck = await waitFor('seeded Intro Beat marker row visible', () =>
+      cdp.evalValue(`(() => {
+        const row = [...document.querySelectorAll('button')].find((b) => /Intro Beat/.test(b.textContent || ''))
+        if (!row) return null
+        row.scrollIntoView({ block: 'center' })
+        const r = row.getBoundingClientRect()
+        return r.width > 0 ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : null
+      })()`),
+    )
+    await cdp.click(markerOpenCheck.x, markerOpenCheck.y)
+    const inlineOpenState = await waitFor('inline marker editor visible alongside Canvas', () =>
+      cdp.evalValue(`(() => {
+        const editor = document.querySelector('[data-testid="inline-marker-editor"]')
+        const canvasBg = document.querySelector('[data-testid="project-background"]')
+        if (!editor) return null
+        const er = editor.getBoundingClientRect()
+        const cr = canvasBg?.getBoundingClientRect()
+        return {
+          editorHeight: Number(er.height.toFixed(1)),
+          canvasStillVisible: Boolean(cr && cr.width > 0 && cr.height > 0),
+        }
+      })()`),
+    )
+    assert(
+      inlineOpenState.canvasStillVisible && inlineOpenState.editorHeight > 80,
+      'Inline marker editor must expand inside Markers without hiding Canvas',
+      inlineOpenState,
+    )
+    await cdp.evalValue(`document.querySelector('[data-testid="inline-marker-close"]')?.focus()`)
+    await me.escape()
+    await waitFor('inline marker editor closed on Escape', () =>
+      cdp.evalValue(`!document.querySelector('[data-testid="inline-marker-editor"]')`),
+    )
+    // Re-query row rect after scrollIntoView and click again to verify it reopens cleanly
+    const markerReopenRect = await waitFor('Intro Beat marker row rect for re-select', () =>
+      cdp.evalValue(`(() => {
+        const row = [...document.querySelectorAll('button')].find((b) => /Intro Beat/.test(b.textContent || ''))
+        if (!row) return null
+        row.scrollIntoView({ block: 'center' })
+        const r = row.getBoundingClientRect()
+        return r.width > 0 ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : null
+      })()`),
+    )
+    await cdp.click(markerReopenRect.x, markerReopenRect.y)
+    await waitFor('inline marker editor reopened on re-select', () =>
+      cdp.evalValue(`Boolean(document.querySelector('[data-testid="inline-marker-editor"]'))`),
+    )
+    await clickTestId(cdp, 'inline-marker-close')
+    await waitFor('inline marker editor closed on close button', () =>
+      cdp.evalValue(`!document.querySelector('[data-testid="inline-marker-editor"]')`),
+    )
+    report.checks.inlineMarkerEditor = { passed: true, ...inlineOpenState }
+
+    // ------------------------------------------------------------------
+    // 5c. Settings auto-save interval single-line & Export delivery preset invalidation
+    // ------------------------------------------------------------------
+    await cdp.evalValue(`document.querySelector('button[aria-label="Settings"]')?.click()`)
+    const autoSaveCheck = await waitFor('Settings dialog auto-save interval readout', () =>
+      cdp.evalValue(`(() => {
+        const dialog = document.querySelector('[role="dialog"]')
+        if (!dialog) return null
+        const span = [...dialog.querySelectorAll('span')].find((s) => /^\\d+\\s*m(?:in)?$/i.test((s.textContent || '').trim()))
+        if (!span) return null
+        const r = span.getBoundingClientRect()
+        return { text: span.textContent.trim(), height: Number(r.height.toFixed(1)), width: Number(r.width.toFixed(1)), whiteSpace: getComputedStyle(span).whiteSpace }
+      })()`),
+    )
+    assert(
+      autoSaveCheck.height > 0 && autoSaveCheck.height <= 24 && autoSaveCheck.whiteSpace === 'nowrap',
+      'Auto-save interval readout in Settings must stay on a single line',
+      autoSaveCheck,
+    )
+    await me.escape()
+    await waitFor('Settings dialog closed', () => cdp.evalValue(`!document.querySelector('[role="dialog"]')`))
+
+    await clickTestId(cdp, 'toolbar-export-menu')
+    await waitFor('Export Video menu item', () =>
+      cdp.evalValue(`(() => {
+        const item = [...document.querySelectorAll('[role="menuitem"]')].find((el) => /export video/i.test(el.textContent || ''))
+        if (!item) return null
+        item.click()
+        return true
+      })()`),
+    )
+    const presetBeforeChange = await waitFor('Export preset grid with OpenEXR/delivery preset', () =>
+      cdp.evalValue(`(() => {
+        const grid = document.querySelector('[data-testid="export-preset-grid"]')
+        if (!grid) return null
+        const buttons = [...grid.querySelectorAll('button')]
+        const exrBtn = buttons.find((b) => /OpenEXR/i.test(b.textContent || ''))
+        const target = exrBtn || buttons.find((b) => /ProRes/i.test(b.textContent || ''))
+        if (!target) return null
+        const exrWrapOk = buttons
+          .filter((b) => /OpenEXR/i.test(b.textContent || ''))
+          .every((b) => b.scrollWidth <= b.clientWidth + 2)
+        target.click()
+        return { selectedLabel: (target.textContent || '').trim(), exrWrapOk }
+      })()`),
+    )
+    assert(presetBeforeChange.exrWrapOk, 'OpenEXR preset labels must wrap cleanly without horizontal clipping', presetBeforeChange)
+    await waitFor('Delivery preset highlighted as aria-pressed', () =>
+      cdp.evalValue(`Boolean(document.querySelector('[data-testid="export-preset-grid"] button[aria-pressed="true"]'))`),
+    )
+    // Manually switch container to MP4 via real CDP clicks -> must invalidate the MOV-based delivery preset
+    const containerTriggerRect = await waitFor('Export container select trigger rect', () =>
+      cdp.evalValue(`(() => {
+        const el = document.getElementById('container')
+        if (!el) return null
+        el.scrollIntoView({ block: 'center' })
+        const r = el.getBoundingClientRect()
+        return r.width > 0 ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : null
+      })()`),
+    )
+    await cdp.click(containerTriggerRect.x, containerTriggerRect.y)
+    const mp4OptRect = await waitFor('MP4 container option visible', () =>
+      cdp.evalValue(`(() => {
+        const opt = [...document.querySelectorAll('[role="option"]')].find((el) => /^MP4$/i.test((el.textContent || '').trim()))
+        if (!opt) return null
+        const r = opt.getBoundingClientRect()
+        return r.width > 0 ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : null
+      })()`),
+    )
+    await cdp.click(mp4OptRect.x, mp4OptRect.y)
+    const presetAfterManualChange = await waitFor('Delivery preset cleared after manual container change', () =>
+      cdp.evalValue(`(() => {
+        const grid = document.querySelector('[data-testid="export-preset-grid"]')
+        if (!grid) return null
+        const pressed = [...grid.querySelectorAll('button[aria-pressed="true"]')].map((b) => (b.textContent || '').trim())
+        return pressed.length === 0 ? { pressedCount: 0 } : null
+      })()`),
+    )
+    await me.escape()
+    await waitFor('Export dialog closed', () => cdp.evalValue(`!document.querySelector('[data-testid="export-preset-grid"]')`))
+    report.checks.settingsAndExportPolish = {
+      passed: true,
+      autoSaveCheck,
+      presetBeforeChange,
+      presetAfterManualChange,
+    }
 
     // ------------------------------------------------------------------
     // 6. #16 Null layer hides Size, Fit, Blend Mode, Corner Pin

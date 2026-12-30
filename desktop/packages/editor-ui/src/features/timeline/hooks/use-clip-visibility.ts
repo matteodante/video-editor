@@ -1,4 +1,12 @@
-import { useCallback, useLayoutEffect, useRef, useSyncExternalStore } from 'react'
+import {
+  startTransition,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import { useTimelineViewportStore } from '../stores/timeline-viewport-store'
 import { useZoomStore } from '../stores/zoom-store'
@@ -19,6 +27,35 @@ export interface ClipVisibilityState {
   visibleEndRatio: number
 }
 
+function visibilityMatches(
+  previous: ClipVisibilityState,
+  next: ClipVisibilityState,
+): boolean {
+  return (
+    previous.isVisible === next.isVisible &&
+    Math.abs(previous.visibleStartRatio - next.visibleStartRatio) < RATIO_EPSILON &&
+    Math.abs(previous.visibleEndRatio - next.visibleEndRatio) < RATIO_EPSILON
+  )
+}
+
+export function needsClipVisibilityRefreshAfterZoomSettle(params: {
+  previousIsZoomInteracting: boolean
+  isZoomInteracting: boolean
+  contentPixelsPerSecond: number
+  geometryPixelsPerSecond: number
+  viewport: TimelineViewportSnapshot
+  clipLeftPx: number
+  clipWidthPx: number
+  committed: ClipVisibilityState
+}): boolean {
+  if (!params.previousIsZoomInteracting || params.isZoomInteracting) return false
+  if (Math.abs(params.geometryPixelsPerSecond - params.contentPixelsPerSecond) >= 0.001) {
+    return false
+  }
+  const next = computeVisibility(params.viewport, params.clipLeftPx, params.clipWidthPx)
+  return !visibilityMatches(params.committed, next)
+}
+
 export function useClipVisibility(
   clipLeftPx: number,
   clipWidthPx: number,
@@ -27,12 +64,54 @@ export function useClipVisibility(
   const committedVisibilityRef = useRef<ClipVisibilityState>(
     computeVisibility(useTimelineViewportStore.getState(), clipLeftPx, clipWidthPx),
   )
+  const [, setZoomSettleRevision] = useState(0)
 
   useSyncExternalStore(
     geometryPixelsPerSecond === undefined ? subscribeToZoom : subscribeToNothing,
     geometryPixelsPerSecond === undefined ? getStandaloneZoomSnapshot : getNullZoomSnapshot,
     geometryPixelsPerSecond === undefined ? getStandaloneZoomSnapshot : getNullZoomSnapshot,
   )
+
+  useEffect(() => {
+    if (geometryPixelsPerSecond === undefined) return
+    const checkSettle = (
+      state: ReturnType<typeof useZoomStore.getState>,
+      previousState: ReturnType<typeof useZoomStore.getState>,
+    ) => {
+      if (
+        needsClipVisibilityRefreshAfterZoomSettle({
+          previousIsZoomInteracting: previousState.isZoomInteracting,
+          isZoomInteracting: state.isZoomInteracting,
+          contentPixelsPerSecond: state.contentPixelsPerSecond,
+          geometryPixelsPerSecond,
+          viewport: useTimelineViewportStore.getState(),
+          clipLeftPx,
+          clipWidthPx,
+          committed: committedVisibilityRef.current,
+        })
+      ) {
+        startTransition(() => setZoomSettleRevision((n) => n + 1))
+      }
+    }
+    const unsubscribe = useZoomStore.subscribe(checkSettle)
+    // Catch a same-scale settle that already completed between render and commit.
+    const current = useZoomStore.getState()
+    if (
+      needsClipVisibilityRefreshAfterZoomSettle({
+        previousIsZoomInteracting: true,
+        isZoomInteracting: current.isZoomInteracting,
+        contentPixelsPerSecond: current.contentPixelsPerSecond,
+        geometryPixelsPerSecond,
+        viewport: useTimelineViewportStore.getState(),
+        clipLeftPx,
+        clipWidthPx,
+        committed: committedVisibilityRef.current,
+      })
+    ) {
+      startTransition(() => setZoomSettleRevision((n) => n + 1))
+    }
+    return unsubscribe
+  }, [clipLeftPx, clipWidthPx, geometryPixelsPerSecond])
 
   const visibility = useTimelineViewportStore(
     useShallow(
@@ -49,11 +128,7 @@ export function useClipVisibility(
 
           const next = computeVisibility(viewport, clipLeftPx, clipWidthPx)
           const previous = committedVisibilityRef.current
-          if (
-            previous.isVisible === next.isVisible &&
-            Math.abs(previous.visibleStartRatio - next.visibleStartRatio) < RATIO_EPSILON &&
-            Math.abs(previous.visibleEndRatio - next.visibleEndRatio) < RATIO_EPSILON
-          ) {
+          if (visibilityMatches(previous, next)) {
             return previous
           }
 

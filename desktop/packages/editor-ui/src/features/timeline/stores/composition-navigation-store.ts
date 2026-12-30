@@ -98,12 +98,12 @@ function captureSequenceView(): SequenceViewState {
 
 function applySequenceView(view: SequenceViewState | undefined): void {
   if (view) {
-    useZoomStore.getState().setZoomLevel(view.zoomLevel)
+    useZoomStore.getState().setZoomLevelSynchronized(view.zoomLevel)
     useTimelineSettingsStore.getState().setScrollPosition(view.scrollPosition)
     usePlaybackStore.getState().setCurrentFrame(view.currentFrame)
     useSelectionStore.getState().selectItems(view.selectedItemIds)
   } else {
-    useZoomStore.getState().setZoomLevel(1)
+    useZoomStore.getState().setZoomLevelSynchronized(1)
     useTimelineSettingsStore.getState().setScrollPosition(0)
   }
 }

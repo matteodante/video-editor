@@ -300,9 +300,9 @@ function commitPreparedTimelineHydration(prepared: PreparedTimelineHydration): v
       )
 
     if (t.zoomLevel !== undefined) {
-      useZoomStore.getState().setZoomLevel(t.zoomLevel)
+      useZoomStore.getState().setZoomLevelSynchronized(t.zoomLevel)
     } else {
-      useZoomStore.getState().setZoomLevel(1)
+      useZoomStore.getState().setZoomLevelSynchronized(1)
     }
     if (t.currentFrame !== undefined) {
       usePlaybackStore.getState().setCurrentFrame(t.currentFrame)
@@ -325,7 +325,7 @@ function commitPreparedTimelineHydration(prepared: PreparedTimelineHydration): v
     useTimelineSettingsStore.getState().setRootCameras([])
     useTimelineSettingsStore.getState().setRootLights([])
     useTimelineSettingsStore.getState().setRootScene3d(null)
-    useZoomStore.getState().setZoomLevel(1)
+    useZoomStore.getState().setZoomLevelSynchronized(1)
     usePlaybackStore.getState().setCurrentFrame(0)
     usePlaybackStore.getState().setBusAudioEq(undefined)
   }
@@ -681,7 +681,7 @@ export async function reloadTimelineFromExternalProject(
       }
     }
 
-    useZoomStore.getState().setZoomLevel(prevZoom)
+    useZoomStore.getState().setZoomLevelSynchronized(prevZoom)
     useTimelineSettingsStore.getState().setScrollPosition(prevScroll)
 
     const activeCompId = useCompositionNavigationStore.getState().activeCompositionId
