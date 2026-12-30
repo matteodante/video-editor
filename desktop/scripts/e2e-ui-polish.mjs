@@ -555,7 +555,7 @@ async function runMainPolishChecks(outDir, scratchDir) {
     assert(/3840×2160/.test(templateOrder[1]), 'Second template must be 4K UHD (3840x2160)', templateOrder)
     report.screenshots.newProject4k = await saveFullScreenshot(cdp, path.join(outDir, '01-new-project-4k.png'))
     report.checks.template4k = { passed: true, firstTwo: templateOrder.slice(0, 2) }
-    await clickButtonByText(cdp, '^cancel$', 'Cancel New Project')
+    await cdp.clickSelector('form a[href$="/projects"]', 'Cancel New Project')
     await sleep(250)
 
     // ------------------------------------------------------------------
