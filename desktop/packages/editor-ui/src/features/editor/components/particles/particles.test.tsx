@@ -71,6 +71,11 @@ describe('ParticleEmitterInspector', () => {
       <ParticleEmitterInspector config={PARTICLE_PRESETS.dust} onChange={() => {}} />,
     )
     expect(dustHtml).toContain('data-testid="particle-sphere-radius-row"')
+    const controls = [...dustHtml.matchAll(/data-testid="(particle-[^"]+)-slider"/g)]
+    expect(controls).toHaveLength(10)
+    for (const [, id] of controls) {
+      expect(dustHtml).toContain(`data-testid="${id}-value"`)
+    }
 
     const smokeHtml = renderToStaticMarkup(
       <ParticleEmitterInspector config={PARTICLE_PRESETS.smoke} onChange={() => {}} />,

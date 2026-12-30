@@ -7,6 +7,7 @@ import type { AnimatableProperty } from '@/types/keyframe'
 import { usePlaybackStore } from '@/shared/state/playback'
 import { PropertySection } from '../components'
 import {
+  serializeItemPatchesForSession,
   useCompositionNavigationStore,
   useKeyframesStore,
   useSessionStore,
@@ -14,10 +15,13 @@ import {
 import { useSentValue } from '../../../hooks/use-sent-value'
 import { KeyframeToggle } from '@/features/editor/deps/keyframes'
 import { compositionHas3d } from './composition-3d'
-import { dispatchItemFieldPatch, resolveLatestItemRecord } from './item-patch'
+import { applySceneCommand } from '../../scene3d/scene-number'
+import { resolveLatestItemRecord } from './item-patch'
 import {
   Scene3DInspector,
-  commitTransform3d,
+  transform3dEdit,
+  showSceneEdit,
+  storeSceneEdit,
   rotationZProperty,
   transform3dAtPlayhead,
   useIsLayoutOutdated,
@@ -223,23 +227,25 @@ export const Scene3DSection = memo(function Scene3DSection({ items }: Scene3DSec
     [lastCommittedDoc, shownCompositionId],
   )
 
+  const frame = usePlaybackStore((s) => s.currentFrame)
   const handleLayerTransformChange = useCallback(
-    (next: Transform3DState) => {
+    (next: Transform3DState, preview = false) => {
       if (!primary) return
-      const shown =
-        useScene3DViewportStore.getState().layerTransformsByItemId[primary.id] ??
-        hydratedLayerTransform
-      setLayerTransform(primary.id, next)
-      commitTransform3d({
+      // The inspector receives its own live layout while dragging. Compare with the
+      // transform at pointer-down, not with that already-previewed layout.
+      const edit = transform3dEdit({
         item: primary,
         record: latestItemRecord,
-        shown,
+        shown: layerTransform,
         next,
-        frame: usePlaybackStore.getState().currentFrame,
+        frame,
         compositionId: compositionIdOpt,
       })
+      if (preview) return showSceneEdit(edit, activeCompositionId)
+      setLayerTransform(primary.id, next)
+      storeSceneEdit(edit)
     },
-    [compositionIdOpt, hydratedLayerTransform, latestItemRecord, primary, setLayerTransform],
+    [activeCompositionId, compositionIdOpt, frame, layerTransform, latestItemRecord, primary, setLayerTransform],
   )
 
   const itemLanes = useKeyframesStore((state) => state.keyframesByItemId[itemId]?.properties)
@@ -251,7 +257,7 @@ export const Scene3DSection = memo(function Scene3DSection({ items }: Scene3DSec
   )
 
   const handleExtrusionChange = useCallback(
-    (next: ExtrusionSettingsState | null) => {
+    (next: ExtrusionSettingsState | null, preview = false) => {
       if (!primary) return
       const cmd: EditorCommand = {
         op: 'setExtrusion',
@@ -285,15 +291,15 @@ export const Scene3DSection = memo(function Scene3DSection({ items }: Scene3DSec
             }
           : null,
       }
-      sendExtrusion(next, () =>
-        useSessionStore.getState().dispatchCommand(cmd, { type: 'SET_EXTRUSION' }),
-      )
+      applySceneCommand(cmd, activeCompositionId, preview, () => {
+        sendExtrusion(next, () => useSessionStore.getState().dispatchCommand(cmd, { type: 'SET_EXTRUSION' }))
+      })
     },
-    [compositionIdOpt, primary, sendExtrusion],
+    [activeCompositionId, compositionIdOpt, primary, sendExtrusion],
   )
 
   const handleLayerMaterialChange = useCallback(
-    (next: LayerMaterial3DState | null) => {
+    (next: LayerMaterial3DState | null, preview = false) => {
       if (!primary || !canEditLayerMaterial) return
       const cmd: EditorCommand = {
         op: 'setMaterial3d',
@@ -311,28 +317,30 @@ export const Scene3DSection = memo(function Scene3DSection({ items }: Scene3DSec
             }
           : null,
       }
-      sendLayerMaterial(next, () =>
-        useSessionStore.getState().dispatchCommand(cmd, { type: 'SET_MATERIAL_3D' }),
-      )
+      applySceneCommand(cmd, activeCompositionId, preview, () => {
+        sendLayerMaterial(next, () => useSessionStore.getState().dispatchCommand(cmd, { type: 'SET_MATERIAL_3D' }))
+      })
     },
-    [canEditLayerMaterial, compositionIdOpt, primary, sendLayerMaterial],
+    [activeCompositionId, canEditLayerMaterial, compositionIdOpt, primary, sendLayerMaterial],
   )
 
   const handleGltfChange = useCallback(
-    (next: GltfModelState) => {
+    (next: GltfModelState, preview = false) => {
       if (!primary) return
       const patch = buildGltfFlatFieldPatch(next, gltfModel)
-      if (Object.keys(patch).length === 0) return
-      sendGltfModel(next, () =>
-        dispatchItemFieldPatch(
-          primary.id,
-          patch,
-          { type: 'UPDATE_GLTF_MATERIAL', payload: { itemId: primary.id } },
-          primary,
-        ),
-      )
+      const cmd: EditorCommand | null = Object.keys(patch).length === 0 ? null : {
+        op: 'patchItems',
+        ...(compositionIdOpt ? { composition_id: compositionIdOpt } : {}),
+        patches_json: serializeItemPatchesForSession([{ ...patch, id: primary.id }]),
+        repair_transitions: false,
+      }
+      applySceneCommand(cmd, activeCompositionId, preview, (command) => {
+        sendGltfModel(next, () => useSessionStore.getState().dispatchCommand(command, {
+          type: 'UPDATE_GLTF_MATERIAL', payload: { itemId: primary.id },
+        }))
+      })
     },
-    [gltfModel, primary, sendGltfModel],
+    [activeCompositionId, compositionIdOpt, gltfModel, primary, sendGltfModel],
   )
 
   if (!primary) return null

@@ -19,7 +19,18 @@
       "rotate": "Pivoter",
       "scale": "Échelle"
     },
+    "drag": {
+      "look": "Faites glisser dans l’aperçu pour tourner la caméra",
+      "orbit": "Faites glisser dans l’aperçu pour tourner autour du sujet",
+      "pan": "Faites glisser dans l’aperçu pour déplacer l’image",
+      "dolly": "Dans l’aperçu, glissez vers le haut pour avancer, vers le bas pour reculer",
+      "roll": "Dans l’aperçu, glissez horizontalement pour incliner l’horizon",
+      "translate": "Faites glisser une flèche colorée pour déplacer le long de son axe",
+      "rotate": "Faites glisser un anneau coloré pour tourner autour de son axe",
+      "scale": "Faites glisser un carré coloré pour redimensionner sur son axe"
+    },
     "cameraNav": {
+      "look": "Tourner la caméra",
       "orbit": "Orbite",
       "pan": "Panoramique",
       "dolly": "Travelling",

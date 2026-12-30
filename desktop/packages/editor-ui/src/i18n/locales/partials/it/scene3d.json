@@ -19,7 +19,18 @@
       "rotate": "Ruota",
       "scale": "Scala"
     },
+    "drag": {
+      "look": "Trascina sull’anteprima per ruotare la videocamera",
+      "orbit": "Trascina sull’anteprima per girare intorno al soggetto",
+      "pan": "Trascina sull’anteprima per spostare l’immagine",
+      "dolly": "Trascina sull’anteprima in su per avvicinarti, in giù per allontanarti",
+      "roll": "Trascina a destra o sinistra sull’anteprima per inclinare l’orizzonte",
+      "translate": "Trascina una freccia colorata per spostare lungo l’asse",
+      "rotate": "Trascina un anello colorato per ruotare attorno al suo asse",
+      "scale": "Trascina un quadratino colorato per ridimensionare lungo l’asse"
+    },
     "cameraNav": {
+      "look": "Ruota videocamera",
       "orbit": "Orbita",
       "pan": "Panoramica",
       "dolly": "Carrellata",

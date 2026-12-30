@@ -1,4 +1,4 @@
-import { memo, useState } from 'react'
+import { memo, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   AlertTriangle,
@@ -22,10 +22,11 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
-import { ScrollArea } from '@/components/ui/scroll-area'
-import { Slider } from '@/components/ui/slider'
 import { cn } from '@/shared/ui/cn'
+import { getHostBridge } from '@/studio/desktop/bridge'
+import { MixerParamSlider } from '../mixer-param-slider'
 import {
+  buildSetAudioPluginParamCommand,
   formatPdcLatencyMs,
   moveSlotInOrder,
   totalActiveStripLatency,
@@ -42,7 +43,6 @@ export interface PluginInsertRackProps {
   readonly onRemovePlugin: (stripId: string, slotId: string) => void
   readonly onToggleBypass: (stripId: string, slotId: string, bypassed: boolean) => void
   readonly onReorderPlugins: (stripId: string, order: string[]) => void
-  readonly onChangeParam: (stripId: string, slotId: string, paramId: number, value: number) => void
   readonly onToggleGui: (stripId: string, slot: AudioPluginSlotView) => void
   readonly onReloadSlot: (stripId: string, slotId: string) => void
   readonly onOpenScanner: () => void
@@ -62,7 +62,6 @@ export const PluginInsertRack = memo(function PluginInsertRack({
   onRemovePlugin,
   onToggleBypass,
   onReorderPlugins,
-  onChangeParam,
   onToggleGui,
   onReloadSlot,
   onOpenScanner,
@@ -174,7 +173,7 @@ export const PluginInsertRack = memo(function PluginInsertRack({
             </div>
           </div>
 
-          <ScrollArea className="max-h-[380px] pr-1">
+          <div className="max-h-[min(380px,calc(var(--radix-popover-content-available-height)-72px))] overflow-y-auto pr-1">
             {slots.length === 0 ? (
               <p className="py-5 text-center text-[11px] text-muted-foreground">
                 {t('audioPlugins.rack.emptyStrip')}
@@ -184,7 +183,6 @@ export const PluginInsertRack = memo(function PluginInsertRack({
                 {slots.map((slot, idx) => {
                   const isCrashed = slot.runtimeState?.state === 'crashed'
                   const isExpanded = expandedSlotId === slot.id
-                  const params = slot.paramDescriptors ?? []
 
                   return (
                     <div
@@ -308,39 +306,7 @@ export const PluginInsertRack = memo(function PluginInsertRack({
                               })}
                             </span>
                           </div>
-                          {params.length === 0 ? (
-                            <p className="text-[10px] text-muted-foreground">
-                              {t('audioPlugins.rack.noParameters')}
-                            </p>
-                          ) : (
-                            params.map((param) => {
-                              const current = slot.parameters[param.id] ?? param.defaultValue
-                              const step = Math.max((param.max - param.min) / 100, 0.01)
-                              return (
-                                <div key={param.id} className="flex flex-col gap-0.5">
-                                  <div className="flex items-center justify-between text-[10px]">
-                                    <span className="truncate text-foreground/90">{param.name}</span>
-                                    <span className="font-mono tabular-nums text-muted-foreground">
-                                      {current.toFixed(2)}
-                                      {param.unit ? ` ${param.unit}` : ''}
-                                    </span>
-                                  </div>
-                                  <Slider
-                                    min={param.min}
-                                    max={param.max}
-                                    step={step}
-                                    value={[current]}
-                                    aria-label={param.name}
-                                    onValueChange={([nextVal]) => {
-                                      if (nextVal !== undefined) {
-                                        onChangeParam(stripId, slot.id, param.id, nextVal)
-                                      }
-                                    }}
-                                  />
-                                </div>
-                              )
-                            })
-                          )}
+                          <PluginParameters key={slot.pluginId} stripId={stripId} slot={slot} />
                         </div>
                       )}
                     </div>
@@ -348,7 +314,7 @@ export const PluginInsertRack = memo(function PluginInsertRack({
                 })}
               </div>
             )}
-          </ScrollArea>
+          </div>
         </PopoverContent>
       </Popover>
 
@@ -367,3 +333,50 @@ export const PluginInsertRack = memo(function PluginInsertRack({
     </div>
   )
 })
+
+function PluginParameters({ stripId, slot }: { stripId: string; slot: AudioPluginSlotView }) {
+  const { t } = useTranslation()
+  const [builtInParams, setBuiltInParams] = useState<AudioPluginSlotView['paramDescriptors']>()
+  const { format, pluginId, paramDescriptors } = slot
+  useEffect(() => {
+    // Built-in inserts have no on-disk bundle or scan entry. Ask the worker only for its
+    // own descriptors, never probe a library path read from a project.
+    if (format !== 'builtinTest' || paramDescriptors?.length) return
+    let active = true
+    void getHostBridge()?.audioPlugins?.probe('', { format: 'builtinTest', outOfProcess: true })
+      .then((plugins) => {
+        if (!active) return
+        const descriptor = plugins.find((plugin) => plugin.id === pluginId)
+        setBuiltInParams(descriptor?.parameters.filter((param) => param.automatable))
+      })
+      .catch(() => {
+        if (active) setBuiltInParams(undefined)
+      })
+    return () => { active = false }
+  }, [format, pluginId, paramDescriptors])
+
+  const params = paramDescriptors?.length
+    ? paramDescriptors
+    : format === 'builtinTest'
+      ? builtInParams?.filter((param) => slot.parameters[param.id] !== undefined)
+      : undefined
+  if (!params?.length) {
+    return <p className="text-[10px] text-muted-foreground">{t('audioPlugins.rack.noParameters')}</p>
+  }
+  return params.map((param) => (
+    <MixerParamSlider
+      key={param.id}
+      label={param.name}
+      min={param.min}
+      max={param.max}
+      step={Math.max((param.max - param.min) / 100, 0.01)}
+      typedStep={0.01}
+      value={slot.parameters[param.id] ?? param.defaultValue}
+      format={(v) => `${v.toFixed(2)}${param.unit ? ' ' + param.unit : ''}`}
+      edit={(value) => ({
+        command: buildSetAudioPluginParamCommand(stripId, slot.id, param.id, value),
+        label: 'SET_AUDIO_PLUGIN_PARAM',
+      })}
+    />
+  ))
+}

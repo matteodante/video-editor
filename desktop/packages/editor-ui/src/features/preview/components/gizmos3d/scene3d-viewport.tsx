@@ -196,7 +196,11 @@ export function Scene3dViewport({ playerSize, projectSize, isCanvasTaken }: Scen
       : 'ready'
   const canUseTool = isCameraView
     ? camera === 'ready'
-    : viewTool !== 'roll' && !(viewTool === 'orbit' && isFlatView(viewPreset))
+    : viewTool !== 'roll' && viewTool !== 'look' && !(viewTool === 'orbit' && isFlatView(viewPreset))
+  // A camera seen through its own lens has no on-screen handle. Offer direct steering instead.
+  const selectedObject = !isCameraView && selectedSceneObject && !lockedIds.has(selectedSceneObject.id)
+    ? selectedSceneObject.kind
+    : null
   const showBar = showsSceneBar({
     hasScene,
     isBusy,
@@ -204,10 +208,11 @@ export function Scene3dViewport({ playerSize, projectSize, isCanvasTaken }: Scen
     hasFlatSelection: selectedItems.some(({ id }) => !isLayer3d(recordOf(id))),
   })
 
+  const activeTool = showBar && canUseTool ? viewTool : null
   return (
     <>
       <SteerSurface
-        tool={showBar && canUseTool ? viewTool : null}
+        tool={activeTool}
         viewPreset={viewPreset}
         compositionId={compositionId}
         canvasWidth={projectSize.width}
@@ -228,8 +233,10 @@ export function Scene3dViewport({ playerSize, projectSize, isCanvasTaken }: Scen
           <CameraViewSwitcher
             viewPreset={viewPreset}
             gizmoMode={gizmoMode}
-            viewTool={viewTool}
-            selected={isLayerSelected ? 'layer' : (selectedSceneObject?.kind ?? null)}
+            viewTool={activeTool}
+            selected={isLayerSelected ? 'layer' : selectedObject}
+            layerLocked={isItemLocked}
+            pictureHeight={playerSize.height}
             camera={camera}
             onViewPresetChange={useScene3DViewportStore.getState().setViewPreset}
             onGizmoModeChange={useScene3DViewportStore.getState().setGizmoMode}
@@ -262,7 +269,7 @@ export function Scene3dViewport({ playerSize, projectSize, isCanvasTaken }: Scen
         />
       )}
 
-      {selectedItem && !isItemLocked && selectedLayout && selectedTransform?.is3d && (
+      {!activeTool && selectedItem && !isItemLocked && selectedLayout && selectedTransform?.is3d && (
         <div className="pointer-events-none absolute inset-0 z-[42]">
           <ViewportGizmo3D
             key={selectedItem.id}

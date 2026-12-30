@@ -69,6 +69,7 @@ export interface DopesheetWorkspaceChromeState {
   handleTimingStripSlideStart: TimingStripProps['onSlideStart']
   handleTimingStripSlideChange: TimingStripProps['onSlideChange']
   handleTimingStripSlideEnd: TimingStripProps['onSlideEnd']
+  handleTimingStripSlideCancel: TimingStripProps['onSlideCancel']
   currentFrame: number
   minViewportFrames: number
   updateViewport: NavigatorProps['onViewportChange']
@@ -140,6 +141,7 @@ export function buildDopesheetWorkspaceChrome(
     handleTimingStripSlideStart,
     handleTimingStripSlideChange,
     handleTimingStripSlideEnd,
+    handleTimingStripSlideCancel,
     currentFrame,
     minViewportFrames,
     updateViewport,
@@ -212,6 +214,7 @@ export function buildDopesheetWorkspaceChrome(
           onSlideStart={handleTimingStripSlideStart}
           onSlideChange={handleTimingStripSlideChange}
           onSlideEnd={handleTimingStripSlideEnd}
+          onSlideCancel={handleTimingStripSlideCancel}
         />
       </div>
     </div>

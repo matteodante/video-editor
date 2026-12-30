@@ -85,8 +85,16 @@
     "correction": "Correzione",
     "ellipse": "Ellisse",
     "rectangle": "Rettangolo",
-    "editOnCanvas": "Modifica sul canvas",
-    "editingOnCanvas": "Modifica sul canvas in corso"
+    "editOnCanvas": "Modifica in anteprima",
+    "editingOnCanvas": "Fine modifica · Esc",
+    "moveCenter": "Trascina il mirino per spostare il centro",
+    "moveMask": "Trascina per spostare la maschera",
+    "resizeMask": "Ridimensiona la maschera",
+    "rotateMask": "Trascina per ruotare. Maiusc per scatti di 15°",
+    "east": "destra",
+    "west": "sinistra",
+    "north": "alto",
+    "south": "basso"
   },
   "params": {
     "flow": "Flusso",

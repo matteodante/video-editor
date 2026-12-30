@@ -19,7 +19,18 @@
       "rotate": "Döndür",
       "scale": "Ölçekle"
     },
+    "drag": {
+      "look": "Kamerayı döndürmek için önizlemede sürükleyin",
+      "orbit": "Nesnenin etrafında dönmek için önizlemede sürükleyin",
+      "pan": "Görüntüyü taşımak için önizlemede sürükleyin",
+      "dolly": "Önizlemede yaklaşmak için yukarı, uzaklaşmak için aşağı sürükleyin",
+      "roll": "Ufku eğmek için önizlemede yatay sürükleyin",
+      "translate": "Eksen boyunca taşımak için renkli bir oku sürükleyin",
+      "rotate": "Eksen etrafında döndürmek için renkli bir halkayı sürükleyin",
+      "scale": "Eksen boyunca ölçeklemek için renkli bir kareyi sürükleyin"
+    },
     "cameraNav": {
+      "look": "Kamerayı döndür",
       "orbit": "Yörünge",
       "pan": "Kaydır",
       "dolly": "Yakınlaştır",

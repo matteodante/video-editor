@@ -542,6 +542,7 @@ export function GizmoOverlay({
       }
 
       cleanup = attachWindowMotionPathPointerInteraction({
+        target: event.currentTarget,
         pointerId: event.pointerId,
         onMove: previewAtPointer,
         onCommit: (pointerEvent) => {
@@ -637,6 +638,7 @@ export function GizmoOverlay({
       }
 
       cleanup = attachWindowMotionPathPointerInteraction({
+        target: event.currentTarget,
         pointerId: event.pointerId,
         onMove: previewAtPointer,
         onCommit: (pointerEvent) => {

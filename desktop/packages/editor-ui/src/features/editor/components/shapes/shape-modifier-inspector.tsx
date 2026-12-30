@@ -1,9 +1,9 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ArrowDown, ArrowUp, Plus, Trash2 } from 'lucide-react'
+import { NumberSlider } from '../number-slider'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
-import { Slider } from '@/components/ui/slider'
 import { Switch } from '@/components/ui/switch'
 import {
   MERGE_PATHS_MODES,
@@ -22,9 +22,11 @@ import {
 
 export interface ShapeModifierInspectorProps {
   readonly modifiers: readonly ShapeModifierEntry[]
-  readonly onModifiersChange: (next: ShapeModifierEntry[]) => void
+  readonly onModifiersChange: (next: ShapeModifierEntry[], preview?: boolean) => void
   readonly disabled?: boolean
 }
+
+const formatDecimal = (value: number) => value.toFixed(1)
 
 function SliderRow({
   label,
@@ -45,29 +47,22 @@ function SliderRow({
   readonly suffix?: string
   readonly testId: string
   readonly disabled?: boolean
-  readonly onChange: (value: number) => void
+  readonly onChange: (value: number, preview?: boolean) => void
 }) {
   return (
-    <div className="space-y-1">
-      <div className="flex items-center justify-between text-[10px]">
-        <Label className="text-[10px] text-muted-foreground">{label}</Label>
-        <span className="font-mono tabular-nums text-foreground">
-          {Number.isInteger(step) ? Math.round(value) : value.toFixed(1)}
-          {suffix}
-        </span>
-      </div>
-      <Slider
-        data-testid={testId}
-        value={[value]}
-        min={min}
-        max={max}
-        step={step}
-        disabled={disabled}
-        onValueChange={([v]) => {
-          if (typeof v === 'number') onChange(v)
-        }}
-      />
-    </div>
+    <NumberSlider
+      id={testId}
+      railId={testId}
+      label={label}
+      value={value}
+      min={min}
+      max={max}
+      step={step}
+      unit={suffix}
+      format={Number.isInteger(step) ? undefined : formatDecimal}
+      disabled={disabled}
+      onChange={onChange}
+    />
   )
 }
 
@@ -249,9 +244,10 @@ export function ShapeModifierInspector({
                     step={1}
                     testId={`repeater-copies-${entry.id}`}
                     disabled={disabled || !entry.enabled}
-                    onChange={(copies) =>
+                    onChange={(copies, preview) =>
                       onModifiersChange(
                         updateShapeModifier(modifiers, entry.id, () => ({ ...entry, copies })),
+                        preview,
                       )
                     }
                   />
@@ -263,9 +259,10 @@ export function ShapeModifierInspector({
                     step={0.1}
                     testId={`repeater-offset-${entry.id}`}
                     disabled={disabled || !entry.enabled}
-                    onChange={(offset) =>
+                    onChange={(offset, preview) =>
                       onModifiersChange(
                         updateShapeModifier(modifiers, entry.id, () => ({ ...entry, offset })),
+                        preview,
                       )
                     }
                   />
@@ -278,12 +275,13 @@ export function ShapeModifierInspector({
                     suffix="px"
                     testId={`repeater-pos-x-${entry.id}`}
                     disabled={disabled || !entry.enabled}
-                    onChange={(x) =>
+                    onChange={(x, preview) =>
                       onModifiersChange(
                         updateShapeModifier(modifiers, entry.id, () => ({
                           ...entry,
                           position: [x, entry.position[1]],
                         })),
+                        preview,
                       )
                     }
                   />
@@ -296,12 +294,13 @@ export function ShapeModifierInspector({
                     suffix="px"
                     testId={`repeater-pos-y-${entry.id}`}
                     disabled={disabled || !entry.enabled}
-                    onChange={(y) =>
+                    onChange={(y, preview) =>
                       onModifiersChange(
                         updateShapeModifier(modifiers, entry.id, () => ({
                           ...entry,
                           position: [entry.position[0], y],
                         })),
+                        preview,
                       )
                     }
                   />
@@ -314,12 +313,13 @@ export function ShapeModifierInspector({
                     suffix="%"
                     testId={`repeater-scale-${entry.id}`}
                     disabled={disabled || !entry.enabled}
-                    onChange={(s) =>
+                    onChange={(s, preview) =>
                       onModifiersChange(
                         updateShapeModifier(modifiers, entry.id, () => ({
                           ...entry,
                           scale: [s, s],
                         })),
+                        preview,
                       )
                     }
                   />
@@ -332,9 +332,10 @@ export function ShapeModifierInspector({
                     suffix="°"
                     testId={`repeater-rotation-${entry.id}`}
                     disabled={disabled || !entry.enabled}
-                    onChange={(rotation) =>
+                    onChange={(rotation, preview) =>
                       onModifiersChange(
                         updateShapeModifier(modifiers, entry.id, () => ({ ...entry, rotation })),
+                        preview,
                       )
                     }
                   />
@@ -347,12 +348,13 @@ export function ShapeModifierInspector({
                     suffix="%"
                     testId={`repeater-start-opacity-${entry.id}`}
                     disabled={disabled || !entry.enabled}
-                    onChange={(startOpacity) =>
+                    onChange={(startOpacity, preview) =>
                       onModifiersChange(
                         updateShapeModifier(modifiers, entry.id, () => ({
                           ...entry,
                           startOpacity,
                         })),
+                        preview,
                       )
                     }
                   />
@@ -365,9 +367,10 @@ export function ShapeModifierInspector({
                     suffix="%"
                     testId={`repeater-end-opacity-${entry.id}`}
                     disabled={disabled || !entry.enabled}
-                    onChange={(endOpacity) =>
+                    onChange={(endOpacity, preview) =>
                       onModifiersChange(
                         updateShapeModifier(modifiers, entry.id, () => ({ ...entry, endOpacity })),
+                        preview,
                       )
                     }
                   />
@@ -398,9 +401,10 @@ export function ShapeModifierInspector({
                     suffix="px"
                     testId={`wiggle-size-${entry.id}`}
                     disabled={disabled || !entry.enabled}
-                    onChange={(size) =>
+                    onChange={(size, preview) =>
                       onModifiersChange(
                         updateShapeModifier(modifiers, entry.id, () => ({ ...entry, size })),
+                        preview,
                       )
                     }
                   />
@@ -412,9 +416,10 @@ export function ShapeModifierInspector({
                     step={1}
                     testId={`wiggle-detail-${entry.id}`}
                     disabled={disabled || !entry.enabled}
-                    onChange={(detail) =>
+                    onChange={(detail, preview) =>
                       onModifiersChange(
                         updateShapeModifier(modifiers, entry.id, () => ({ ...entry, detail })),
+                        preview,
                       )
                     }
                   />
@@ -440,12 +445,13 @@ export function ShapeModifierInspector({
                     suffix="Hz"
                     testId={`wiggle-freq-${entry.id}`}
                     disabled={disabled || !entry.enabled}
-                    onChange={(wigglesPerSecond) =>
+                    onChange={(wigglesPerSecond, preview) =>
                       onModifiersChange(
                         updateShapeModifier(modifiers, entry.id, () => ({
                           ...entry,
                           wigglesPerSecond,
                         })),
+                        preview,
                       )
                     }
                   />
@@ -458,9 +464,10 @@ export function ShapeModifierInspector({
                     suffix="%"
                     testId={`wiggle-correlation-${entry.id}`}
                     disabled={disabled || !entry.enabled}
-                    onChange={(correlation) =>
+                    onChange={(correlation, preview) =>
                       onModifiersChange(
                         updateShapeModifier(modifiers, entry.id, () => ({ ...entry, correlation })),
+                        preview,
                       )
                     }
                   />
@@ -473,12 +480,13 @@ export function ShapeModifierInspector({
                     suffix="°"
                     testId={`wiggle-temporal-phase-${entry.id}`}
                     disabled={disabled || !entry.enabled}
-                    onChange={(temporalPhase) =>
+                    onChange={(temporalPhase, preview) =>
                       onModifiersChange(
                         updateShapeModifier(modifiers, entry.id, () => ({
                           ...entry,
                           temporalPhase,
                         })),
+                        preview,
                       )
                     }
                   />
@@ -491,12 +499,13 @@ export function ShapeModifierInspector({
                     suffix="°"
                     testId={`wiggle-spatial-phase-${entry.id}`}
                     disabled={disabled || !entry.enabled}
-                    onChange={(spatialPhase) =>
+                    onChange={(spatialPhase, preview) =>
                       onModifiersChange(
                         updateShapeModifier(modifiers, entry.id, () => ({
                           ...entry,
                           spatialPhase,
                         })),
+                        preview,
                       )
                     }
                   />
@@ -508,9 +517,10 @@ export function ShapeModifierInspector({
                     step={1}
                     testId={`wiggle-seed-${entry.id}`}
                     disabled={disabled || !entry.enabled}
-                    onChange={(seed) =>
+                    onChange={(seed, preview) =>
                       onModifiersChange(
                         updateShapeModifier(modifiers, entry.id, () => ({ ...entry, seed })),
+                        preview,
                       )
                     }
                   />
@@ -528,9 +538,10 @@ export function ShapeModifierInspector({
                     suffix="px"
                     testId={`zigzag-size-${entry.id}`}
                     disabled={disabled || !entry.enabled}
-                    onChange={(size) =>
+                    onChange={(size, preview) =>
                       onModifiersChange(
                         updateShapeModifier(modifiers, entry.id, () => ({ ...entry, size })),
+                        preview,
                       )
                     }
                   />
@@ -542,12 +553,13 @@ export function ShapeModifierInspector({
                     step={1}
                     testId={`zigzag-ridges-${entry.id}`}
                     disabled={disabled || !entry.enabled}
-                    onChange={(ridgesPerSegment) =>
+                    onChange={(ridgesPerSegment, preview) =>
                       onModifiersChange(
                         updateShapeModifier(modifiers, entry.id, () => ({
                           ...entry,
                           ridgesPerSegment,
                         })),
+                        preview,
                       )
                     }
                   />
@@ -578,9 +590,10 @@ export function ShapeModifierInspector({
                     suffix="px"
                     testId={`round-corners-radius-${entry.id}`}
                     disabled={disabled || !entry.enabled}
-                    onChange={(radius) =>
+                    onChange={(radius, preview) =>
                       onModifiersChange(
                         updateShapeModifier(modifiers, entry.id, () => ({ ...entry, radius })),
+                        preview,
                       )
                     }
                   />
@@ -598,9 +611,10 @@ export function ShapeModifierInspector({
                     suffix="px"
                     testId={`offset-amount-${entry.id}`}
                     disabled={disabled || !entry.enabled}
-                    onChange={(amount) =>
+                    onChange={(amount, preview) =>
                       onModifiersChange(
                         updateShapeModifier(modifiers, entry.id, () => ({ ...entry, amount })),
+                        preview,
                       )
                     }
                   />
@@ -625,9 +639,10 @@ export function ShapeModifierInspector({
                     step={0.5}
                     testId={`offset-miter-limit-${entry.id}`}
                     disabled={disabled || !entry.enabled || entry.lineJoin !== 'miter'}
-                    onChange={(miterLimit) =>
+                    onChange={(miterLimit, preview) =>
                       onModifiersChange(
                         updateShapeModifier(modifiers, entry.id, () => ({ ...entry, miterLimit })),
+                        preview,
                       )
                     }
                   />

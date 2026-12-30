@@ -85,8 +85,16 @@
     "correction": "Correction",
     "ellipse": "Ellipse",
     "rectangle": "Rectangle",
-    "editOnCanvas": "Modifier sur le canevas",
-    "editingOnCanvas": "Modification sur le canevas"
+    "editOnCanvas": "Modifier dans l’aperçu",
+    "editingOnCanvas": "Terminer · Échap",
+    "moveCenter": "Faites glisser le réticule pour déplacer le centre",
+    "moveMask": "Faites glisser pour déplacer le masque",
+    "resizeMask": "Redimensionner le masque",
+    "rotateMask": "Faites glisser pour tourner. Maj pour des pas de 15°",
+    "east": "droite",
+    "west": "gauche",
+    "north": "haut",
+    "south": "bas"
   },
   "params": {
     "flow": "Flux",

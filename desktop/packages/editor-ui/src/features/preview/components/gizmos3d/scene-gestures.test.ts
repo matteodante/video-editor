@@ -3,6 +3,7 @@ import type { EditorCommand, LightLayout3d, Scene3dLayout } from '@editor/host-b
 import { useAutoKeyframeStore } from '@/features/keyframes/stores/auto-keyframe-store'
 import { useSessionStore } from '@/features/preview/deps/timeline-store'
 import { usePlaybackStore } from '@/shared/state/playback'
+import { usePreviewBridgeStore } from '@/shared/state/preview-bridge'
 import { useSelectionStore } from '@/shared/state/selection'
 import {
   dollyView,
@@ -15,6 +16,7 @@ import {
 import { changedAxes, moveLightEdit, steerEdit, steerMove } from './scene-commands'
 import {
   createWheelRun,
+  dropEdit,
   editGesture,
   isGestureRunning,
   showEdit,
@@ -69,6 +71,7 @@ beforeEach(() => {
   useSelectionStore.getState().clearSelection()
 })
 afterEach(() => {
+  usePreviewBridgeStore.setState({ mainPreview: null })
   vi.unstubAllGlobals()
   vi.useRealTimers()
   useAutoKeyframeStore.getState().reset()
@@ -213,11 +216,28 @@ describe('inspection views', () => {
     expect(tool()).toBeNull()
     toggleViewTool('pan')
     setViewPreset('activeCamera')
-    expect(tool()).toBe('pan')
+    expect(tool()).toBeNull()
+    toggleViewTool('look')
+    setViewPreset('front')
+    expect(tool()).toBeNull()
+    setViewPreset('activeCamera')
     toggleViewTool('roll')
     expect(tool()).toBe('roll')
     setViewPreset('customView1')
     expect(tool()).toBeNull()
+  })
+
+  it('disarms steering when changing composition but remembers the inspection angle', () => {
+    const { toggleViewTool, setOrbit } = useScene3DViewportStore.getState()
+    const view = viewIdOf(null, 'customView1')
+    setOrbit(view, ORBIT)
+    toggleViewTool('look')
+    useSessionStore.setState({ activeContextKey: 'inside' })
+    expect(useScene3DViewportStore.getState().viewTool).toBeNull()
+    toggleViewTool('pan')
+    useSessionStore.setState({ activeContextKey: real.activeContextKey })
+    expect(useScene3DViewportStore.getState().viewTool).toBeNull()
+    expect(useScene3DViewportStore.getState().orbits[view]).toEqual(ORBIT)
   })
 
   it('has the bar over a scene, not over a flat clip or while it plays', () => {
@@ -237,6 +257,9 @@ describe('commands for the scene', () => {
       yawDeg: -7,
       pitchDeg: 3.5,
       pivot: [1, 2, 3],
+    })
+    expect(steerMove('look', 20, 10, 0.5, [1, 2, 3])).toEqual({
+      type: 'look', yawDeg: -7, pitchDeg: 3.5, rollDeg: 0,
     })
     expect(steerMove('pan', 20, -10, 0.5, null)).toEqual({ type: 'pan', x: 40, y: -20 })
     const away = steerMove('dolly', 0, 50, 0.5, null)
@@ -355,6 +378,24 @@ describe('gesture', () => {
     expect(clearPreviewPatch).not.toHaveBeenCalled()
   })
 
+  it('previews and cancels a nested edit on the pinned main monitor only', () => {
+    const compositionId = 'nested'
+    useSessionStore.setState({ activeContextKey: compositionId })
+    const edit = steerEdit({ ...EYE, compositionId }, steerMove('roll', 40, 0, 1, null))
+    showEdit(edit, compositionId)
+    expect(previewCommand).toHaveBeenLastCalledWith(edit.commands[0], compositionId)
+    dropEdit()
+    expect(clearPreviewPatch).toHaveBeenLastCalledWith(compositionId)
+    usePreviewBridgeStore.setState({
+      mainPreview: { id: compositionId, first: 0, end: 50, toMain: n => n, toLocal: n => n },
+    })
+    showEdit(edit, compositionId)
+    expect(previewCommand).toHaveBeenLastCalledWith(edit.commands[0], undefined)
+    expect(live()?.compositionId).toBe(compositionId)
+    dropEdit()
+    expect(clearPreviewPatch).toHaveBeenLastCalledWith(undefined)
+  })
+
   it('stores nothing after Escape', () => {
     startGesture(press, orbit())
     pointer('pointermove', 150, 100)
@@ -414,9 +455,11 @@ describe('gesture', () => {
   it('forgets the edit and the views of a project that closes', () => {
     useSessionStore.setState({ sessionOpen: true })
     showEdit(steerEdit(EYE, { type: 'frame', itemId: 'card' }), null)
-    useScene3DViewportStore.setState({ orbits: { top: ORBIT } })
+    useScene3DViewportStore.setState({ orbits: { top: ORBIT }, viewPreset: 'top', viewTool: 'pan' })
     useSessionStore.setState({ sessionOpen: false })
-    expect(useScene3DViewportStore.getState()).toMatchObject({ liveEdit: null, orbits: {} })
+    expect(useScene3DViewportStore.getState()).toMatchObject({
+      liveEdit: null, orbits: {}, viewPreset: 'activeCamera', viewTool: null,
+    })
   })
 
   it('tells a click from a drag', () => {

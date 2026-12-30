@@ -4,7 +4,7 @@ export { Scene3DInspector, Vec3Row } from './scene3d-inspector'
 export { latestAxes, rememberSentAxes } from './sent-axes'
 export { Layer3dPickArea } from './layer3d-pick-area'
 export {
-  commitTransform3d,
+  transform3dEdit,
   rotationZProperty,
   transform3dAtPlayhead,
 } from './layer3d-values'
@@ -15,3 +15,4 @@ export {
   hydrateTransform3DFromRecord,
   useScene3DViewportStore,
 } from './scene3d-viewport-store'
+export { dropEdit as dropSceneEdit, showEdit as showSceneEdit, storeEdit as storeSceneEdit } from './scene-edit'

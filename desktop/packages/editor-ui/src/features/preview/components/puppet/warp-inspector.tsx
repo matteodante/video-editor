@@ -46,6 +46,7 @@ export const WarpInspector = memo(function WarpInspector({ onClose }: WarpInspec
   const setMeshSettings = usePuppetWarpStore((s) => s.setMeshSettings)
   const setMeshWarpSize = usePuppetWarpStore((s) => s.setMeshWarpSize)
   const resetMeshWarp = usePuppetWarpStore((s) => s.resetMeshWarp)
+  const cancelDraft = usePuppetWarpStore((s) => s.cancelDraft)
   const setBezierHandle = usePuppetWarpStore((s) => s.setBezierHandle)
   const resetBezierWarp = usePuppetWarpStore((s) => s.resetBezierWarp)
   const setLiquifyBrush = usePuppetWarpStore((s) => s.setLiquifyBrush)
@@ -381,17 +382,21 @@ export const WarpInspector = memo(function WarpInspector({ onClose }: WarpInspec
                   </span>
                   <div className="flex gap-1">
                     <DraftNumberField
-                      step={0.05}
+                      step={0.005}
                       aria-label={`${key} X`}
                       className="w-full rounded border border-border bg-background px-1 py-0.5 font-mono tabular-nums"
                       value={pt[0]}
+                      onLiveChange={(next) => setBezierHandle(key, [next, pt[1]], { live: true })}
+                      onCancel={cancelDraft}
                       onCommit={(next) => setBezierHandle(key, [next, pt[1]])}
                     />
                     <DraftNumberField
-                      step={0.05}
+                      step={0.005}
                       aria-label={`${key} Y`}
                       className="w-full rounded border border-border bg-background px-1 py-0.5 font-mono tabular-nums"
                       value={pt[1]}
+                      onLiveChange={(next) => setBezierHandle(key, [pt[0], next], { live: true })}
+                      onCancel={cancelDraft}
                       onCommit={(next) => setBezierHandle(key, [pt[0], next])}
                     />
                   </div>
@@ -432,53 +437,31 @@ export const WarpInspector = memo(function WarpInspector({ onClose }: WarpInspec
           </div>
 
           <div className="grid grid-cols-2 gap-2">
-            <label className="flex flex-col gap-1">
-              <span className="text-muted-foreground">
-                {t('puppet.liquify.brushSize')}: {Math.round(liquifySettings.radius * 100)}%
-              </span>
-              <input
-                type="range"
-                data-testid="liquify-radius"
-                min={0.02}
-                max={0.5}
-                step={0.01}
-                value={liquifySettings.radius}
-                onChange={(e) => setLiquifySettings({ radius: Number(e.target.value) })}
-              />
-            </label>
-            <label className="flex flex-col gap-1">
-              <span className="text-muted-foreground">
-                {t('puppet.liquify.pressure')}: {Math.round(liquifySettings.pressure * 100)}%
-              </span>
-              <input
-                type="range"
-                data-testid="liquify-pressure"
-                min={0.05}
-                max={1}
-                step={0.05}
-                value={liquifySettings.pressure}
-                onChange={(e) => setLiquifySettings({ pressure: Number(e.target.value) })}
-              />
-            </label>
-            <label className="flex flex-col gap-1">
-              <span className="text-muted-foreground">
-                {t('puppet.liquify.feather')}: {Math.round(liquifySettings.feather * 100)}%
-              </span>
-              <input
-                type="range"
-                data-testid="liquify-feather"
-                min={0}
-                max={1}
-                step={0.05}
-                value={liquifySettings.feather}
-                onChange={(e) => setLiquifySettings({ feather: Number(e.target.value) })}
-              />
-            </label>
+            {([
+              ['radius', t('puppet.liquify.brushSize'), 2, 50, 1],
+              ['pressure', t('puppet.liquify.pressure'), 5, 100, 5],
+              ['feather', t('puppet.liquify.feather'), 0, 100, 5],
+            ] as const).map(([field, label, min, max, step]) => (
+              <div key={field} className="flex flex-col gap-1">
+                <span className="text-muted-foreground">{label}</span>
+                <SliderInput
+                  aria-label={label}
+                  data-testid={`liquify-${field}`}
+                  value={liquifySettings[field] * 100}
+                  min={min}
+                  max={max}
+                  step={step}
+                  typedStep={step}
+                  unit="%"
+                  onLiveChange={(pct) => setLiquifySettings({ [field]: pct / 100 }, { live: true })}
+                  onChange={(pct) => setLiquifySettings({ [field]: pct / 100 })}
+                />
+              </div>
+            ))}
             <div className="flex flex-col gap-1" data-testid="liquify-distortion">
-              <span className="text-muted-foreground">
-                {t('puppet.liquify.distortion')}: {Math.round(liquifySettings.distortionPct)}%
-              </span>
+              <span className="text-muted-foreground">{t('puppet.liquify.distortion')}</span>
               <SliderInput
+                aria-label={t('puppet.liquify.distortion')}
                 value={liquifySettings.distortionPct}
                 min={0}
                 max={200}

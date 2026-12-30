@@ -16,6 +16,7 @@ import type {
   GroupTransformState,
 } from '../types/gizmo'
 import { useVisualTransforms } from '../hooks/use-visual-transform'
+import { layersAtPoint } from '../utils/layer3d-picking'
 import { resolveGizmoWorldPreviewAsLocal } from '../utils/gizmo-world-preview'
 import { prepareScaleStartTransform } from '../utils/transform-calculations'
 import { useEscapeCancel } from '../hooks/use-drag-interaction'
@@ -270,36 +271,8 @@ export function GroupGizmo({
   )
 
   const findItemAtPoint = useCallback(
-    (canvasPoint: Point): string | null => {
-      const canvasCenterX = projectSize.width / 2
-      const canvasCenterY = projectSize.height / 2
-
-      for (let i = items.length - 1; i >= 0; i--) {
-        const item = items[i]
-        if (!item) continue
-        const transform = itemTransforms.get(item.id)
-        if (!transform) continue
-
-        const itemCenterX = canvasCenterX + transform.x
-        const itemCenterY = canvasCenterY + transform.y
-
-        const left = itemCenterX - transform.width / 2
-        const right = itemCenterX + transform.width / 2
-        const top = itemCenterY - transform.height / 2
-        const bottom = itemCenterY + transform.height / 2
-
-        if (
-          canvasPoint.x >= left &&
-          canvasPoint.x <= right &&
-          canvasPoint.y >= top &&
-          canvasPoint.y <= bottom
-        ) {
-          return item.id
-        }
-      }
-      return null
-    },
-    [items, itemTransforms, projectSize],
+    (point: Point) => layersAtPoint(items, point, projectSize, visualTransforms, {}).at(-1)?.id,
+    [items, projectSize, visualTransforms],
   )
 
   const handleTranslateStart = useCallback(

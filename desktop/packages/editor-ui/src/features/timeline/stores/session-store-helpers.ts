@@ -400,7 +400,9 @@ export function tryProjectDeltaPatchToStores(
     }
   }
 
-  const canonicalKf = nextKeyframes
+  // The optimistic drag may already match the accepted patch in the UI.
+  // Refresh the rollback snapshot even when no store row needed replacing.
+  const canonicalKf = nextKeyframes || (patch.keyframes && delta.changes.includes('keyframes'))
     ? (uiKeyframesToCanonical21(finalKeyframes) as unknown as ItemKeyframes[])
     : undefined
   let nextDoc: CanonicalProjectDoc

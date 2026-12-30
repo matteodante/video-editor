@@ -1,3 +1,4 @@
+import { useGizmoStore } from '@/features/editor/deps/preview'
 import { memo, useCallback, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Compass } from 'lucide-react'
@@ -58,8 +59,15 @@ export const ShapeModifiersSection = memo(function ShapeModifiersSection({
   )
 
   const handleModifiersChange = useCallback(
-    (next: ShapeModifierEntry[]) => {
+    (next: ShapeModifierEntry[], preview = false) => {
       if (!primary) return
+      const gizmo = useGizmoStore.getState()
+      if (preview) {
+        const metadata = { ...readItemMetadataRecord(primary.id, primary), shapeModifiers: next }
+        gizmo.setPropertiesPreviewNew({ [primary.id]: { metadata } })
+        return
+      }
+      gizmo.clearPreviewForItems([primary.id])
       sendModifiers(next, () =>
         dispatchItemMetadataPatch(
           primary.id,

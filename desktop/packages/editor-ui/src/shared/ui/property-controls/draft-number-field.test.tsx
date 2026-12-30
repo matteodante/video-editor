@@ -57,6 +57,7 @@ vi.mock('react', async (importOriginal) => {
   }
 })
 
+import { cancelActivePropertyDrag, usePropertyDrag } from './use-property-drag'
 import { DraftNumberField } from './draft-number-field'
 
 describe('DraftNumberField Escape cancel and Enter commit', () => {
@@ -136,4 +137,116 @@ describe('DraftNumberField Escape cancel and Enter commit', () => {
     expect(onCommit).toHaveBeenCalledTimes(1)
     expect(onCommit).toHaveBeenCalledWith(2.75)
   })
+})
+
+describe('numeric property gestures', () => {
+  class Field extends EventTarget {
+    captured: number | null = null
+    getBoundingClientRect() { return { width: 100 } }
+    setPointerCapture(id: number) { this.captured = id }
+    hasPointerCapture(id: number) { return this.captured === id }
+    releasePointerCapture() { this.captured = null }
+  }
+
+  beforeEach(() => {
+    harness.reset()
+    vi.stubGlobal('HTMLInputElement', Field)
+    vi.stubGlobal('document', { activeElement: null })
+    vi.stubGlobal('window', new EventTarget())
+    vi.useFakeTimers()
+  })
+  afterEach(() => {
+    harness.unmount()
+    vi.unstubAllGlobals()
+    vi.useRealTimers()
+  })
+
+  function press(live = true) {
+    const field = new Field()
+    const commit = vi.fn()
+    const preview = vi.fn()
+    const click = vi.fn()
+    const drag = usePropertyDrag({
+      value: 10, step: 1, min: 0, max: 100, onLiveChange: live ? preview : undefined, onCommit: commit, onClick: click,
+    })
+    drag.onPointerDown({
+      button: 0, pointerId: 1, clientX: 0, isPrimary: true,
+      currentTarget: field, target: field, preventDefault() {},
+    } as unknown as Parameters<typeof drag.onPointerDown>[0])
+    const send = (type: string, clientX: number, attrs = {}) =>
+      field.dispatchEvent(Object.assign(new Event(type), { clientX, pointerId: 1, ...attrs }))
+    return { field, commit, click, preview, send }
+  }
+
+  it('keeps click jitter editable and never stores a rounded value', () => {
+    const { click, send, commit } = press()
+    send('pointermove', 2)
+    send('pointerup', 2)
+    expect(click).toHaveBeenCalledOnce()
+    expect(commit).not.toHaveBeenCalled()
+  })
+
+  it('releases the previous tab before keyboard shortcuts can affect it during a drag', () => {
+    const tab = { blur: vi.fn() }
+    vi.stubGlobal('HTMLElement', Object)
+    vi.stubGlobal('document', { activeElement: tab })
+    const { send } = press()
+    expect(tab.blur).toHaveBeenCalledOnce()
+    send('pointerup', 10)
+  })
+
+  it('previews the last move in a burst while held, switches precision without jumping and commits once', () => {
+    const { preview, send, commit } = press()
+    send('pointermove', 5)
+    send('pointermove', 15, { altKey: true })
+    send('pointermove', 18, { shiftKey: true })
+    expect(preview.mock.calls).toEqual([[15]])
+    vi.advanceTimersByTime(16)
+    expect(preview.mock.calls).toEqual([[15], [46]])
+    expect(commit).not.toHaveBeenCalled()
+    send('pointerup', 18)
+    expect(commit.mock.calls).toEqual([[46]])
+  })
+
+  it('keeps sibling edits made when pressing a second field', () => {
+    const { send, commit } = press(false)
+    send('pointermove', 8)
+    harness.beginRender()
+    const current = vi.fn()
+    usePropertyDrag({ value: 10, step: 1, min: 0, max: 100, onCommit: current, onClick: vi.fn() })
+    send('pointerup', 8)
+    expect(commit).not.toHaveBeenCalled()
+    expect(current).toHaveBeenCalledExactlyOnceWith(18)
+  })
+
+  it('uses the same baseline to preview and commit even after the inspector reflects its own live value', () => {
+    const { send, commit } = press()
+    send('pointermove', 8)
+    harness.beginRender()
+    const rewritten = vi.fn()
+    usePropertyDrag({ value: 18, step: 1, onCommit: rewritten, onLiveChange: vi.fn(), onClick: vi.fn() })
+    send('pointerup', 8)
+    expect(commit).toHaveBeenCalledExactlyOnceWith(18)
+    expect(rewritten).not.toHaveBeenCalled()
+  })
+
+  it.each(['pointercancel', 'lostpointercapture', 'blur', 'Escape', 'seek', 'unmount'])(
+    'drops pending edits on %s and ignores a late release',
+    (reason) => {
+      const { preview, send, commit, field } = press()
+      send('pointermove', 60, { pointerId: 2 })
+      send('pointermove', 5)
+      send('pointermove', 10)
+      if (reason === 'Escape') window.dispatchEvent(Object.assign(new Event('keydown'), { key: 'Escape' }))
+      else if (reason === 'blur') window.dispatchEvent(new Event('blur'))
+      else if (reason === 'seek') cancelActivePropertyDrag()
+      else if (reason === 'unmount') harness.unmount()
+      else send(reason, 10)
+      send('pointerup', 20)
+      vi.runAllTimers()
+      expect(preview.mock.calls).toEqual([[15], [10]])
+      expect(field.captured).toBeNull()
+      expect(commit).not.toHaveBeenCalled()
+    },
+  )
 })

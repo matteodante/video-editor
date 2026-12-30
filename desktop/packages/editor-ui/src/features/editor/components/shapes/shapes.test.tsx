@@ -83,6 +83,11 @@ describe('ShapeModifierInspector & stack helpers', () => {
     )
     expect(html).toContain('data-testid="shape-modifiers-list"')
     expect(html).toContain('data-testid="repeater-copies-m-repeater"')
+    expect(html).toMatch(/<input [^>]*data-testid="repeater-copies-m-repeater-value"[^>]*value="3"/)
+    const disabled = renderToStaticMarkup(
+      <ShapeModifierInspector modifiers={toggleShapeModifier(stack, 'm-repeater', false)} onModifiersChange={() => {}} />,
+    )
+    expect(disabled).toMatch(/<input [^>]*data-testid="repeater-copies-m-repeater-value"[^>]*disabled/)
     expect(html).toContain('data-testid="wiggle-correlation-m-wigglePaths"')
     expect(html).toContain('data-testid="zigzag-ridges-m-zigZag"')
     expect(html).toContain('data-testid="round-corners-radius-m-roundCorners"')

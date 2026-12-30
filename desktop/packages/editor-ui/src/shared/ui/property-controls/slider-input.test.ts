@@ -1,13 +1,12 @@
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
+import { computeScrubValue, getScrubMultiplier } from './use-property-drag'
 import { describe, expect, it } from 'vitest'
 import {
   SliderInput,
-  computeScrubValue,
   defaultTypedStep,
   evaluateMathExpression,
   formatValue,
-  getScrubMultiplier,
 } from './slider-input'
 import {
   computeNextMotionBlurForQuickAction,

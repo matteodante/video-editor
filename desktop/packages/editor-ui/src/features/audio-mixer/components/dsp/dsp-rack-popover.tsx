@@ -3,12 +3,11 @@ import { useTranslation } from 'react-i18next'
 import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, Power, RotateCcw, Sliders } from 'lucide-react'
 import { toast } from 'sonner'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
-import { ScrollArea } from '@/components/ui/scroll-area'
-import { Slider } from '@/components/ui/slider'
 import { Switch } from '@/components/ui/switch'
 import { cn } from '@/shared/ui/cn'
 import { latestMixerTelemetry } from '../../hooks/mixer-telemetry'
 import { runDspCommand } from '../../mixer-commands'
+import { commitMixerParam, MixerParamSlider, type MixerParamEdit } from '../mixer-param-slider'
 import {
   countActiveDspProcessors,
   createDefaultChannelStripDsp,
@@ -49,13 +48,13 @@ export const DspRackControl = memo(function DspRackControl({
 }: DspRackControlProps) {
   const { t } = useTranslation()
   const [expanded, setExpanded] = useState<DspProcessorKind | null>('voiceIsolation')
-  const [viDraft, setViDraft] = useState<number | null>(null)
   const activeCount = countActiveDspProcessors(dsp)
-  const viPercent = viDraft ?? Math.round(dsp.voiceIsolation.amount * 100)
+  const viPercent = Math.round(dsp.voiceIsolation.amount * 100)
 
-  const patchDsp = (patch: ChannelStripDspPatch, label: string) => {
-    void runDspCommand({ op: 'updateStripDsp', strip_id: stripId, patch }, label)
-  }
+  const dspEdit = (patch: ChannelStripDspPatch, label: string): MixerParamEdit => ({
+    command: { op: 'updateStripDsp', strip_id: stripId, patch },
+    label,
+  })
 
   const toggleMasterBypass = () => {
     void runDspCommand(
@@ -174,7 +173,7 @@ export const DspRackControl = memo(function DspRackControl({
             </div>
           </div>
 
-          <ScrollArea className="max-h-[420px] pr-2">
+          <div className="max-h-[min(420px,calc(var(--radix-popover-content-available-height)-72px))] overflow-y-auto pr-2">
             <div className="flex flex-col gap-1.5">
               {dsp.order.map((kind, idx) => {
                 const enabled = isProcessorEnabled(dsp, kind)
@@ -223,10 +222,10 @@ export const DspRackControl = memo(function DspRackControl({
                         checked={enabled}
                         onCheckedChange={(checked) => {
                           if (kind === 'voiceIsolation' && checked && dsp.voiceIsolation.amount === 0) {
-                            patchDsp(
+                            void commitMixerParam(dspEdit(
                               { voiceIsolation: { enabled: true, amount: 0.65 } },
                               'ENABLE_VOICE_ISOLATION',
-                            )
+                            ))
                           } else {
                             toggleProcessor(kind, checked)
                           }
@@ -242,16 +241,16 @@ export const DspRackControl = memo(function DspRackControl({
                         {kind === 'voiceIsolation' && (
                           <VoiceIsolationControls
                             config={dsp.voiceIsolation}
-                            onChange={(voiceIsolation) =>
-                              patchDsp({ voiceIsolation }, 'UPDATE_VOICE_ISOLATION')
+                            edit={(voiceIsolation) =>
+                              dspEdit({ voiceIsolation }, 'UPDATE_VOICE_ISOLATION')
                             }
                           />
                         )}
                         {kind === 'parametricEq' && (
                           <ParametricEqControls
                             config={dsp.parametricEq}
-                            onChange={(parametricEq) =>
-                              patchDsp({ parametricEq }, 'UPDATE_PARAMETRIC_EQ')
+                            edit={(parametricEq) =>
+                              dspEdit({ parametricEq }, 'UPDATE_PARAMETRIC_EQ')
                             }
                           />
                         )}
@@ -260,32 +259,32 @@ export const DspRackControl = memo(function DspRackControl({
                             stripId={stripId}
                             config={dsp.compressor}
                             sidechainOptions={sidechainOptions}
-                            onChange={(compressor) => patchDsp({ compressor }, 'UPDATE_COMPRESSOR')}
+                            edit={(compressor) => dspEdit({ compressor }, 'UPDATE_COMPRESSOR')}
                           />
                         )}
                         {kind === 'limiter' && (
                           <LimiterControls
                             config={dsp.limiter}
-                            onChange={(limiter) => patchDsp({ limiter }, 'UPDATE_LIMITER')}
+                            edit={(limiter) => dspEdit({ limiter }, 'UPDATE_LIMITER')}
                           />
                         )}
                         {kind === 'noiseGate' && (
                           <NoiseGateControls
                             config={dsp.noiseGate}
-                            onChange={(noiseGate) => patchDsp({ noiseGate }, 'UPDATE_NOISE_GATE')}
+                            edit={(noiseGate) => dspEdit({ noiseGate }, 'UPDATE_NOISE_GATE')}
                           />
                         )}
                         {kind === 'deEsser' && (
                           <DeEsserControls
                             config={dsp.deEsser}
-                            onChange={(deEsser) => patchDsp({ deEsser }, 'UPDATE_DE_ESSER')}
+                            edit={(deEsser) => dspEdit({ deEsser }, 'UPDATE_DE_ESSER')}
                           />
                         )}
                         {kind === 'loudnessNormalizer' && (
                           <LoudnessNormalizerControls
                             config={dsp.loudnessNormalizer}
-                            onChange={(loudnessNormalizer) =>
-                              patchDsp({ loudnessNormalizer }, 'UPDATE_LOUDNESS_NORMALIZER')
+                            edit={(loudnessNormalizer) =>
+                              dspEdit({ loudnessNormalizer }, 'UPDATE_LOUDNESS_NORMALIZER')
                             }
                             onNormalize={applyLoudnessNormalize}
                           />
@@ -296,7 +295,7 @@ export const DspRackControl = memo(function DspRackControl({
                 )
               })}
             </div>
-          </ScrollArea>
+          </div>
         </PopoverContent>
       </Popover>
 
@@ -304,26 +303,19 @@ export const DspRackControl = memo(function DspRackControl({
         className="flex flex-col gap-0.5 rounded-sm bg-muted/25 px-1 py-0.5"
         data-strip-voice-isolation={stripId}
       >
-        <div className="flex items-center justify-between text-[8px]">
-          <span className="truncate text-muted-foreground">{t('audioMixer.dsp.voiceIsoShort')}</span>
-          <span className="font-mono tabular-nums text-foreground/80">{viPercent}%</span>
-        </div>
-        <Slider
-          className="[&_[role=slider]]:h-2 [&_[role=slider]]:w-2"
+        <MixerParamSlider
+          compact
+          label={t('audioMixer.dsp.voiceIsoShort')}
+          ariaLabel={t('audioMixer.dsp.voiceIsolation.stripKnob', { name: stripName })}
           min={0}
           max={100}
           step={1}
-          value={[viPercent]}
-          aria-label={t('audioMixer.dsp.voiceIsolation.stripKnob', { name: stripName })}
-          onValueChange={([pct]) => setViDraft(pct ?? null)}
-          onValueCommit={([pct]) => {
-            setViDraft(null)
-            if (pct === undefined) return
-            patchDsp(
-              { voiceIsolation: { enabled: pct > 0, amount: pct / 100 } },
-              'SET_VOICE_ISOLATION',
-            )
-          }}
+          value={viPercent}
+          format={(pct) => `${pct}%`}
+          edit={(pct) => dspEdit(
+            { voiceIsolation: { enabled: pct > 0, amount: pct / 100 } },
+            'SET_VOICE_ISOLATION',
+          )}
         />
       </div>
 

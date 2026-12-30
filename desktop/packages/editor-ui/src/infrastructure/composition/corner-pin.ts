@@ -58,14 +58,16 @@ export function resolveCornerPinForSize(
 }
 
 export function withCornerPinReferenceSize(
-  pin: CornerPinOffsets,
+  pin: TimelineItemCornerPin,
   width: number,
   height: number,
 ): TimelineItemCornerPin {
   return {
     ...pin,
-    referenceWidth: width > 0 ? width : undefined,
-    referenceHeight: height > 0 ? height : undefined,
+    // A live edit already carries the evaluated media size. The document builders
+    // only know the static box, which may differ after animation or parenting.
+    referenceWidth: pin.referenceWidth ?? (width > 0 ? width : undefined),
+    referenceHeight: pin.referenceHeight ?? (height > 0 ? height : undefined),
   }
 }
 

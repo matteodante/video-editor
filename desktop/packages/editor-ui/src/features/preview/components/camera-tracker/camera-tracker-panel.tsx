@@ -1,5 +1,6 @@
 import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
+import { NumberInput } from '@/shared/ui/property-controls/number-input'
 import { useCameraTrackerStore } from './camera-tracker-store'
 import type {
   CameraFocalMode,
@@ -179,10 +180,11 @@ export const CameraTrackerPanel = memo(function CameraTrackerPanel({
           </label>
         )}
 
-        <label className="flex items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-1.5">
           <span className="text-muted-foreground">{t('cameraTracker.display.pointSize')}</span>
           <input
             type="range"
+            aria-label={t('cameraTracker.display.pointSize')}
             data-testid="camera-tracker-point-size"
             min={2}
             max={14}
@@ -191,8 +193,19 @@ export const CameraTrackerPanel = memo(function CameraTrackerPanel({
             className="w-20 accent-cyan-500"
             onChange={(e) => setPointSize(Number(e.target.value))}
           />
-          <span className="w-4 font-mono text-muted-foreground">{pointSize}</span>
-        </label>
+          <NumberInput
+            aria-label={t('cameraTracker.display.pointSize')}
+            data-testid="camera-tracker-point-size-value"
+            className="h-6 w-11"
+            min={2}
+            max={14}
+            step={1}
+            unitWidth={0}
+            value={pointSize}
+            onLiveChange={setPointSize}
+            onChange={(value) => setPointSize(Math.round(value))}
+          />
+        </div>
 
         <label className="flex items-center gap-1.5">
           <span className="text-muted-foreground">{t('cameraTracker.display.colorBy')}</span>

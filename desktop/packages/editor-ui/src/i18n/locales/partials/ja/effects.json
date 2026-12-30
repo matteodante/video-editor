@@ -85,8 +85,16 @@
     "correction": "補正",
     "ellipse": "楕円",
     "rectangle": "長方形",
-    "editOnCanvas": "キャンバス上で編集",
-    "editingOnCanvas": "キャンバス上で編集中"
+    "editOnCanvas": "プレビューで編集",
+    "editingOnCanvas": "編集を終了 · Esc",
+    "moveCenter": "十字をドラッグして中心を移動",
+    "moveMask": "ドラッグしてマスクを移動",
+    "resizeMask": "マスクのサイズを変更",
+    "rotateMask": "ドラッグで回転。Shift で 15° 刻み",
+    "east": "右",
+    "west": "左",
+    "north": "上",
+    "south": "下"
   },
   "params": {
     "flow": "フロー",

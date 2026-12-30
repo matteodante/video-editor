@@ -63,6 +63,8 @@ type ShapePreviewProperty =
   | 'maskOpacity'
 
 export interface ItemPropertiesPreview extends Partial<Pick<ShapeItem, ShapePreviewProperty>> {
+  metadata?: Record<string, unknown>
+  transcriptCaptions?: TimelineItem['transcriptCaptions']
   fadeIn?: number
   fadeOut?: number
   crop?: CropSettings

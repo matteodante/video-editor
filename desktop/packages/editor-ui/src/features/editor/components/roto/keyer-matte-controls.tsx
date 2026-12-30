@@ -1,7 +1,7 @@
 import { useTranslation } from 'react-i18next'
+import { NumberSlider } from '../number-slider'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
-import { Slider } from '@/components/ui/slider'
 import { Switch } from '@/components/ui/switch'
 import {
   DEFAULT_CHROMA_KEY_SETTINGS,
@@ -13,6 +13,16 @@ import {
   type KeyerViewMode,
   type LumaKeySettings,
 } from './types'
+
+// Only send the edited controls, including any coupled limit moved by normalization.
+// Replacing every control with its base value would flatten animated siblings during a drag.
+function changedSettings<T extends object>(before: T, after: T): Partial<T> {
+  const changed: Partial<T> = {}
+  for (const key in after) {
+    if (before[key] !== after[key]) changed[key] = after[key]
+  }
+  return changed
+}
 
 interface KeyerViewSelectorProps {
   readonly viewMode: KeyerViewMode
@@ -56,9 +66,35 @@ function KeyerViewSelector({
   )
 }
 
+function KeyerSlider({
+  id, label, value, min = 0, max = 1, disabled, onChange,
+}: {
+  id: string
+  label: string
+  value: number
+  min?: number
+  max?: number
+  disabled: boolean
+  onChange: (value: number, preview?: boolean) => void
+}) {
+  return (
+    <NumberSlider
+      id={id}
+      label={label}
+      value={value * 100}
+      min={min * 100}
+      max={max * 100}
+      step={1}
+      unit="%"
+      disabled={disabled}
+      onChange={(percent, preview) => onChange(percent / 100, preview)}
+    />
+  )
+}
+
 export interface KeyerMatteControlsProps {
   readonly settings: Partial<ChromaKeySettings>
-  readonly onChange: (next: ChromaKeySettings) => void
+  readonly onChange: (next: Partial<ChromaKeySettings>, preview?: boolean) => void
   readonly disabled?: boolean
 }
 
@@ -72,8 +108,8 @@ export function KeyerMatteControls({
   const { t } = useTranslation()
   const value = normalizeChromaKeySettings(settings)
 
-  const patch = (next: Partial<ChromaKeySettings>) =>
-    onChange(normalizeChromaKeySettings({ ...value, ...next }))
+  const patch = (next: Partial<ChromaKeySettings>, preview?: boolean) =>
+    onChange(changedSettings(value, normalizeChromaKeySettings({ ...value, ...next })), preview)
 
   return (
     <section
@@ -101,105 +137,48 @@ export function KeyerMatteControls({
       />
 
       <div className="space-y-2">
-        <div className="space-y-1">
-          <div className="flex items-center justify-between text-[11px]">
-            <Label>{t('roto.keyer.screenSoftness')}</Label>
-            <span className="tabular-nums text-muted-foreground">
-              {Math.round(value.screenSoftness * 100)}%
-            </span>
-          </div>
-          <Slider
-            value={[value.screenSoftness]}
-            min={0}
-            max={1}
-            step={0.01}
-            disabled={disabled}
-            data-testid="chroma-screen-softness-slider"
-            onValueChange={([v]) => {
-              if (typeof v === 'number') patch({ screenSoftness: v })
-            }}
-          />
-        </div>
+        <KeyerSlider
+          id="chroma-screen-softness"
+          label={t('roto.keyer.screenSoftness')}
+          value={value.screenSoftness}
+          disabled={disabled}
+          onChange={(screenSoftness, preview) => patch({ screenSoftness }, preview)}
+        />
 
-        <div className="space-y-1">
-          <div className="flex items-center justify-between text-[11px]">
-            <Label>{t('roto.keyer.clipBlack')}</Label>
-            <span className="tabular-nums text-muted-foreground">
-              {Math.round(value.clipBlack * 100)}%
-            </span>
-          </div>
-          <Slider
-            value={[value.clipBlack]}
-            min={0}
-            max={0.95}
-            step={0.01}
-            disabled={disabled}
-            data-testid="chroma-clip-black-slider"
-            onValueChange={([v]) => {
-              if (typeof v === 'number') patch({ clipBlack: v })
-            }}
-          />
-        </div>
+        <KeyerSlider
+          id="chroma-clip-black"
+          label={t('roto.keyer.clipBlack')}
+          value={value.clipBlack}
+          max={0.95}
+          disabled={disabled}
+          onChange={(clipBlack, preview) => patch({ clipBlack }, preview)}
+        />
 
-        <div className="space-y-1">
-          <div className="flex items-center justify-between text-[11px]">
-            <Label>{t('roto.keyer.clipWhite')}</Label>
-            <span className="tabular-nums text-muted-foreground">
-              {Math.round(value.clipWhite * 100)}%
-            </span>
-          </div>
-          <Slider
-            value={[value.clipWhite]}
-            min={0.05}
-            max={1}
-            step={0.01}
-            disabled={disabled}
-            data-testid="chroma-clip-white-slider"
-            onValueChange={([v]) => {
-              if (typeof v === 'number') patch({ clipWhite: v })
-            }}
-          />
-        </div>
+        <KeyerSlider
+          id="chroma-clip-white"
+          label={t('roto.keyer.clipWhite')}
+          value={value.clipWhite}
+          min={0.05}
+          disabled={disabled}
+          onChange={(clipWhite, preview) => patch({ clipWhite }, preview)}
+        />
 
-        <div className="space-y-1">
-          <div className="flex items-center justify-between text-[11px]">
-            <Label>{t('roto.keyer.edgeChoke')}</Label>
-            <span className="tabular-nums text-muted-foreground">
-              {Math.round(value.edgeChoke * 100)}%
-            </span>
-          </div>
-          <Slider
-            value={[value.edgeChoke]}
-            min={-1}
-            max={1}
-            step={0.01}
-            disabled={disabled}
-            data-testid="chroma-edge-choke-slider"
-            onValueChange={([v]) => {
-              if (typeof v === 'number') patch({ edgeChoke: v })
-            }}
-          />
-        </div>
+        <KeyerSlider
+          id="chroma-edge-choke"
+          label={t('roto.keyer.edgeChoke')}
+          value={value.edgeChoke}
+          min={-1}
+          disabled={disabled}
+          onChange={(edgeChoke, preview) => patch({ edgeChoke }, preview)}
+        />
 
-        <div className="space-y-1">
-          <div className="flex items-center justify-between text-[11px]">
-            <Label>{t('roto.keyer.spillSuppression')}</Label>
-            <span className="tabular-nums text-muted-foreground">
-              {Math.round(value.spillSuppression * 100)}%
-            </span>
-          </div>
-          <Slider
-            value={[value.spillSuppression]}
-            min={0}
-            max={1}
-            step={0.01}
-            disabled={disabled}
-            data-testid="chroma-spill-slider"
-            onValueChange={([v]) => {
-              if (typeof v === 'number') patch({ spillSuppression: v })
-            }}
-          />
-        </div>
+        <KeyerSlider
+          id="chroma-spill"
+          label={t('roto.keyer.spillSuppression')}
+          value={value.spillSuppression}
+          disabled={disabled}
+          onChange={(spillSuppression, preview) => patch({ spillSuppression }, preview)}
+        />
       </div>
     </section>
   )
@@ -207,7 +186,7 @@ export function KeyerMatteControls({
 
 export interface LumaKeyPanelProps {
   readonly settings: Partial<LumaKeySettings>
-  readonly onChange: (next: LumaKeySettings) => void
+  readonly onChange: (next: Partial<LumaKeySettings>, preview?: boolean) => void
   readonly disabled?: boolean
 }
 
@@ -217,8 +196,8 @@ export function LumaKeyPanel({ settings, onChange, disabled = false }: LumaKeyPa
   const { t } = useTranslation()
   const value = normalizeLumaKeySettings(settings)
 
-  const patch = (next: Partial<LumaKeySettings>) =>
-    onChange(normalizeLumaKeySettings({ ...value, ...next }))
+  const patch = (next: Partial<LumaKeySettings>, preview?: boolean) =>
+    onChange(changedSettings(value, normalizeLumaKeySettings({ ...value, ...next })), preview)
 
   return (
     <section
@@ -246,65 +225,29 @@ export function LumaKeyPanel({ settings, onChange, disabled = false }: LumaKeyPa
       />
 
       <div className="space-y-2">
-        <div className="space-y-1">
-          <div className="flex items-center justify-between text-[11px]">
-            <Label>{t('roto.keyer.thresholdLow')}</Label>
-            <span className="tabular-nums text-muted-foreground">
-              {Math.round(value.thresholdLow * 100)}%
-            </span>
-          </div>
-          <Slider
-            value={[value.thresholdLow]}
-            min={0}
-            max={1}
-            step={0.01}
-            disabled={disabled}
-            data-testid="luma-threshold-low-slider"
-            onValueChange={([v]) => {
-              if (typeof v === 'number') patch({ thresholdLow: v })
-            }}
-          />
-        </div>
+        <KeyerSlider
+          id="luma-threshold-low"
+          label={t('roto.keyer.thresholdLow')}
+          value={value.thresholdLow}
+          disabled={disabled}
+          onChange={(thresholdLow, preview) => patch({ thresholdLow }, preview)}
+        />
 
-        <div className="space-y-1">
-          <div className="flex items-center justify-between text-[11px]">
-            <Label>{t('roto.keyer.thresholdHigh')}</Label>
-            <span className="tabular-nums text-muted-foreground">
-              {Math.round(value.thresholdHigh * 100)}%
-            </span>
-          </div>
-          <Slider
-            value={[value.thresholdHigh]}
-            min={0}
-            max={1}
-            step={0.01}
-            disabled={disabled}
-            data-testid="luma-threshold-high-slider"
-            onValueChange={([v]) => {
-              if (typeof v === 'number') patch({ thresholdHigh: v })
-            }}
-          />
-        </div>
+        <KeyerSlider
+          id="luma-threshold-high"
+          label={t('roto.keyer.thresholdHigh')}
+          value={value.thresholdHigh}
+          disabled={disabled}
+          onChange={(thresholdHigh, preview) => patch({ thresholdHigh }, preview)}
+        />
 
-        <div className="space-y-1">
-          <div className="flex items-center justify-between text-[11px]">
-            <Label>{t('roto.keyer.softness')}</Label>
-            <span className="tabular-nums text-muted-foreground">
-              {Math.round(value.softness * 100)}%
-            </span>
-          </div>
-          <Slider
-            value={[value.softness]}
-            min={0}
-            max={1}
-            step={0.01}
-            disabled={disabled}
-            data-testid="luma-softness-slider"
-            onValueChange={([v]) => {
-              if (typeof v === 'number') patch({ softness: v })
-            }}
-          />
-        </div>
+        <KeyerSlider
+          id="luma-softness"
+          label={t('roto.keyer.softness')}
+          value={value.softness}
+          disabled={disabled}
+          onChange={(softness, preview) => patch({ softness }, preview)}
+        />
 
         <div className="flex items-center justify-between pt-1">
           <Label htmlFor="luma-invert-switch" className="text-[11px]">

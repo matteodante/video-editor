@@ -1,3 +1,6 @@
+import { usePlaybackStore } from '@/shared/state/playback'
+import { cancelActivePropertyDrag, onPropertyDragCancelled } from '@/shared/ui/property-controls/use-property-drag'
+import { useGizmoStore } from '@/features/editor/deps/preview'
 import { useEffect } from 'react'
 import { useSelectionStore } from '@/shared/state/selection'
 import { changeEditedTarget, storePendingDrafts } from '@/shared/ui/property-controls'
@@ -19,8 +22,17 @@ export function useStorePendingDrafts(): void {
     const unsubscribe = useSelectionStore.subscribe((state, previous) => {
       if (!isSameTarget(state, previous)) changeEditedTarget()
     })
+    const unsubscribeFrame = usePlaybackStore.subscribe((state, previous) => {
+      // A seek changes the target key. Continuous playback still allows mixing.
+      if (state.currentFrame !== previous.currentFrame && !(state.isPlaying && previous.isPlaying)) {
+        cancelActivePropertyDrag()
+      }
+    })
+    const unsubscribeDrag = onPropertyDragCancelled(() => useGizmoStore.getState().clearPreview())
     window.addEventListener('beforeunload', storePendingDrafts)
     return () => {
+      unsubscribeFrame()
+      unsubscribeDrag()
       unsubscribe()
       window.removeEventListener('beforeunload', storePendingDrafts)
     }

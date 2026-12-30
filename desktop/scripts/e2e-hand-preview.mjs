@@ -287,7 +287,8 @@ async function checkNested(cdp, me, own) {
   const from = { main: await me.difference(main, back), inside: await me.difference(inside, back) }
   // The nested clip is larger now, and it is the only thing that changed.
   assert(from.main > SAME && from.main < from.inside / 5, 'the preview shows the main timeline, with the new nested picture', from)
-  await me.click(testId('scene3d-nav-dolly'))
+  assert(await cdp.evalValue(`!document.querySelector('[data-testid=scene3d-steer-surface][data-tool]')`),
+    'returning to the main timeline leaves its camera disarmed')
   // Each timeline has a history of its own, so the step is taken back where it was made.
   await enter()
   await me.oneEdit('undo of the wheel', me.undo)

@@ -2,6 +2,7 @@ import { memo, useCallback, useEffect, useRef, useState, type ReactNode } from '
 import { useTranslation } from 'react-i18next'
 import { Pipette, RotateCcw } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { useGizmoStore } from '@/features/effects/deps/preview-contract'
 import { usePreviewBridgeStore } from '@/shared/state/preview-bridge'
 import { KeyframeToggle } from '@/features/effects/deps/keyframes-contract'
 import { KeyedField } from '@/features/effects/deps/timeline-contract'
@@ -34,6 +35,7 @@ interface GpuWheelsPanelProps extends GpuKeyframePanelProps {
   /** The first clip that has the effect may not be the one on show. */
   keyedOn?: { itemIds: string[]; effect: ItemEffect }
   layout?: 'sidebar' | 'dock'
+  onCancelWheel?: () => void
   onParamsBatchChange: (effectId: string, updates: GpuParamUpdates) => void
   onParamsBatchLiveChange: (effectId: string, updates: GpuParamUpdates) => void
 }
@@ -212,6 +214,7 @@ export const GpuWheelsPanel = memo(function GpuWheelsPanel({
   onParamChange,
   onParamLiveChange,
   onParamsBatchChange,
+  onCancelWheel,
   onParamsBatchLiveChange,
   onReset,
   onToggle,
@@ -233,6 +236,11 @@ export const GpuWheelsPanel = memo(function GpuWheelsPanel({
 
   const [liveOverlay, setLiveOverlay] = useState<GpuParamUpdates | null>(null)
   useEffect(() => setLiveOverlay(null), [effect.id])
+  const cancelPreview = useCallback(() => {
+    setLiveOverlay(null)
+    onCancelWheel?.()
+    useGizmoStore.getState().clearPreview()
+  }, [onCancelWheel])
   const displayParams = liveOverlay ? { ...gpuEffect.params, ...liveOverlay } : gpuEffect.params
 
   const emitLiveParam = (key: string, value: number | boolean | string) => {
@@ -406,6 +414,7 @@ export const GpuWheelsPanel = memo(function GpuWheelsPanel({
         <div className="flex min-w-0 items-center gap-0.5">
           <span className="flex min-w-0 flex-1 flex-col items-center">
             <DockNumberInput
+              onCancel={cancelPreview}
               ariaLabel={label}
               name={`dock-${key}`}
               value={formatWheelDisplayValue(display, toWheelDisplay(display, value))}
@@ -501,6 +510,7 @@ export const GpuWheelsPanel = memo(function GpuWheelsPanel({
           {masterChip && (
             <KeyedField {...level} className="flex min-w-0 flex-col items-center">
               <DockNumberInput
+                onCancel={cancelPreview}
                 ariaLabel={wheelLabel}
                 name={`dock-${levelKey}`}
                 value={formatParamValue(levelDisplay, display.step)}
@@ -522,6 +532,7 @@ export const GpuWheelsPanel = memo(function GpuWheelsPanel({
               className="flex min-w-0 flex-col items-center"
             >
               <DockNumberInput
+                onCancel={cancelPreview}
                 ariaLabel={`${wheelLabel} ${WHEEL_CHANNEL_LABELS[index]}`}
                 name={`dock-${levelKey}-${WHEEL_CHANNEL_LABELS[index].toLowerCase()}`}
                 value={formatParamValue(channels[index], display.step)}
@@ -542,6 +553,7 @@ export const GpuWheelsPanel = memo(function GpuWheelsPanel({
         </div>
         <KeyedField {...level} className="w-full">
           <DockThumbWheel
+            onCancel={cancelPreview}
             ariaLabel={`${wheelLabel} thumb wheel`}
             name={`dock-${levelKey}-thumb`}
             value={levelDisplay}
@@ -571,6 +583,9 @@ export const GpuWheelsPanel = memo(function GpuWheelsPanel({
               value={value}
               onChange={(v) => emitCommitParam(key, v)}
               onLiveChange={(v) => emitLiveParam(key, v)}
+              onCancel={cancelPreview}
+              aria-label={label}
+              data-testid={`wheels-param-${key}`}
               min={param.min ?? -100}
               max={param.max ?? 100}
               step={param.step ?? 1}
@@ -599,7 +614,7 @@ export const GpuWheelsPanel = memo(function GpuWheelsPanel({
     })
 
   return (
-    <div className={cn('space-y-0', isDock && 'flex h-full min-h-0 flex-col overflow-hidden')}>
+    <div data-testid={isDock ? 'wheels-dock' : 'wheels-sidebar'} className={cn('space-y-0', isDock && 'flex h-full min-h-0 flex-col overflow-hidden')}>
       {picking && <AppEyedropperOverlay onResolve={handlePicked} previewOnly />}
       <EffectPanelHeaderRow
         label={
@@ -662,6 +677,7 @@ export const GpuWheelsPanel = memo(function GpuWheelsPanel({
               <div className="grid min-h-full grid-cols-[repeat(4,minmax(2.75rem,1fr))] items-center gap-2">
                 {DOCK_WHEEL_DESCRIPTORS.map((desc) => (
                   <WheelControl
+                    onCancel={cancelPreview}
                     key={desc.labelKey}
                     itemIds={keyedOn.itemIds}
                     discLanes={lanesOf([desc.hueKey, desc.amountKey])}
@@ -712,6 +728,7 @@ export const GpuWheelsPanel = memo(function GpuWheelsPanel({
             <div ref={wheelGridRef} className="grid grid-cols-3 gap-1">
               {WHEEL_DESCRIPTORS.map((desc) => (
                 <WheelControl
+                  onCancel={cancelPreview}
                   key={desc.labelKey}
                   itemIds={keyedOn.itemIds}
                   discLanes={lanesOf([desc.hueKey, desc.amountKey])}

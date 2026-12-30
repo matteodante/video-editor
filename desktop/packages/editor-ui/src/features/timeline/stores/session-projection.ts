@@ -644,6 +644,8 @@ export function projectSessionJsonToStores(
             : null)
         return {
           ...stash,
+          fps: rootFps,
+          currentFrame: rescaleFrameForFpsChange(stash.currentFrame, stash.fps, rootFps),
           items: rootItems,
           tracks: rootTracks,
           transitions: rootTransitions,
@@ -666,6 +668,8 @@ export function projectSessionJsonToStores(
             : null
       return {
         ...stash,
+        fps: comp.fps,
+        currentFrame: rescaleFrameForFpsChange(stash.currentFrame, stash.fps, comp.fps),
         items: comp.items,
         tracks: comp.tracks,
         transitions: comp.transitions,
@@ -706,7 +710,7 @@ export function projectSessionJsonToStores(
   }
 
   const fps = activeComp?.fps ?? raw.metadata?.fps ?? prevFps
-  if (fps !== prevFps) useTimelineSettingsStore.getState().setFps(fps)
+  if (fps !== useTimelineSettingsStore.getState().fps) useTimelineSettingsStore.getState().setFps(fps)
 
   const sameProject = !prevProjectId || !raw.id || prevProjectId === raw.id
   if (sameProject && !didResetToRoot && prevFps > 0 && fps > 0 && Math.abs(fps - prevFps) > 1e-6) {

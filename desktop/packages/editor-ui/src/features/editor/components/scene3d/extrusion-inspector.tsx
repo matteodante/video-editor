@@ -1,3 +1,4 @@
+import { sceneNumber } from './scene-number'
 import { useTranslation } from 'react-i18next'
 import { DraftNumberField, UnitColorField } from '@/shared/ui/property-controls'
 import {
@@ -16,7 +17,7 @@ export interface ExtrusionInspectorProps {
   /** The layer the settings belong to. */
   scope: string
   extrusion: ExtrusionSettingsState | null
-  onChange: (next: ExtrusionSettingsState | null) => void
+  onChange: (next: ExtrusionSettingsState | null, preview?: boolean) => void
 }
 
 function MaterialEditorSection({
@@ -28,7 +29,7 @@ function MaterialEditorSection({
   title: string
   testIdPrefix: string
   material: ExtrusionMaterialState
-  onChange: (next: ExtrusionMaterialState) => void
+  onChange: (next: ExtrusionMaterialState, preview?: boolean) => void
 }) {
   const { t } = useTranslation()
   return (
@@ -57,7 +58,7 @@ function MaterialEditorSection({
           step={0.05}
           data-testid={`${testIdPrefix}-metallic`}
           value={Number(material.metallic.toFixed(2))}
-          onCommit={(v) => onChange({ ...material, metallic: v })}
+          {...sceneNumber((v, preview) => onChange({ ...material, metallic: v }, preview))}
           className="h-6 rounded border border-border bg-background px-1.5 text-[11px] tabular-nums"
         />
       </label>
@@ -71,7 +72,7 @@ function MaterialEditorSection({
           step={0.05}
           data-testid={`${testIdPrefix}-roughness`}
           value={Number(material.roughness.toFixed(2))}
-          onCommit={(v) => onChange({ ...material, roughness: v })}
+          {...sceneNumber((v, preview) => onChange({ ...material, roughness: v }, preview))}
           className="h-6 rounded border border-border bg-background px-1.5 text-[11px] tabular-nums"
         />
       </label>
@@ -84,9 +85,9 @@ export function ExtrusionInspector({ scope, extrusion, onChange }: ExtrusionInsp
   const lastExtrusion = useLastSetting('extrusion', extrusion, scope, createDefaultExtrusion)
   const enabled = extrusion !== null
 
-  const patch = (partial: Partial<ExtrusionSettingsState>) => {
+  const patch = (partial: Partial<ExtrusionSettingsState>, preview?: boolean) => {
     const base = extrusion ?? createDefaultExtrusion()
-    onChange(normalizeExtrusion({ ...base, ...partial }))
+    onChange(normalizeExtrusion({ ...base, ...partial }), preview)
   }
 
   return (
@@ -118,7 +119,7 @@ export function ExtrusionInspector({ scope, extrusion, onChange }: ExtrusionInsp
               step={2}
               data-testid="extrusion-depth-input"
               value={Number(extrusion.depth.toFixed(1))}
-              onCommit={(v) => patch({ depth: v })}
+              {...sceneNumber((v, preview) => patch({ depth: v }, preview))}
               className="h-6 rounded border border-border bg-background px-1.5 text-[11px] tabular-nums"
             />
           </label>
@@ -170,7 +171,7 @@ export function ExtrusionInspector({ scope, extrusion, onChange }: ExtrusionInsp
                   step={0.5}
                   data-testid="extrusion-bevel-depth"
                   value={Number(extrusion.bevelDepth.toFixed(1))}
-                  onCommit={(v) => patch({ bevelDepth: v })}
+                  {...sceneNumber((v, preview) => patch({ bevelDepth: v }, preview))}
                   className="h-6 rounded border border-border bg-background px-1.5 text-[11px] tabular-nums"
                 />
               </label>
@@ -186,7 +187,7 @@ export function ExtrusionInspector({ scope, extrusion, onChange }: ExtrusionInsp
                     step={1}
                     data-testid="extrusion-bevel-segments"
                     value={extrusion.bevelSegments}
-                    onCommit={(v) => patch({ bevelSegments: v })}
+                    {...sceneNumber((v, preview) => patch({ bevelSegments: v }, preview))}
                     className="h-6 rounded border border-border bg-background px-1.5 text-[11px] tabular-nums"
                   />
                 </label>
@@ -199,19 +200,19 @@ export function ExtrusionInspector({ scope, extrusion, onChange }: ExtrusionInsp
               title={t('scene3dLights.extrusion.frontMaterial')}
               testIdPrefix="extrusion-front"
               material={extrusion.frontMaterial}
-              onChange={(frontMaterial) => patch({ frontMaterial })}
+              onChange={(frontMaterial, preview) => patch({ frontMaterial }, preview)}
             />
             <MaterialEditorSection
               title={t('scene3dLights.extrusion.bevelMaterial')}
               testIdPrefix="extrusion-bevel"
               material={extrusion.bevelMaterial}
-              onChange={(bevelMaterial) => patch({ bevelMaterial })}
+              onChange={(bevelMaterial, preview) => patch({ bevelMaterial }, preview)}
             />
             <MaterialEditorSection
               title={t('scene3dLights.extrusion.sideMaterial')}
               testIdPrefix="extrusion-side"
               material={extrusion.sideMaterial}
-              onChange={(sideMaterial) => patch({ sideMaterial })}
+              onChange={(sideMaterial, preview) => patch({ sideMaterial }, preview)}
             />
           </div>
         </>

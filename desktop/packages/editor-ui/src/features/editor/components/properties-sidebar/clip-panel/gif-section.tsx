@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Image, RotateCcw } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -28,13 +28,11 @@ export function GifSection({ items }: GifSectionProps) {
   const gifItems = useMemo(() => items.filter(isAnimatedImageItem), [items])
 
   const itemIds = useMemo(() => gifItems.map((item) => item.id), [gifItems])
-  const [draftSpeed, setDraftSpeed] = useState<number | null>(null)
 
   const speed = getMixedValue(gifItems, (item) => item.speed, 1)
 
   const commitSpeedChange = useCallback(
     (newSpeed: number) => {
-      setDraftSpeed(null)
       const roundedSpeed = Math.round(newSpeed * 100) / 100
       const clampedSpeed = Math.max(MIN_SPEED, Math.min(MAX_SPEED, roundedSpeed))
 
@@ -61,11 +59,6 @@ export function GifSection({ items }: GifSectionProps) {
     [itemIds],
   )
 
-  const handleSpeedLiveChange = useCallback((newSpeed: number) => {
-    const roundedSpeed = Math.round(newSpeed * 100) / 100
-    setDraftSpeed(Math.max(MIN_SPEED, Math.min(MAX_SPEED, roundedSpeed)))
-  }, [])
-
   const handleResetSpeed = useCallback(() => {
     const tolerance = 0.01
     const needsReset = useItemsStore
@@ -89,9 +82,8 @@ export function GifSection({ items }: GifSectionProps) {
       <PropertyRow label={t('editor.gifSection.speed')}>
         <div className="flex items-center gap-1 w-full">
           <NumberInput
-            value={draftSpeed ?? speed}
+            value={speed}
             onChange={commitSpeedChange}
-            onLiveChange={handleSpeedLiveChange}
             min={MIN_SPEED}
             max={MAX_SPEED}
             step={0.1}

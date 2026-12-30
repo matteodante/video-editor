@@ -215,6 +215,8 @@ export function getResolvedAnimatedEffectParamValue(
   itemKeyframes: ItemKeyframes | undefined,
   relativeFrame: number,
   paramKey: string,
+  globalFrame?: number,
+  beforeExpressions = false,
 ): number | string | null {
   if (effectEntry.effect.type !== 'gpu-effect') {
     return null
@@ -269,9 +271,56 @@ export function getResolvedAnimatedEffectParamValue(
     return baseValue
   }
 
-  return resolveKeyframedScalarValue(keyframes, relativeFrame, baseValue, {
+  return resolveKeyframedScalarValue(keyframes, relativeFrame, baseValue, beforeExpressions ? undefined : {
     itemId: itemKeyframes?.itemId,
+    globalFrame,
     property,
   })
 }
 
+export function getResolvedGpuEffectForFrame(
+  entry: ItemEffect,
+  item: TimelineItem | null,
+  itemKeyframes: ItemKeyframes | undefined,
+  currentFrame: number,
+  beforeExpressions = false,
+): GpuEffect {
+  const gpuEffect = entry.effect as GpuEffect
+  const definition = getGpuEffect(gpuEffect.gpuEffectType)
+  if (!item || !definition) return gpuEffect
+
+  const relativeFrame = currentFrame - item.from
+  let nextParams = gpuEffect.params
+  let changed = false
+
+  for (const [paramKey, param] of Object.entries(definition.params)) {
+    if ((param.type !== 'number' && param.type !== 'color') || !param.animatable) continue
+
+    const value = getResolvedAnimatedEffectParamValue(entry, itemKeyframes, relativeFrame, paramKey, currentFrame, beforeExpressions)
+    if (value === null || nextParams[paramKey] === value) continue
+
+    if (!changed) {
+      nextParams = { ...gpuEffect.params }
+      changed = true
+    }
+    nextParams[paramKey] = value
+  }
+
+  return changed ? { ...gpuEffect, params: nextParams } : gpuEffect
+}
+
+// Live previews replace the whole stack in the renderer. Preserve animation on
+// sibling effects and untouched parameters, but never store this evaluated copy.
+// The renderer still evaluates expressions on this stack, so bypass the cache
+// of post-expression scalar values used to display the inspector.
+export function resolveEffectStackForPreview(
+  item: TimelineItem,
+  keys: ItemKeyframes | undefined,
+  frame: number,
+): ItemEffect[] {
+  return (item.effects ?? []).map(entry => {
+    if (entry.effect.type !== 'gpu-effect') return entry
+    const effect = getResolvedGpuEffectForFrame(entry, item, keys, frame, true)
+    return effect === entry.effect ? entry : { ...entry, effect }
+  })
+}

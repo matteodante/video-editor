@@ -8,6 +8,7 @@ import { Label } from '@/components/ui/label'
 import { DraftNumberField, useTypedText } from '@/shared/ui/property-controls'
 import { DEFAULT_PROJECT_HEIGHT, DEFAULT_PROJECT_WIDTH } from '@/shared/projects/defaults'
 import { updateItem, updateItems, useTimelineSettingsStore } from '@/features/editor/deps/timeline-store'
+import { useGizmoStore } from '@/features/editor/deps/preview'
 import { usePlaybackStore } from '@/shared/state/playback'
 import {
   buildCueText,
@@ -181,6 +182,16 @@ const VirtualTranscriptSubtitleEditor = memo(function VirtualTranscriptSubtitleE
 
   const styleItems = useMemo(() => [styleSample], [styleSample])
 
+  const previewStylePatch = (resolve: CaptionPatchFactory) => {
+    const previews = clips.map(({ id, transcriptCaptions }) => [id, {
+      transcriptCaptions: {
+        ...transcriptCaptions,
+        style: { ...transcriptCaptions.style, ...resolve(transcriptCaptions.style?.transform) },
+      },
+    }])
+    useGizmoStore.getState().setPropertiesPreviewNew(Object.fromEntries(previews))
+  }
+
   const applyStylePatch = useCallback(
     (resolve: CaptionPatchFactory) => {
       updateTranscriptCaptions(clips, (captions) => ({
@@ -250,6 +261,7 @@ const VirtualTranscriptSubtitleEditor = memo(function VirtualTranscriptSubtitleE
             canvasWidth={canvasWidth}
             canvasHeight={canvasHeight}
             onApplyPatch={applyStylePatch}
+            onPreviewPatch={previewStylePatch}
           />
 
           <p className="text-xs text-muted-foreground">
@@ -295,6 +307,7 @@ const VirtualTranscriptSubtitleEditor = memo(function VirtualTranscriptSubtitleE
           canvasWidth={canvasWidth}
           canvasHeight={canvasHeight}
           onApplyPatch={applyStylePatch}
+          onPreviewPatch={previewStylePatch}
         />
 
         <VirtualCueList

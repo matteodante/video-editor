@@ -185,8 +185,9 @@ export const useScene3DViewportStore = create<Scene3DViewportStoreState>((set) =
     set((state) => ({
       viewPreset,
       viewTool:
-        (state.viewTool === 'orbit' && isFlatView(viewPreset)) ||
-        (state.viewTool === 'roll' && viewPreset !== 'activeCamera')
+        // A drag that only changed an inspection view must not edit a saved camera.
+        (state.viewPreset === 'activeCamera') !== (viewPreset === 'activeCamera') ||
+        (state.viewTool === 'orbit' && isFlatView(viewPreset))
           ? null
           : state.viewTool,
     })),
@@ -206,7 +207,15 @@ export const useScene3DViewportStore = create<Scene3DViewportStoreState>((set) =
           }
         : {},
     ),
-  forgetProject: () => set({ orbits: {}, liveEdit: null, layerTransformsByItemId: {} }),
+  forgetProject: () => set({
+    ...NO_LAYOUT,
+    viewPreset: 'activeCamera',
+    gizmoMode: 'translate',
+    viewTool: null,
+    orbits: {},
+    liveEdit: null,
+    layerTransformsByItemId: {},
+  }),
   setLayout: (layout, source) =>
     set((state) => {
       const viewId = viewIdOf(source.compositionId, source.viewPreset)

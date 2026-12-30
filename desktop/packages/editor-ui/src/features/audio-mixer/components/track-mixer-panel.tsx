@@ -43,7 +43,6 @@ import {
   buildBypassAudioPluginCommand,
   buildRemoveAudioPluginCommand,
   buildReorderAudioPluginsCommand,
-  buildSetAudioPluginParamCommand,
   dispatchAudioPluginCommand,
   extractProjectedPluginSlots,
   mapHostScanReport,
@@ -395,23 +394,6 @@ export const TrackMixerPanel = memo(function TrackMixerPanel({ docked }: TrackMi
     [updateOptimisticStripSlots],
   )
 
-  const handleChangePluginParam = useCallback(
-    (stripId: string, slotId: string, paramId: number, value: number) => {
-      updateOptimisticStripSlots(stripId, (current) =>
-        current.map((slot) =>
-          slot.id === slotId
-            ? { ...slot, parameters: { ...slot.parameters, [paramId]: value } }
-            : slot,
-        ),
-      )
-      void dispatchAudioPluginCommand(
-        buildSetAudioPluginParamCommand(stripId, slotId, paramId, value),
-        'SET_AUDIO_PLUGIN_PARAM',
-      )
-    },
-    [updateOptimisticStripSlots],
-  )
-
   const handleTogglePluginGui = useCallback(
     (stripId: string, slot: AudioPluginSlotView) => {
       const bridge = getHostBridge()?.audioPlugins
@@ -554,7 +536,6 @@ export const TrackMixerPanel = memo(function TrackMixerPanel({ docked }: TrackMi
                   onRemovePlugin={handleRemovePlugin}
                   onTogglePluginBypass={handleTogglePluginBypass}
                   onReorderPlugins={handleReorderPlugins}
-                  onChangePluginParam={handleChangePluginParam}
                   onTogglePluginGui={handleTogglePluginGui}
                   onReloadPluginSlot={handleReloadPluginSlot}
                   onOpenPluginScanner={() => setScannerOpen(true)}

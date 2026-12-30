@@ -11,7 +11,6 @@ const UI_SRC = 'packages/editor-ui/src/'
 
 // `covered by ...`: the interface does the same through something else. `no control yet`: it does not.
 const AGENT_ONLY = {
-  addTrack: 'covered by setTracks (Add track in the timeline)',
   removeTrack: 'covered by setTracks (Delete track)',
   addLayer: 'covered by insertItems (media drops, the adjustment layer button, the Motion add-layer menu)',
   rippleDelete: 'covered by rippleDeleteItems (Ripple delete on the selection)',

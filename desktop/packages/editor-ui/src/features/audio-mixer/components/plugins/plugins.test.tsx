@@ -198,7 +198,6 @@ describe('PluginInsertRack', () => {
         onRemovePlugin={noop}
         onToggleBypass={noop}
         onReorderPlugins={noop}
-        onChangeParam={noop}
         onToggleGui={noop}
         onReloadSlot={noop}
         onOpenScanner={noop}

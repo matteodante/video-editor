@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next'
 
 import { Separator } from '@/components/ui/separator'
 import { cn } from '@/shared/ui/cn'
+import { useGizmoStore } from '@/features/editor/deps/preview'
 import { updateItems } from '@/features/editor/deps/timeline-store'
 import type { SubtitleSegmentItem, TextItem } from '@/types/timeline'
 
@@ -23,6 +24,7 @@ interface CaptionStyleControlsProps {
   items: CaptionStylableItem[]
   canvasWidth: number
   canvasHeight: number
+  onPreviewPatch?: (resolve: CaptionPatchFactory) => void
   onApplyPatch?: (resolve: CaptionPatchFactory) => void
 }
 
@@ -31,11 +33,13 @@ export const CaptionStyleControls = memo(function CaptionStyleControls({
   canvasWidth,
   canvasHeight,
   onApplyPatch,
+  onPreviewPatch,
 }: CaptionStyleControlsProps) {
   const { t } = useTranslation()
 
   const applyPatch = useCallback(
     (patch: CaptionPatch | CaptionPatchFactory) => {
+      useGizmoStore.getState().clearPreview()
       const resolve = typeof patch === 'function' ? patch : () => patch
       if (onApplyPatch) {
         onApplyPatch(resolve)
@@ -65,20 +69,21 @@ export const CaptionStyleControls = memo(function CaptionStyleControls({
   const hasBackground = !!sample.backgroundColor
   const verticalRange = Math.max(1, Math.round(canvasHeight / 2))
 
-  const updateVerticalPosition = (value: number) => {
-    applyPatch((transform) => ({
-      transform: {
-        ...(transform ?? {
-          x: 0,
-          y: 0,
-          width: 0,
-          height: 0,
-          rotation: 0,
-          opacity: 1,
-        }),
-        y: value,
-      },
-    }))
+  const previewStyle = (patch: { fontSize?: number; textPadding?: number }) => {
+    if (onPreviewPatch) return onPreviewPatch(() => patch)
+    useGizmoStore.getState().setPropertiesPreviewNew(Object.fromEntries(items.map(({ id }) => [id, patch])))
+  }
+
+  const verticalPatch = (y: number): CaptionPatchFactory => (transform) => ({
+    transform: {
+      ...(transform ?? { x: 0, width: 0, height: 0, rotation: 0, opacity: 1 }),
+      y,
+    },
+  })
+
+  const previewVertical = (y: number) => {
+    if (onPreviewPatch) return onPreviewPatch(verticalPatch(y))
+    useGizmoStore.getState().setTransformPreview(Object.fromEntries(items.map(({ id }) => [id, { y }])))
   }
 
   return (
@@ -122,7 +127,7 @@ export const CaptionStyleControls = memo(function CaptionStyleControls({
         <SliderInput
           value={sampleFontSize}
           onChange={(fontSize) => applyPatch({ fontSize })}
-          onLiveChange={(fontSize) => applyPatch({ fontSize })}
+          onLiveChange={(fontSize) => previewStyle({ fontSize })}
           min={8}
           max={400}
           step={1}
@@ -134,8 +139,8 @@ export const CaptionStyleControls = memo(function CaptionStyleControls({
       <PropertyRow label={t('editor.captionStyleControls.vertical')}>
         <SliderInput
           value={verticalY}
-          onChange={updateVerticalPosition}
-          onLiveChange={updateVerticalPosition}
+          onChange={(y) => applyPatch(verticalPatch(y))}
+          onLiveChange={previewVertical}
           min={-verticalRange}
           max={verticalRange}
           step={1}
@@ -172,7 +177,7 @@ export const CaptionStyleControls = memo(function CaptionStyleControls({
           <SliderInput
             value={sampleTextPadding}
             onChange={(textPadding) => applyPatch({ textPadding })}
-            onLiveChange={(textPadding) => applyPatch({ textPadding })}
+            onLiveChange={(textPadding) => previewStyle({ textPadding })}
             min={0}
             max={80}
             step={1}

@@ -25,7 +25,10 @@ export { useItemsStore } from '@/features/preview/deps/timeline-store'
 export {
   Scene3DInspector,
   Vec3Row,
-  commitTransform3d,
+  transform3dEdit,
+  dropSceneEdit,
+  showSceneEdit,
+  storeSceneEdit,
   createDefaultCamera3D,
   createDefaultTransform3D,
   hydrateTransform3DFromRecord,

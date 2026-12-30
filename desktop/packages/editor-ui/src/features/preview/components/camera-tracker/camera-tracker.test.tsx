@@ -187,6 +187,8 @@ describe('CameraTrackerPanel, CameraTrackerOverlay & 10-locale completeness', ()
     )
     expect(solvedHtml).toContain('data-testid="camera-tracker-rms-badge"')
     expect(solvedHtml).toContain('data-testid="camera-tracker-point-size"')
+    const size = useCameraTrackerStore.getState().pointSize
+    expect(solvedHtml).toMatch(new RegExp(`<input [^>]*data-testid="camera-tracker-point-size-value"[^>]*value="${size}"`))
     expect(solvedHtml).toContain('data-testid="camera-tracker-focal-mode"')
     expect(solvedHtml).toContain('data-testid="camera-tracker-btn-ground-plane"')
     expect(solvedHtml).toContain('data-testid="camera-tracker-btn-create-null"')

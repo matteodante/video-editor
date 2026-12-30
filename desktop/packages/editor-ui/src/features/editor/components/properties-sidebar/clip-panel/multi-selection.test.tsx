@@ -2,6 +2,7 @@ import type { ComponentProps } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ShapeItem, SubtitleSegmentItem, TimelineItem } from '@/types/timeline'
+import { useGizmoStore } from '@/features/editor/deps/preview'
 import { useItemsStore } from '@/features/timeline/stores/items-store'
 import { useKeyframesStore } from '@/features/timeline/stores/keyframes-store'
 import { useSessionStore } from '@/features/timeline/stores/session-store'
@@ -147,7 +148,17 @@ describe('Clip inspector multi-selection', () => {
     await open(items)
     renderToStaticMarkup(<SubtitleSection items={items} canvas={canvas} />)
     expect(vertical).toBeDefined()
+    vertical!.onLiveChange!(70)
+    for (const [i, item] of items.entries()) {
+      const shown = useGizmoStore.getState().preview?.[item.id]
+      if (kind === 'transcript') {
+        expect(shown?.properties?.transcriptCaptions?.style?.transform).toEqual({ ...transforms[i], y: 70 })
+        expect(shown?.transform).toBeUndefined()
+      } else expect(shown?.transform?.y).toBe(70)
+      expect(stored(item.id)?.transform?.y).not.toBe(70)
+    }
     vertical!.onChange(70)
+    expect(useGizmoStore.getState().preview).toBeNull()
     await flush()
     for (const [i, item] of items.entries()) {
       const clip = stored(item.id)

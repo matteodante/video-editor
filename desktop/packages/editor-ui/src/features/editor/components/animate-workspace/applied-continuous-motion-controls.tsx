@@ -1,4 +1,5 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { usePropertyEdit } from '@/shared/ui/property-controls/use-property-drag'
+import { memo, useCallback, useMemo, useState } from 'react'
 import { Settings2, Trash2, WandSparkles, Waves } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
@@ -181,16 +182,7 @@ export const AppliedContinuousMotionControls = memo(function AppliedContinuousMo
   const { t } = useTranslation()
   const keyframesByItemId = useKeyframesStore((state) => state.keyframesByItemId)
   const [bakeDialogOpen, setBakeDialogOpen] = useState(false)
-  const modifierEditRef = useRef<ReturnType<typeof beginMotionModifierEdit> | null>(null)
-  useEffect(
-    () => () => {
-      if (modifierEditRef.current) {
-        cancelMotionModifierEdit(modifierEditRef.current)
-        modifierEditRef.current = null
-      }
-    },
-    [],
-  )
+  const modifierEditRef = usePropertyEdit<ReturnType<typeof beginMotionModifierEdit>>(cancelMotionModifierEdit)
   const itemIds = useMemo(() => items.map((item) => item.id), [items])
   const activeModulators = useMemo(
     () =>

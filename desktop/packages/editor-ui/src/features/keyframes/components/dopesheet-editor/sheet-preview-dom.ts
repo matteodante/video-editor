@@ -7,7 +7,7 @@ export interface UseSheetPreviewDomOptions {
   committedKeyframeSelectionRef: RefObject<Set<string>>
   keyframeMetaByIdRef: RefObject<Map<string, KeyframeMeta>>
   dragStateRef: RefObject<DragState | null>
-  getRenderedKeyframeX: (frame: number) => number | null
+  getRenderedKeyframeX?: (frame: number) => number | null
   setSheetPreviewFrames: Dispatch<SetStateAction<Record<string, number> | null>>
   setSheetPreviewDuplicateKeyframeIds: Dispatch<SetStateAction<string[] | null>>
 }
@@ -139,7 +139,9 @@ const applyDragPreviewFrames = useCallback(
       setSheetPreviewDuplicateKeyframeIds(duplicatePreviewIds)
     })
 
-    if (duplicatePreviewIds) {
+    // On the linked timeline the layout effect just positioned each button at
+    // the live zoom. The settled viewport can still refer to the previous zoom.
+    if (duplicatePreviewIds || !getRenderedKeyframeX) {
       appliedDragPreviewFramesRef.current = nextPreviewFrames
       return
     }

@@ -1,15 +1,15 @@
-import { memo, useCallback, useEffect, useMemo, useRef, type PointerEvent } from 'react'
+import { useTranslation } from 'react-i18next'
+import { memo, useCallback, useEffect, useMemo, type PointerEvent } from 'react'
 import { useSelectionStore } from '@/shared/state/selection'
 import type { ItemEffect } from '@/types/effects'
 import type { TimelineItem } from '@/types/timeline'
-import { usePlaybackStore } from '@/shared/state/playback'
+import { useEffectHandle } from '../hooks/use-effect-handle'
 import { useGizmoStore } from '../stores/gizmo-store'
 import { usePowerWindowEditorStore } from '../stores/power-window-editor-store'
 import {
   applyKeyedAndStored,
   setItemEffects,
   useItemsStore,
-  useKeyframesStore,
 } from '../deps/timeline-store'
 import type { CoordinateParams, Point } from '../types/gizmo'
 import { screenToCanvas } from '../utils/coordinate-transform'
@@ -128,23 +128,12 @@ const PowerWindowOverlay = memo(function PowerWindowOverlay({
   item,
   playerSize,
 }: PowerWindowOverlayProps) {
-  const dragRef = useRef<PowerWindowDragState | null>(null)
-  const dragEffectsRef = useRef<ItemEffect[] | null>(null)
-  const setEffectsPreviewNew = useGizmoStore((s) => s.setEffectsPreviewNew)
-  const clearPreviewForItems = useGizmoStore((s) => s.clearPreviewForItems)
-  const previewEffect = useGizmoStore((s) =>
-    s.preview?.[item.id]?.effects?.find((entry) => entry.id === effect.id),
-  )
-  const itemKeyframes = useKeyframesStore((s) => s.keyframesByItemId[item.id])
-
-  const params = readPowerWindowParams(previewEffect ?? effect)
-  const currentEffects = useMemo(
-    () =>
-      (item.effects ?? []).map((entry) =>
-        entry.id === effect.id && previewEffect ? previewEffect : entry,
-      ),
-    [effect.id, item.effects, previewEffect],
-  )
+  const { t } = useTranslation()
+  const {
+    drag: dragRef, stack, display, keys: itemKeyframes, frame, clear: clearPreviewForItems,
+    set: setEffectsPreviewNew, cancelPointer,
+  } = useEffectHandle<PowerWindowDragState & { pointerId: number }>(item, effect)
+  const params = readPowerWindowParams(display)
   const canvasAspectRatio =
     coordParams.projectSize.width / Math.max(coordParams.projectSize.height, 1)
 
@@ -152,26 +141,26 @@ const PowerWindowOverlay = memo(function PowerWindowOverlay({
     (nextParams: PowerWindowParams) => {
       setEffectsPreviewNew({
         [item.id]: buildPowerWindowEffects(
-          dragEffectsRef.current ?? currentEffects,
+          stack,
           effect.id,
           nextParams,
         ),
       })
     },
-    [currentEffects, effect.id, item.id, setEffectsPreviewNew],
+    [stack, effect.id, item.id, setEffectsPreviewNew],
   )
 
   const commit = useCallback(
     (nextParams: PowerWindowParams, startParams: PowerWindowParams) => {
       const changedUpdates: Record<string, number> = {}
       for (const key of POWER_WINDOW_NUMBER_KEYS) {
-        if (nextParams[key] !== startParams[key]) changedUpdates[key] = nextParams[key]
+        if (Math.abs(nextParams[key] - startParams[key]) > 1e-6) changedUpdates[key] = nextParams[key]
       }
       const plan = planEffectGizmoCommit(
         item,
         effect,
         itemKeyframes,
-        usePlaybackStore.getState().currentFrame,
+        frame,
         changedUpdates,
       )
       const storeBase = () => {
@@ -181,20 +170,23 @@ const PowerWindowOverlay = memo(function PowerWindowOverlay({
           {
             itemId: item.id,
             effects: buildPowerWindowEffects(
-              dragEffectsRef.current ?? currentEffects,
+              item.effects ?? [],
               effect.id,
               baseParams,
-              POWER_WINDOW_NUMBER_KEYS,
+              POWER_WINDOW_NUMBER_KEYS.filter(key => key in plan.baseParamUpdates),
             ),
           },
         ])
       }
-      applyKeyedAndStored(plan.autoKeyframeOperations, Object.keys(plan.baseParamUpdates).length > 0 ? storeBase : null)
+      const store = Object.keys(plan.baseParamUpdates).length > 0
+      if (store || plan.autoKeyframeOperations.length) {
+        applyKeyedAndStored(plan.autoKeyframeOperations, store ? storeBase : null)
+      }
       clearPreviewForItems([item.id])
     },
     [
       clearPreviewForItems,
-      currentEffects,
+      frame,
       effect,
       item,
       itemKeyframes,
@@ -203,24 +195,24 @@ const PowerWindowOverlay = memo(function PowerWindowOverlay({
 
   const handlePointerDown = useCallback(
     (handle: PowerWindowHandle, event: PointerEvent<HTMLElement>) => {
-      if (!params) return
+      if (!params || event.button !== 0 || dragRef.current) return
       event.preventDefault()
       event.stopPropagation()
       event.currentTarget.setPointerCapture?.(event.pointerId)
       dragRef.current = {
         handle,
+        pointerId: event.pointerId,
         startParams: params,
         startUv: pointerToCanvasUv(event, coordParams),
       }
-      dragEffectsRef.current = currentEffects
     },
-    [coordParams, currentEffects, params],
+    [coordParams, dragRef, params],
   )
 
   const handlePointerMove = useCallback(
     (event: PointerEvent<HTMLElement>) => {
       const drag = dragRef.current
-      if (!drag || event.buttons !== 1) return
+      if (!drag || drag.pointerId !== event.pointerId || event.buttons !== 1) return
       event.preventDefault()
       event.stopPropagation()
       applyPreview(
@@ -236,7 +228,7 @@ const PowerWindowOverlay = memo(function PowerWindowOverlay({
   const handlePointerUp = useCallback(
     (event: PointerEvent<HTMLElement>) => {
       const drag = dragRef.current
-      if (!drag) return
+      if (!drag || drag.pointerId !== event.pointerId) return
       event.preventDefault()
       event.stopPropagation()
       const nextParams = derivePowerWindowDragParams(drag, pointerToCanvasUv(event, coordParams), {
@@ -245,7 +237,6 @@ const PowerWindowOverlay = memo(function PowerWindowOverlay({
       })
       dragRef.current = null
       commit(nextParams, drag.startParams)
-      dragEffectsRef.current = null
     },
     [canvasAspectRatio, commit, coordParams],
   )
@@ -260,8 +251,10 @@ const PowerWindowOverlay = memo(function PowerWindowOverlay({
 
   return (
     <div
-      className="pointer-events-auto absolute z-50"
+      className="pointer-events-auto touch-none absolute z-50"
       data-testid="power-window-overlay"
+      onPointerCancel={cancelPointer}
+      onLostPointerCapture={cancelPointer}
       onClick={(event) => event.stopPropagation()}
       onPointerDown={(event) => event.stopPropagation()}
       onContextMenu={(event) => {
@@ -288,7 +281,7 @@ const PowerWindowOverlay = memo(function PowerWindowOverlay({
       >
         <button
           type="button"
-          aria-label="Move power window"
+          aria-label={t('effects.powerWindow.moveMask')}
           className="pointer-events-auto absolute left-1/2 top-1/2 h-4 w-4 -translate-x-1/2 -translate-y-1/2 cursor-move rounded-full border border-black/70 bg-white shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-white"
           onPointerDown={(event) => handlePointerDown('center', event)}
           onPointerMove={handlePointerMove}
@@ -305,7 +298,7 @@ const PowerWindowOverlay = memo(function PowerWindowOverlay({
           <button
             key={handle}
             type="button"
-            aria-label={`Resize power window ${handle}`}
+            aria-label={`${t('effects.powerWindow.resizeMask')} · ${t(`effects.powerWindow.${handle}`)}`}
             className={`pointer-events-auto absolute rounded-full border border-black/70 bg-white shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-white ${className}`}
             style={handleStyle}
             onPointerDown={(event) => handlePointerDown(handle, event)}
@@ -319,8 +312,8 @@ const PowerWindowOverlay = memo(function PowerWindowOverlay({
         />
         <button
           type="button"
-          aria-label="Rotate power window"
-          title="Rotate power window · Hold Shift to snap to 15°"
+          aria-label={t('effects.powerWindow.rotateMask')}
+          title={t('effects.powerWindow.rotateMask')}
           className="pointer-events-auto absolute -top-7 left-1/2 h-3.5 w-3.5 -translate-x-1/2 -translate-y-1/2 cursor-grab rounded-full border border-black/70 bg-white shadow-sm active:cursor-grabbing focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-white"
           onPointerDown={(event) => handlePointerDown('rotation', event)}
           onPointerMove={handlePointerMove}

@@ -20,20 +20,14 @@ export interface UseDopesheetTimingStripOptions {
   onSelectionChange: DopesheetEditorProps['onSelectionChange']
   onDragStart: DopesheetEditorProps['onDragStart']
   onDragEnd: DopesheetEditorProps['onDragEnd']
+  onDragCancel: DopesheetEditorProps['onDragCancel']
   buildSelectionFramePreview: UseSelectionFrameActionsReturn['buildSelectionFramePreview']
   commitSelectionFramePreview: UseSelectionFrameActionsReturn['commitSelectionFramePreview']
   scheduleDragPreviewFrames: (frames: Record<string, number> | null) => void
 }
 
 export interface UseDopesheetTimingStripReturn
-  extends Pick<
-    UseTimingStripDragReturn,
-    | 'timingStripPreviewFrames'
-    | 'handleTimingStripSelectionChange'
-    | 'handleTimingStripSlideStart'
-    | 'handleTimingStripSlideChange'
-    | 'handleTimingStripSlideEnd'
-  > {
+  extends UseTimingStripDragReturn {
   timingStripMarkers: Array<{
     id: string
     frame: number
@@ -58,6 +52,7 @@ export function useDopesheetTimingStrip({
   onSelectionChange,
   onDragStart,
   onDragEnd,
+  onDragCancel,
   buildSelectionFramePreview,
   commitSelectionFramePreview,
   scheduleDragPreviewFrames,
@@ -104,22 +99,18 @@ export function useDopesheetTimingStrip({
       }),
     [keyframesByProperty, totalFrames],
   )
-  const {
-    timingStripPreviewFrames,
-    handleTimingStripSelectionChange,
-    handleTimingStripSlideStart,
-    handleTimingStripSlideChange,
-    handleTimingStripSlideEnd,
-  } = useTimingStripDrag({
+  const drag = useTimingStripDrag({
     disabled,
     onKeyframeMove,
     onSelectionChange,
     onDragStart,
     onDragEnd,
+    onDragCancel,
     buildSelectionFramePreview,
     commitSelectionFramePreview,
   })
 
+  const { timingStripPreviewFrames } = drag
   useEffect(() => {
     if (!showSheetPane) {
       scheduleDragPreviewFrames(null)
@@ -132,10 +123,6 @@ export function useDopesheetTimingStrip({
   return {
     timingStripMarkers,
     constrainGraphFrameDelta,
-    timingStripPreviewFrames,
-    handleTimingStripSelectionChange,
-    handleTimingStripSlideStart,
-    handleTimingStripSlideChange,
-    handleTimingStripSlideEnd,
+    ...drag,
   }
 }

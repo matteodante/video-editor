@@ -599,6 +599,7 @@ export function PropertyRowValueInput({
       onPointerMove={(event) => onScrubMove(event, property)}
       onPointerUp={(event) => onScrubEnd(event, property)}
       onPointerCancel={(event) => onScrubCancel(event, property)}
+      onLostPointerCapture={(event) => onScrubCancel(event, property)}
       onFocus={() => {
         onFocusProperty(property)
         onEditingChange(property)
@@ -650,9 +651,9 @@ export function PropertyRowValueInput({
         property: rowLabel,
         defaultValue: `${rowLabel} value at playhead`,
       })}
-      title={t('timeline.keyframeEditor.scrubPropertyValue', {
+      title={isColor ? undefined : t('timeline.keyframeEditor.scrubPropertyValue', {
         property: rowLabel,
-        defaultValue: `Drag horizontally to adjust ${rowLabel}. Hold Shift for fine or Alt for ultra-fine control.`,
+        defaultValue: `Drag horizontally to adjust ${rowLabel}. Click to type. Shift ×10, Alt / Ctrl / Cmd ×0.1.`,
       })}
     />
   )

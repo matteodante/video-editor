@@ -36,6 +36,7 @@ export type RenderedSheetEntry =
   | { type: 'row'; row: DopesheetPropertyRow; top: number; indented: boolean }
 
 export interface DragState {
+  target: HTMLElement
   anchorKeyframeId: string
   selectedKeyframeIds: string[]
   initialFrames: Map<string, number>

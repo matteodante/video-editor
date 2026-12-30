@@ -1,5 +1,6 @@
 import { useCallback, useRef, useState, useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
+import { usePropertyDrag } from './use-property-drag'
 import { cn } from '@/shared/ui/cn'
 import { WRITTEN_VALUE_MS } from './use-typed-text'
 import { useEditedTargetChange, usePendingDraft } from './pending-drafts'
@@ -11,6 +12,7 @@ interface NumberInputProps {
   value: MixedValue
   onChange: (value: number) => void
   onLiveChange?: (value: number) => void
+  onCancel?: () => void
   label?: string
   'aria-label'?: string
   'data-testid'?: string
@@ -33,6 +35,7 @@ export function NumberInput({
   value,
   onChange,
   onLiveChange,
+  onCancel,
   label,
   'aria-label': ariaLabel,
   'data-testid': dataTestId,
@@ -57,7 +60,6 @@ export function NumberInput({
     if (step >= 1) return String(Math.round(value))
     return value.toFixed(2)
   })
-  const [isScrubbing, setIsScrubbing] = useState(false)
   // Only typed text is written back: the field shows a rounded value, so leaving it untouched
   // must not store that rounding.
   const typedTextRef = useRef('')
@@ -73,11 +75,6 @@ export function NumberInput({
   const writtenRef = useRef<number | null>(null)
   const settling = useRef<ReturnType<typeof setTimeout>>(undefined)
   useEffect(() => () => clearTimeout(settling.current), [])
-  const scrubStartRef = useRef<{ x: number; startValue: number } | null>(null)
-  const scrubValueRef = useRef<number | null>(null)
-  const lastLiveChangeRef = useRef<number>(0)
-  const LIVE_CHANGE_THROTTLE_MS = 16
-
   const clamp = useCallback(
     (v: number) => {
       let result = v
@@ -113,7 +110,7 @@ export function NumberInput({
         // Refused, or limited to what it was: the stored value will not change any more.
         if (writtenRef.current !== next) return
         writtenRef.current = null
-        if (!typed.isHeld() && scrubStartRef.current === null) showStoredRef.current()
+        if (!typed.isHeld()) showStoredRef.current()
       }, WRITTEN_VALUE_MS)
     },
     [formatValue, onChange, typed],
@@ -128,7 +125,7 @@ export function NumberInput({
 
   const showStoredValue = () => {
     writtenRef.current = null
-    if (!typed.isHeld() && scrubStartRef.current === null) resetLocalValue()
+    if (!typed.isHeld()) resetLocalValue()
   }
   useEffect(showStoredValue, [resetLocalValue, typed])
   useEditedTargetChange(showStoredValue)
@@ -157,53 +154,25 @@ export function NumberInput({
     }
   }
 
-  const handleMouseDown = (e: React.MouseEvent) => {
-    if (!scrubEnabled || disabled) return
-    if (e.target === inputRef.current) return
-
-    const shown = writtenRef.current ?? value
-    const startValue = shown === 'mixed' ? 0 : shown
-    scrubStartRef.current = { x: e.clientX, startValue }
-    scrubValueRef.current = null
-    setIsScrubbing(true)
-
-    const handleMouseMove = (moveEvent: MouseEvent) => {
-      if (!scrubStartRef.current) return
-      const dx = moveEvent.clientX - scrubStartRef.current.x
-      const sensitivity = moveEvent.shiftKey ? 0.1 : 1
-      const delta = dx * sensitivity * step
-      const newValue = clamp(scrubStartRef.current.startValue + delta)
-      scrubValueRef.current = newValue
-      setLocalValue(formatValue(newValue))
-      if (onLiveChange) {
-        const now = performance.now()
-        if (now - lastLiveChangeRef.current >= LIVE_CHANGE_THROTTLE_MS) {
-          lastLiveChangeRef.current = now
-          onLiveChange(newValue)
-        }
-      }
-    }
-
-    const handleMouseUp = () => {
-      // Null after a click that never moved: there is nothing to store.
-      if (scrubValueRef.current !== null) write(scrubValueRef.current)
-      setIsScrubbing(false)
-      scrubValueRef.current = null
-      scrubStartRef.current = null
-      window.removeEventListener('mousemove', handleMouseMove)
-      window.removeEventListener('mouseup', handleMouseUp)
-      if (document.activeElement instanceof HTMLElement) {
-        document.activeElement.blur()
-      }
-    }
-
-    window.addEventListener('mousemove', handleMouseMove)
-    window.addEventListener('mouseup', handleMouseUp)
-  }
+  const { onPointerDown, draft } = usePropertyDrag({
+    value: writtenRef.current ?? value,
+    min,
+    max,
+    step,
+    disabled: disabled || !scrubEnabled,
+    onCommit: write,
+    onLiveChange,
+    onCancel,
+    onClick: () => {
+      inputRef.current?.focus()
+      inputRef.current?.select()
+    },
+  })
+  const shown = draft === null ? localValue : formatValue(draft)
 
   const isMixed = value === 'mixed'
 
-  const digitCount = Math.max(3, localValue.length)
+  const digitCount = Math.max(3, shown.length)
   const minWidth = `calc(${digitCount}ch + ${(label ? 20 : 0) + (unit ? unitWidth : 0) + 12}px)`
 
   return (
@@ -211,13 +180,13 @@ export function NumberInput({
       className={cn(
         'relative flex items-center h-7 bg-secondary border border-input rounded-md overflow-hidden transition-colors',
         'focus-within:ring-1 focus-within:ring-ring focus-within:border-ring',
-        isScrubbing && 'ring-1 ring-ring border-ring',
+        draft !== null && 'ring-1 ring-ring border-ring',
         disabled && 'opacity-50 cursor-not-allowed',
-        !disabled && scrubEnabled && 'cursor-ew-resize',
+        !disabled && scrubEnabled && 'cursor-ew-resize touch-none',
         className,
       )}
       style={{ minWidth }}
-      onMouseDown={handleMouseDown}
+      onPointerDown={onPointerDown}
     >
       {/* Label prefix */}
       {label && (
@@ -235,7 +204,8 @@ export function NumberInput({
         inputMode="decimal"
         aria-label={ariaLabel ?? label}
         data-testid={dataTestId}
-        value={localValue}
+        title={disabled || !scrubEnabled ? undefined : t('timeline.keyframeEditor.dragValue', 'Drag left or right. Click to type. Esc cancels.')}
+        value={shown}
         onChange={handleInputChange}
         onBlur={commitLocalValue}
         onKeyDown={handleKeyDown}
@@ -243,7 +213,8 @@ export function NumberInput({
         placeholder={isMixed ? t('common.mixed', 'Mixed') : placeholder}
         className={cn(
           'flex-1 h-full bg-transparent text-xs font-mono tabular-nums text-foreground outline-none',
-          'px-1 min-w-0 cursor-text',
+          'px-1 min-w-0',
+          scrubEnabled && !disabled && 'cursor-ew-resize hover:text-primary focus:cursor-text focus:text-foreground',
           isMixed && 'text-muted-foreground',
         )}
       />
@@ -255,7 +226,7 @@ export function NumberInput({
         <button
           type="button"
           onClick={onUnitClick}
-          onMouseDown={(event) => event.stopPropagation()}
+          onPointerDown={(event) => event.stopPropagation()}
           disabled={disabled}
           title={unitTitle}
           aria-label={unitTitle}

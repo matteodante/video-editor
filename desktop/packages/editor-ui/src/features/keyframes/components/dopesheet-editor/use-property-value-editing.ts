@@ -8,6 +8,7 @@ import {
   type RefObject,
   type SetStateAction,
 } from 'react'
+import { useKeyframeDragCancellation } from './dopesheet-pointer-listeners'
 import { DRAG_THRESHOLD } from './dopesheet-constants'
 import { setPointerCaptureSafely } from './dopesheet-utils'
 import { isColorAnimatableProperty } from '@/features/keyframes/property-value-ranges'
@@ -26,6 +27,7 @@ interface ValueScrubState extends ValueScrubPointer {
   lastDisplay: string
   didDrag: boolean
   didStartDrag: boolean
+  target: HTMLInputElement
 }
 
 export interface UsePropertyValueEditingOptions {
@@ -91,17 +93,16 @@ export function usePropertyValueEditing({
   const skipNextBlurCommitPropertyRef = useRef<AnimatableProperty | null>(null)
   const valueDraftAtFocusRef = useRef<Partial<Record<AnimatableProperty, string>>>({})
   const valueScrubRef = useRef<ValueScrubState | null>(null)
-  const onDragCancelRef = useRef(onDragCancel)
-  onDragCancelRef.current = onDragCancel
-
-  useEffect(
-    () => () => {
-      const active = valueScrubRef.current
-      valueScrubRef.current = null
-      if (active?.didStartDrag) onDragCancelRef.current?.()
-    },
-    [],
-  )
+  const cancelValueDrag = (scrub: ValueScrubState, unmounting: boolean) => {
+    if (!scrub.didDrag) return
+    if (!unmounting) {
+      const restored = formatPropertyValue(scrub.property, scrub.startValue)
+      valueDraftAtFocusRef.current[scrub.property] = restored
+      setValueDrafts((previous) => ({ ...previous, [scrub.property]: restored }))
+    }
+    if (scrub.didStartDrag) onDragCancel?.()
+  }
+  useKeyframeDragCancellation(valueScrubRef, cancelValueDrag)
 
   useEffect(() => {
     setValueDrafts((prev) => {
@@ -149,7 +150,7 @@ export function usePropertyValueEditing({
 
   const handleValueScrubStart = useCallback(
     (event: ReactPointerEvent<HTMLInputElement>, property: AnimatableProperty) => {
-      if (event.button !== 0 || isColorAnimatableProperty(property)) return
+      if (event.button !== 0 || valueScrubRef.current || isColorAnimatableProperty(property)) return
       const startValue = Number(valueDrafts[property] ?? propertyValues[property])
       if (!Number.isFinite(startValue)) return
 
@@ -162,6 +163,7 @@ export function usePropertyValueEditing({
         lastDisplay: String(startValue),
         didDrag: false,
         didStartDrag: false,
+        target: event.currentTarget,
       }
       setPointerCaptureSafely(event.currentTarget, event.pointerId)
     },
@@ -185,7 +187,8 @@ export function usePropertyValueEditing({
       }
 
       event.preventDefault()
-      const next = getPropertyScrubbedValue(property, scrub.startValue, deltaX, event)
+      const next = getPropertyScrubbedValue(property, scrub.lastValue, deltaX, event)
+      scrub.startX = event.clientX
       scrub.lastValue = next.value
       scrub.lastDisplay = next.display
       setValueDrafts((previous) => ({ ...previous, [property]: next.display }))
@@ -214,21 +217,16 @@ export function usePropertyValueEditing({
     [onDragEnd, onPropertyValueCommit, onPropertyValuePreview],
   )
 
-  const handleValueScrubCancel = useCallback(
-    (event: ReactPointerEvent<HTMLInputElement>, property: AnimatableProperty) => {
-      const scrub = valueScrubRef.current
-      if (!matchesValueScrubPointer(scrub, event, property)) return
-      valueScrubRef.current = null
-      if (!scrub.didDrag) return
-
-      event.preventDefault()
-      const restoredDisplay = formatPropertyValue(property, scrub.startValue)
-      valueDraftAtFocusRef.current[property] = restoredDisplay
-      setValueDrafts((previous) => ({ ...previous, [property]: restoredDisplay }))
-      if (scrub.didStartDrag) onDragCancel?.()
-    },
-    [formatPropertyValue, onDragCancel],
-  )
+  const handleValueScrubCancel = (
+    event: ReactPointerEvent<HTMLInputElement>,
+    property: AnimatableProperty,
+  ) => {
+    const scrub = valueScrubRef.current
+    if (!matchesValueScrubPointer(scrub, event, property)) return
+    valueScrubRef.current = null
+    event.preventDefault()
+    cancelValueDrag(scrub, false)
+  }
 
   return {
     valueDrafts,

@@ -29,7 +29,7 @@ export type GizmoMode3D = 'translate' | 'rotate' | 'scale'
 export type GizmoAxis3D = 'x' | 'y' | 'z'
 
 /** What a drag in the picture does to the view, or to the camera when the view is the camera. */
-export type ViewTool = 'orbit' | 'pan' | 'dolly' | 'roll'
+export type ViewTool = 'look' | 'orbit' | 'pan' | 'dolly' | 'roll'
 
 export interface Transform3DState {
   is3d: boolean
@@ -157,6 +157,55 @@ export function projectRotationRingPoints(
     if (proj) pts.push(proj)
   }
   return pts
+}
+
+/**
+ * A ring seen face-on follows the angle of the pointer, including across the ±180° seam.
+ * Viewed edge-on it is a line. Slide along it in the direction its near side would move.
+ * Keep the projection of the press, even while the preview is updating.
+ */
+export function rotationDrag(
+  matrix: Mat4,
+  axis: GizmoAxis3D,
+  origin: Vec3,
+  viewport: readonly [number, number],
+  offsetX: number,
+  offsetY: number,
+): (dx: number, dy: number) => number {
+  const centre = projectPointToViewport(matrix, origin, viewport)
+  if (!centre) return () => 0
+  // The two unit vectors spanning the ring, ordered for a positive turn.
+  const projected = (i: number) => {
+    const j = 4 * i
+    const w = matrix[j + 3]!
+    return {
+      x: matrix[j]! * viewport[0] / 2 - (centre.x - viewport[0] / 2) * w,
+      y: -matrix[j + 1]! * viewport[1] / 2 - (centre.y - viewport[1] / 2) * w,
+      depth: matrix[j + 2]!,
+    }
+  }
+  const u = projected(axis === 'x' ? 1 : axis === 'y' ? 2 : 0)
+  const v = projected(axis === 'x' ? 2 : axis === 'y' ? 0 : 1)
+  const area = u.x * v.y - u.y * v.x
+  const size = Math.max(Math.hypot(u.x, u.y), Math.hypot(v.x, v.y))
+  if (Math.abs(area) <= size * size * 0.15) {
+    const x = u.x * v.depth - v.x * u.depth
+    const y = u.y * v.depth - v.y * u.depth
+    const length = Math.hypot(x, y)
+    return (dx, dy) => length ? (dx * x + dy * y) / length : 0
+  }
+  let previous = Math.atan2(offsetY, offsetX)
+  let degrees = 0
+  return (dx, dy) => {
+    const x = offsetX + dx
+    const y = offsetY + dy
+    if (Math.hypot(x, y) < 3) return degrees
+    const angle = Math.atan2(y, x)
+    const delta = angle - previous
+    previous = angle
+    degrees += Math.sign(area) * Math.atan2(Math.sin(delta), Math.cos(delta)) * (180 / Math.PI)
+    return degrees
+  }
 }
 
 /** Player pixels for one unit at `origin`, straight across the picture. */

@@ -973,6 +973,33 @@ The SIL OFL 1.1 font subsets in `crates/editor-text/tests/fonts/` are third-part
 | `desktop/packages/editor-ui/src/features/timeline/timeline-human-ux-regressions.test.tsx` | `v2` | Vitest regression specs for linked-audio replace media, speed graph layout, sync-lock notice, ETA dedup, and cross-timeline undo |
 | `desktop/scripts/e2e-timeline-ux.mjs` | `v2` | hidden Electron CDP E2E suite for track auto-fit, go-to-time, Q/W trims, cross-timeline undo, export reveal, keyframe zoom, and speed panel UX |
 | `desktop/scripts/e2e-ui-polish.mjs` | `v2` | hidden Electron CDP E2E suite for PNG thumbnails, 4K template, Tools menu imports, Null inspector, narrow text align, draft inputs, Color UX, root project cover, and live paint/Motion checks |
+| `desktop/scripts/e2e-ux-wheel.mjs` | `v2` | Hidden Electron E2E for color wheels, channels and animated values |
+| `desktop/scripts/e2e-ux-easing.mjs` | `v2` | Hidden Electron E2E for transition curve digits, cancellation and undo |
+| `desktop/packages/editor-ui/src/features/audio-mixer/components/mixer-param-slider.test.tsx` | `v2` | DSP preview, cancellation and commit tests |
+| `desktop/packages/editor-ui/src/features/audio-mixer/components/mixer-param-slider.tsx` | `v2` | Live DSP and audio plug-in control |
+| `desktop/packages/editor-ui/src/features/editor/components/number-slider.tsx` | `v2` | Editable number and slider with a shared draft |
+| `desktop/packages/editor-ui/src/features/editor/components/scene3d/scene-number.ts` | `v2` | Commit or cancel 3D numeric previews |
+| `desktop/packages/editor-ui/src/features/editor/deps/corner-pin.ts` | `v2` | Corner Pin geometry contract for the inspector |
+| `desktop/packages/editor-ui/src/features/keyframes/components/dopesheet-editor/keyframe-drag-cancel.test.tsx` | `v2` | Motion keyframe gesture rollback and recovery |
+| `desktop/packages/editor-ui/src/features/preview/components/corner-pin-coordinates.test.ts` | `v2` | Coordinate round trips through transformed layers |
+| `desktop/packages/editor-ui/src/features/preview/components/corner-pin-coordinates.ts` | `v2` | Corner Pin screen and layer coordinate conversion |
+| `desktop/packages/editor-ui/src/features/preview/components/puppet/puppet-store.test.ts` | `v2` | Pin identities, warp previews and undo |
+| `desktop/packages/editor-ui/src/features/preview/components/video-preview-live-command.test.ts` | `v2` | Temporary captions across compositions and transaction rollback |
+| `desktop/packages/editor-ui/src/features/preview/hooks/use-corner-pin-geometry.ts` | `v2` | Evaluated Corner Pin bounds and transforms |
+| `desktop/packages/editor-ui/src/features/preview/hooks/use-effect-handle.ts` | `v2` | Effect handle lifecycle and animated preview stack |
+| `desktop/packages/editor-ui/src/shared/state/preview-bridge/preview-layers.ts` | `v2` | Preserve temporary monitor layers in direct preview commands |
+| `desktop/packages/editor-ui/src/shared/ui/property-controls/use-property-drag.ts` | `v2` | Shared pointer capture, modifiers, draft, commit and cancellation |
+| `desktop/scripts/e2e-ux-camera.mjs` | `v2` | Hidden Electron E2E for camera navigation, layer rings, lighting and extrusion |
+| `desktop/scripts/e2e-ux-corners.mjs` | `v2` | Hidden Electron E2E for Corner Pin under crop, flip and animated transforms |
+| `desktop/scripts/e2e-ux-curves.mjs` | `v2` | Hidden Electron E2E for motion paths and timing strip interruption |
+| `desktop/scripts/e2e-ux-group.mjs` | `v2` | Hidden Electron E2E for hit testing in rotated and reflected groups |
+| `desktop/scripts/e2e-ux-handles.mjs` | `v2` | Hidden Electron E2E for animated effect centers and monitor pixels |
+| `desktop/scripts/e2e-ux-mixer.mjs` | `v2` | Hidden Electron E2E for audio meters, EQ, voice isolation and gain |
+| `desktop/scripts/e2e-ux-panels.mjs` | `v2` | Hidden Electron E2E for inspector digits, rails and adjacent drafts |
+| `desktop/scripts/e2e-ux-pinned.mjs` | `v2` | Hidden Electron E2E for nested edits in the final monitor |
+| `desktop/scripts/e2e-ux-scrub.mjs` | `v2` | Hidden Electron E2E for numeric gestures, caption pixels and keyframes |
+| `desktop/scripts/e2e-ux-timing.mjs` | `v2` | Hidden Electron E2E for playhead mapping into and out of nested sequences |
+| `desktop/scripts/e2e-ux-warp.mjs` | `v2` | Hidden Electron E2E for Puppet pin IDs, mesh, Liquify and Bézier controls |
 | `desktop/packages/editor-ui/src/shared/utils/source-frame-coverage.ts` | `v2` | source frame coverage |
 | `desktop/packages/editor-ui/src/features/timeline/utils/drop-execution.test.ts` | `v2` | drop execution tests |
 | `desktop/scripts/e2e-ux-drop.mjs` | `v2` | Hidden Electron UX regression drop |

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { sceneNumber } from './scene-number'
 import { useTranslation } from 'react-i18next'
 import { DraftNumberField, UnitColorField } from '@/shared/ui/property-controls'
 import {
@@ -30,7 +31,7 @@ export interface Scene3DEnvironmentPanelProps {
   /** The composition the settings belong to. */
   scope: string
   environment: Scene3DEnvironmentState
-  onChange: (next: Scene3DEnvironmentState) => void
+  onChange: (next: Scene3DEnvironmentState, preview?: boolean) => void
   availableImages?: readonly Sky3DImageOption[]
 }
 
@@ -60,9 +61,9 @@ export function Scene3DEnvironmentPanel({
     return [...availableImages, { id: activeId, label: activeId }]
   }, [availableImages, environment.sky?.mediaId])
 
-  const patchSky = (partial: Partial<Sky3DState>) => {
+  const patchSky = (partial: Partial<Sky3DState>, preview?: boolean) => {
     const base = environment.sky ?? createDefaultSky3D()
-    onChange({ ...environment, sky: { ...base, ...partial } })
+    onChange({ ...environment, sky: { ...base, ...partial } }, preview)
   }
 
   const handleSkyKindChange = (nextKind: Sky3DKind) => {
@@ -86,7 +87,7 @@ export function Scene3DEnvironmentPanel({
     ? 'image'
     : (environment.sky?.kind ?? 'gradient')
 
-  const patchFog = (partial: Partial<Fog3DState>) => {
+  const patchFog = (partial: Partial<Fog3DState>, preview?: boolean) => {
     const base = environment.fog ?? createDefaultFog3D()
     const nextStart = Math.max(0, partial.start ?? base.start)
     const nextEnd = Math.max(nextStart + 1, partial.end ?? base.end)
@@ -95,12 +96,12 @@ export function Scene3DEnvironmentPanel({
     onChange({
       ...environment,
       fog: { ...base, ...partial, start: nextStart, end: nextEnd, density },
-    })
+    }, preview)
   }
 
-  const patchMotionBlur = (partial: Partial<MotionBlur3DState>) => {
+  const patchMotionBlur = (partial: Partial<MotionBlur3DState>, preview?: boolean) => {
     const base = environment.motionBlur ?? createDefaultMotionBlur3D()
-    onChange({ ...environment, motionBlur: { ...base, ...partial } })
+    onChange({ ...environment, motionBlur: { ...base, ...partial } }, preview)
   }
 
   return (
@@ -211,11 +212,11 @@ export function Scene3DEnvironmentPanel({
                     disabled={!environment.sky.mediaId}
                     data-testid="scene3d-sky-rotation"
                     value={Number(environment.sky.rotationDeg.toFixed(1))}
-                    onCommit={(v) => {
+                    {...sceneNumber((v, preview) => {
                       if (environment.sky?.mediaId) {
-                        patchSky({ kind: 'image', rotationDeg: clampSkyRotation(v) })
+                        patchSky({ kind: 'image', rotationDeg: clampSkyRotation(v) }, preview)
                       }
-                    }}
+                    })}
                     className="h-6 rounded border border-border bg-background px-1.5 text-[11px] tabular-nums disabled:opacity-60"
                   />
                 </label>
@@ -270,7 +271,7 @@ export function Scene3DEnvironmentPanel({
                 step={0.1}
                 data-testid="scene3d-sky-intensity"
                 value={Number(environment.sky.intensity.toFixed(2))}
-                onCommit={(v) => patchSky({ intensity: Math.max(0, Math.min(8, v)) })}
+                {...sceneNumber((v, preview) => patchSky({ intensity: Math.max(0, Math.min(8, v)) }, preview))}
                 className="h-6 rounded border border-border bg-background px-1.5 text-[11px] tabular-nums"
               />
             </label>
@@ -331,7 +332,7 @@ export function Scene3DEnvironmentPanel({
                 step={50}
                 data-testid="scene3d-fog-start"
                 value={Math.round(environment.fog.start)}
-                onCommit={(v) => patchFog({ start: v })}
+                {...sceneNumber((v, preview) => patchFog({ start: v }, preview))}
                 className="h-6 rounded border border-border bg-background px-1.5 text-[11px] tabular-nums"
               />
             </label>
@@ -345,7 +346,7 @@ export function Scene3DEnvironmentPanel({
                 step={50}
                 data-testid="scene3d-fog-end"
                 value={Math.round(shownFogEnd(environment.fog))}
-                onCommit={(v) => patchFog({ end: v })}
+                {...sceneNumber((v, preview) => patchFog({ end: v }, preview))}
                 className="h-6 rounded border border-border bg-background px-1.5 text-[11px] tabular-nums"
               />
             </label>
@@ -381,7 +382,7 @@ export function Scene3DEnvironmentPanel({
                 step={15}
                 data-testid="scene3d-mb-shutter-degrees"
                 value={Math.round(environment.motionBlur.shutterDegrees)}
-                onCommit={(v) => patchMotionBlur({ shutterDegrees: Math.max(0, Math.min(360, v)) })}
+                {...sceneNumber((v, preview) => patchMotionBlur({ shutterDegrees: Math.max(0, Math.min(360, v)) }, preview))}
                 className="h-6 rounded border border-border bg-background px-1.5 text-[11px] tabular-nums"
               />
             </label>
@@ -396,7 +397,7 @@ export function Scene3DEnvironmentPanel({
                 step={15}
                 data-testid="scene3d-mb-shutter-phase"
                 value={Math.round(environment.motionBlur.shutterPhase)}
-                onCommit={(v) => patchMotionBlur({ shutterPhase: Math.max(-360, Math.min(360, v)) })}
+                {...sceneNumber((v, preview) => patchMotionBlur({ shutterPhase: Math.max(-360, Math.min(360, v)) }, preview))}
                 className="h-6 rounded border border-border bg-background px-1.5 text-[11px] tabular-nums"
               />
             </label>
@@ -411,7 +412,7 @@ export function Scene3DEnvironmentPanel({
                 step={1}
                 data-testid="scene3d-mb-samples"
                 value={environment.motionBlur.samples}
-                onCommit={(v) => patchMotionBlur({ samples: Math.round(Math.max(2, Math.min(64, v))) })}
+                {...sceneNumber((v, preview) => patchMotionBlur({ samples: Math.round(Math.max(2, Math.min(64, v))) }, preview))}
                 className="h-6 rounded border border-border bg-background px-1.5 text-[11px] tabular-nums"
               />
             </label>
@@ -426,7 +427,7 @@ export function Scene3DEnvironmentPanel({
                 step={1}
                 data-testid="scene3d-mb-preview-samples"
                 value={environment.motionBlur.previewSamples}
-                onCommit={(v) => patchMotionBlur({ previewSamples: Math.round(Math.max(1, Math.min(64, v))) })}
+                {...sceneNumber((v, preview) => patchMotionBlur({ previewSamples: Math.round(Math.max(1, Math.min(64, v))) }, preview))}
                 className="h-6 rounded border border-border bg-background px-1.5 text-[11px] tabular-nums"
               />
             </label>

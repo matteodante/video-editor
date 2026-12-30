@@ -1,6 +1,12 @@
 import type { EditorCommand } from '@editor/host-bridge'
+import {
+  VIRTUAL_TRANSCRIPT_CAPTION_TRACK_ID,
+  materializeVirtualTranscriptCaptionsOnTimeline,
+} from '@/features/preview/deps/caption-items'
 import { resolveCornerPinTargetRect, withCornerPinReferenceSize } from '@/features/preview/deps/composition-runtime'
 import {
+  type CanonicalProjectDoc,
+  useCompositionNavigationStore,
   useCompositionsStore,
   useItemsStore,
   useKeyframesStore,
@@ -41,7 +47,8 @@ export interface LivePreviewCommandResult {
 /**
  * Builds a minimal typed `EditorCommand` (`patchItems` / `batch`) for active 60 Hz interactive
  * canvas drags (transform/group gizmos, crop, corner pin, mask vertices, spatial effect handles)
- * without assembling or diffing the full project document.
+ * without assembling or diffing the full project document. Always target the composition being
+ * edited. A pinned monitor displays the root, which the bridge projects after applying the command.
  */
 export function buildLivePreviewCommand(
   compositionId: string | null | undefined,
@@ -115,7 +122,7 @@ export function buildLivePreviewCommand(
 
     if (preview?.properties) {
       for (const [k, v] of Object.entries(preview.properties)) {
-        entry[k] = v === undefined ? null : v
+        if (k !== 'transcriptCaptions') entry[k] = v === undefined ? null : v
       }
       if ('crop' in preview.properties) {
         const itemKf = keyframesById[id]
@@ -190,9 +197,10 @@ export function buildLivePreviewCommand(
     if (Object.keys(livePreview).length > 0) {
       entry.livePreview = livePreview
     }
-    patches.push(entry)
+    if (Object.keys(entry).length > 1) patches.push(entry)
   }
 
+  if (!patches.length) return null
   const patchCommand: EditorCommand = {
     op: 'patchItems',
     composition_id: compositionId ?? null,
@@ -209,4 +217,51 @@ export function buildLivePreviewCommand(
       : patchCommand
 
   return { command, draggedAt }
+}
+
+/**
+ * The session stores attached captions as clip metadata. Playback starts from that
+ * session for every command, so supply the same temporary subtitle layers as export
+ * without ever inserting them into history or the saved timeline.
+ */
+export function createCaptionPreviewCommands() {
+  let previous: CanonicalProjectDoc | null = null
+  let cached: EditorCommand[] = []
+  return (doc: CanonicalProjectDoc | null): EditorCommand[] => {
+    if (!doc) return []
+    const preview = useGizmoStore.getState().preview
+    const editing = preview && Object.values(preview).some(p => p.properties?.transcriptCaptions)
+    if (!editing && previous === doc) return cached
+    const activeId = useCompositionNavigationStore.getState().activeCompositionId
+    const commands: EditorCommand[] = []
+    const addScope = (
+      { tracks, items }: Pick<CanonicalProjectDoc['timeline'], 'tracks' | 'items'>,
+      { width, height, fps }: Pick<CanonicalProjectDoc['metadata'], 'width' | 'height' | 'fps'>,
+      composition_id: string | null,
+    ) => {
+      if (!items?.some(item => item.transcriptCaptions?.enabled) ||
+          tracks.some(t => t.id === VIRTUAL_TRANSCRIPT_CAPTION_TRACK_ID)) return
+      const visibleItems = editing && activeId === composition_id ? items.map(item => {
+        const transcriptCaptions = preview?.[item.id]?.properties?.transcriptCaptions
+        return transcriptCaptions ? { ...item, transcriptCaptions } : item
+      }) : items
+      const rendered = materializeVirtualTranscriptCaptionsOnTimeline({ tracks, items: visibleItems }, fps, width, height)
+      const track = rendered.tracks.find(t => t.id === VIRTUAL_TRANSCRIPT_CAPTION_TRACK_ID)
+      if (!track) return
+      const subtitles = rendered.items.filter(item => item.trackId === track.id)
+      commands.push({
+        op: 'addTrack', composition_id, id: track.id, order: track.order,
+        visible: true, solo: !!track.solo, muted: true, volume: 0, kind: 'video',
+      }, {
+        op: 'insertItems', composition_id, items_json: JSON.stringify(subtitles), repair_transitions: false,
+      })
+    }
+    addScope(doc.timeline, doc.metadata, null)
+    for (const comp of doc.timeline.compositions ?? []) addScope(comp, comp, comp.id)
+    if (!editing) {
+      previous = doc
+      cached = commands
+    }
+    return commands
+  }
 }

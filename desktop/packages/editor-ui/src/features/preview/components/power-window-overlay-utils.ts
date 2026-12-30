@@ -71,6 +71,7 @@ export function derivePowerWindowDragParams(
     const startAngle = getPointerAngle(drag.startUv, center, canvasAspectRatio)
     const currentAngle = getPointerAngle(currentUv, center, canvasAspectRatio)
     const delta = normalizeAngle(currentAngle - startAngle)
+    if (Math.abs(delta) < 1e-6) return next
     const rotation = normalizeAngle(drag.startParams.rotation + delta)
     next.rotation = options.snapRotation ? Math.round(rotation / 15) * 15 : rotation
     return clampPowerWindowParams(next)
@@ -82,11 +83,12 @@ export function derivePowerWindowDragParams(
     -drag.startParams.rotation,
     canvasAspectRatio,
   )
+  const start = rotateCanvasUvPoint(drag.startUv, center, -drag.startParams.rotation, canvasAspectRatio)
   if (drag.handle === 'east' || drag.handle === 'west') {
-    next.sizeX = Math.abs(local.x - center.x) * 2
+    next.sizeX = drag.startParams.sizeX + (local.x - start.x) * (drag.handle === 'east' ? 2 : -2)
   }
   if (drag.handle === 'north' || drag.handle === 'south') {
-    next.sizeY = Math.abs(local.y - center.y) * 2
+    next.sizeY = drag.startParams.sizeY + (local.y - start.y) * (drag.handle === 'south' ? 2 : -2)
   }
   return clampPowerWindowParams(next)
 }

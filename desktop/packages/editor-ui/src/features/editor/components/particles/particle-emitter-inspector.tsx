@@ -1,11 +1,11 @@
 import { useCallback, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
+import { NumberSlider } from '../number-slider'
 import { DraftNumberField, UnitColorField } from '@/shared/ui/property-controls'
 import type { AnimatableProperty } from '@/types/keyframe'
 import { Plus, Shuffle, Sparkles, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
-import { Slider } from '@/components/ui/slider'
 import {
   EMITTER_SHAPE_KINDS,
   MAX_CURVE_STOPS,
@@ -29,10 +29,12 @@ import {
   type Vec3,
 } from './types'
 
+const formatScale = (value: number) => value.toFixed(3)
+
 export interface ParticleEmitterInspectorProps {
   readonly embedded?: boolean
   readonly config: ParticleSystemConfig
-  readonly onChange: (next: ParticleSystemConfig) => void
+  readonly onChange: (next: ParticleSystemConfig, preview?: boolean) => void
   readonly renderKeyframeToggle?: (property: AnimatableProperty, value: number) => ReactNode
   readonly colorKeyframeToggle?: ReactNode
   readonly disabled?: boolean
@@ -49,8 +51,8 @@ export function ParticleEmitterInspector({
   const { t } = useTranslation()
 
   const commit = useCallback(
-    (next: ParticleSystemConfig) => {
-      onChange(normalizeParticleConfig(next))
+    (next: ParticleSystemConfig, preview?: boolean) => {
+      onChange(normalizeParticleConfig(next), preview)
     },
     [onChange],
   )
@@ -196,23 +198,16 @@ export function ParticleEmitterInspector({
         )}
 
         {config.emitterShape.kind === 'sphere' && (
-          <div className="flex flex-col gap-1" data-testid="particle-sphere-radius-row">
-            <div className="flex justify-between">
-              <Label className="text-[11px]">{t('particles.emitter.sphereRadius')}</Label>
-              <span className="tabular-nums text-muted-foreground">
-                {config.emitterShape.radius.toFixed(0)}
-              </span>
-            </div>
-            <Slider
-              data-testid="particle-sphere-radius-slider"
-              disabled={disabled}
+          <div data-testid="particle-sphere-radius-row">
+            <NumberSlider
+              id="particle-sphere-radius"
+              label={t('particles.emitter.sphereRadius')}
+              value={config.emitterShape.radius}
               min={1}
               max={1000}
               step={1}
-              value={[config.emitterShape.radius]}
-              onValueChange={([radius]) =>
-                commit({ ...config, emitterShape: { kind: 'sphere', radius: radius ?? 1 } })
-              }
+              disabled={disabled}
+              onChange={(radius, preview) => commit({ ...config, emitterShape: { kind: 'sphere', radius } }, preview)}
             />
           </div>
         )}
@@ -288,43 +283,31 @@ export function ParticleEmitterInspector({
         </div>
 
         {/* Birth Rate, Lifetime, Max Particles, Seed */}
-        <div className="flex flex-col gap-1">
-          <div className="flex items-center justify-between gap-1">
-            <Label className="text-[11px]">{t('particles.emitter.birthRate')}</Label>
-            <div className="flex items-center gap-1">
-              <span className="tabular-nums text-muted-foreground">{config.birthRate.toFixed(0)}/s</span>
-              {renderKeyframeToggle?.('particleBirthRate', config.birthRate)}
-            </div>
-          </div>
-          <Slider
-            data-testid="particle-birth-rate-slider"
-            disabled={disabled}
-            min={0}
-            max={25_000}
-            step={50}
-            value={[config.birthRate]}
-            onValueChange={([birthRate]) => commit({ ...config, birthRate: birthRate ?? 0 })}
-          />
-        </div>
+        <NumberSlider
+          id="particle-birth-rate"
+          label={t('particles.emitter.birthRate')}
+          value={config.birthRate}
+          min={0}
+          max={25_000}
+          step={50}
+          unit="/s"
+          toggle={renderKeyframeToggle?.('particleBirthRate', config.birthRate)}
+          disabled={disabled}
+          onChange={(birthRate, preview) => commit({ ...config, birthRate }, preview)}
+        />
 
-        <div className="flex flex-col gap-1">
-          <div className="flex items-center justify-between gap-1">
-            <Label className="text-[11px]">{t('particles.emitter.lifetime')}</Label>
-            <div className="flex items-center gap-1">
-              <span className="tabular-nums text-muted-foreground">{config.lifetimeSec.toFixed(2)}s</span>
-              {renderKeyframeToggle?.('particleLongevity', config.lifetimeSec)}
-            </div>
-          </div>
-          <Slider
-            data-testid="particle-lifetime-slider"
-            disabled={disabled}
-            min={0.1}
-            max={10}
-            step={0.05}
-            value={[config.lifetimeSec]}
-            onValueChange={([lifetimeSec]) => commit({ ...config, lifetimeSec: lifetimeSec ?? 1 })}
-          />
-        </div>
+        <NumberSlider
+          id="particle-lifetime"
+          label={t('particles.emitter.lifetime')}
+          value={config.lifetimeSec}
+          min={0.1}
+          max={10}
+          step={0.05}
+          unit="s"
+          toggle={renderKeyframeToggle?.('particleLongevity', config.lifetimeSec)}
+          disabled={disabled}
+          onChange={(lifetimeSec, preview) => commit({ ...config, lifetimeSec }, preview)}
+        />
 
         <div className="grid grid-cols-2 gap-2">
           <label className="flex flex-col gap-0.5">
@@ -373,45 +356,28 @@ export function ParticleEmitterInspector({
         </div>
 
         <div className="grid grid-cols-2 gap-3">
-          <div className="flex flex-col gap-1">
-            <div className="flex items-center justify-between gap-1">
-              <Label className="text-[11px]">{t('particles.emitter.initialSpeed')}</Label>
-              <div className="flex items-center gap-1">
-                <span className="tabular-nums text-muted-foreground">{config.initialSpeed.toFixed(0)}</span>
-                {renderKeyframeToggle?.('particleVelocity', config.initialSpeed)}
-              </div>
-            </div>
-            <Slider
-              data-testid="particle-initial-speed-slider"
-              disabled={disabled}
-              min={0}
-              max={1500}
-              step={10}
-              value={[config.initialSpeed]}
-              onValueChange={([initialSpeed]) =>
-                commit({ ...config, initialSpeed: initialSpeed ?? 0 })
-              }
-            />
-          </div>
-          <div className="flex flex-col gap-1">
-            <div className="flex justify-between">
-              <Label className="text-[11px]">{t('particles.emitter.spreadDeg')}</Label>
-              <span className="tabular-nums text-muted-foreground">
-                {config.emitterSpreadDeg.toFixed(0)}°
-              </span>
-            </div>
-            <Slider
-              data-testid="particle-spread-slider"
-              disabled={disabled}
-              min={0}
-              max={180}
-              step={1}
-              value={[config.emitterSpreadDeg]}
-              onValueChange={([emitterSpreadDeg]) =>
-                commit({ ...config, emitterSpreadDeg: emitterSpreadDeg ?? 0 })
-              }
-            />
-          </div>
+          <NumberSlider
+            id="particle-initial-speed"
+            label={t('particles.emitter.initialSpeed')}
+            value={config.initialSpeed}
+            min={0}
+            max={1500}
+            step={10}
+            toggle={renderKeyframeToggle?.('particleVelocity', config.initialSpeed)}
+            disabled={disabled}
+            onChange={(initialSpeed, preview) => commit({ ...config, initialSpeed }, preview)}
+          />
+          <NumberSlider
+            id="particle-spread"
+            label={t('particles.emitter.spreadDeg')}
+            value={config.emitterSpreadDeg}
+            min={0}
+            max={180}
+            step={1}
+            unit="°"
+            disabled={disabled}
+            onChange={(emitterSpreadDeg, preview) => commit({ ...config, emitterSpreadDeg }, preview)}
+          />
         </div>
       </section>
 
@@ -439,94 +405,50 @@ export function ParticleEmitterInspector({
           ))}
         </div>
 
-        <div className="flex flex-col gap-1">
-          <div className="flex justify-between">
-            <Label className="text-[11px]">{t('particles.physics.drag')}</Label>
-            <span className="tabular-nums text-muted-foreground">
-              {config.physics.drag.toFixed(2)}
-            </span>
-          </div>
-          <Slider
-            data-testid="particle-drag-slider"
+        <NumberSlider
+          id="particle-drag"
+          label={t('particles.physics.drag')}
+          value={config.physics.drag}
+          min={0}
+          max={5}
+          step={0.05}
+          disabled={disabled}
+          onChange={(drag, preview) => commit({ ...config, physics: { ...config.physics, drag } }, preview)}
+        />
+
+        <NumberSlider
+          id="particle-turbulence-strength"
+          label={t('particles.physics.turbulenceStrength')}
+          value={config.physics.turbulenceStrength}
+          min={0}
+          max={600}
+          step={5}
+          disabled={disabled}
+          onChange={(turbulenceStrength, preview) => commit({ ...config, physics: { ...config.physics, turbulenceStrength } }, preview)}
+        />
+
+        <div className="grid grid-cols-2 gap-2">
+          <NumberSlider
+            id="particle-turbulence-scale"
+            label={t('particles.physics.turbulenceScale')}
+            value={config.physics.turbulenceScale}
+            min={0.001}
+            max={0.05}
+            step={0.001}
+            format={formatScale}
             disabled={disabled}
+            onChange={(turbulenceScale, preview) => commit({ ...config, physics: { ...config.physics, turbulenceScale } }, preview)}
+          />
+          <NumberSlider
+            id="particle-turbulence-speed"
+            label={t('particles.physics.turbulenceSpeed')}
+            value={config.physics.turbulenceSpeed}
             min={0}
             max={5}
             step={0.05}
-            value={[config.physics.drag]}
-            onValueChange={([drag]) =>
-              commit({ ...config, physics: { ...config.physics, drag: drag ?? 0 } })
-            }
-          />
-        </div>
-
-        <div className="flex flex-col gap-1">
-          <div className="flex justify-between">
-            <Label className="text-[11px]">{t('particles.physics.turbulenceStrength')}</Label>
-            <span className="tabular-nums text-muted-foreground">
-              {config.physics.turbulenceStrength.toFixed(0)}
-            </span>
-          </div>
-          <Slider
-            data-testid="particle-turbulence-strength-slider"
             disabled={disabled}
-            min={0}
-            max={600}
-            step={5}
-            value={[config.physics.turbulenceStrength]}
-            onValueChange={([turbulenceStrength]) =>
-              commit({
-                ...config,
-                physics: { ...config.physics, turbulenceStrength: turbulenceStrength ?? 0 },
-              })
-            }
+            onChange={(turbulenceSpeed, preview) => commit({ ...config, physics: { ...config.physics, turbulenceSpeed } }, preview)}
           />
-        </div>
-
-        <div className="grid grid-cols-2 gap-2">
-          <div className="flex flex-col gap-1">
-            <div className="flex justify-between">
-              <Label className="text-[11px]">{t('particles.physics.turbulenceScale')}</Label>
-              <span className="tabular-nums text-muted-foreground">
-                {config.physics.turbulenceScale.toFixed(3)}
-              </span>
-            </div>
-            <Slider
-              data-testid="particle-turbulence-scale-slider"
-              disabled={disabled}
-              min={0.001}
-              max={0.05}
-              step={0.001}
-              value={[config.physics.turbulenceScale]}
-              onValueChange={([turbulenceScale]) =>
-                commit({
-                  ...config,
-                  physics: { ...config.physics, turbulenceScale: turbulenceScale ?? 0.005 },
-                })
-              }
-            />
-          </div>
-          <div className="flex flex-col gap-1">
-            <div className="flex justify-between">
-              <Label className="text-[11px]">{t('particles.physics.turbulenceSpeed')}</Label>
-              <span className="tabular-nums text-muted-foreground">
-                {config.physics.turbulenceSpeed.toFixed(2)}
-              </span>
-            </div>
-            <Slider
-              data-testid="particle-turbulence-speed-slider"
-              disabled={disabled}
-              min={0}
-              max={5}
-              step={0.05}
-              value={[config.physics.turbulenceSpeed]}
-              onValueChange={([turbulenceSpeed]) =>
-                commit({
-                  ...config,
-                  physics: { ...config.physics, turbulenceSpeed: turbulenceSpeed ?? 0 },
-                })
-              }
-            />
-          </div>
         </div>
       </section>
 
@@ -569,25 +491,16 @@ export function ParticleEmitterInspector({
           ))}
         </div>
 
-        <div className="flex flex-col gap-1">
-          <div className="flex justify-between">
-            <Label className="text-[11px]">{t('particles.visual.motionBlurStretch')}</Label>
-            <span className="tabular-nums text-muted-foreground">
-              {config.visual.motionBlurStretch.toFixed(2)}
-            </span>
-          </div>
-          <Slider
-            data-testid="particle-motion-blur-slider"
-            disabled={disabled}
-            min={0}
-            max={3}
-            step={0.05}
-            value={[config.visual.motionBlurStretch]}
-            onValueChange={([motionBlurStretch]) =>
-              updateVisual({ motionBlurStretch: motionBlurStretch ?? 0 })
-            }
-          />
-        </div>
+        <NumberSlider
+          id="particle-motion-blur"
+          label={t('particles.visual.motionBlurStretch')}
+          value={config.visual.motionBlurStretch}
+          min={0}
+          max={3}
+          step={0.05}
+          disabled={disabled}
+          onChange={(motionBlurStretch, preview) => commit({ ...config, visual: { ...config.visual, motionBlurStretch } }, preview)}
+        />
       </section>
 
       {/* Size Over Life Ramp */}

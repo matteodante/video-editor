@@ -1,3 +1,4 @@
+import { usePropertyEdit } from '@/shared/ui/property-controls/use-property-drag'
 import { memo, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
@@ -578,8 +579,7 @@ export const AnimationPresetLibrary = memo(function AnimationPresetLibrary({
     return map
   }, [selectedItem])
 
-  const modifierEditRef = useRef<ReturnType<typeof beginMotionModifierEdit> | null>(null)
-  useEffect(() => () => { if (modifierEditRef.current) { cancelMotionModifierEdit(modifierEditRef.current); modifierEditRef.current = null } }, [])
+  const modifierEditRef = usePropertyEdit<ReturnType<typeof beginMotionModifierEdit>>(cancelMotionModifierEdit)
   const buildModifierEditAssignments = useCallback(
     (type: MotionModifierType, settings: ModifierEditSettings) =>
       selectedItems.flatMap((item) => {

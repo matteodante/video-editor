@@ -1,6 +1,6 @@
 import { useCallback, useEffect, type RefObject } from 'react'
 import type { AnimatableProperty, Keyframe } from '@/types/keyframe'
-import { addWindowPointerListeners } from './dopesheet-pointer-listeners'
+import { addWindowPointerListeners, useKeyframeDragCancellation } from './dopesheet-pointer-listeners'
 import {
   getDopesheetDragDelta,
   getMatchingDragState,
@@ -36,16 +36,18 @@ function beginKeyframeDrag(
     duplicateOnCommit: boolean
   },
   event: React.PointerEvent<HTMLButtonElement>,
+  target: HTMLElement = event.currentTarget,
 ): void {
   dragStateRef.current = {
     ...drag,
+    target,
     startClientX: event.clientX,
     pointerId: event.pointerId,
     started: false,
     appliedDeltaFrames: 0,
   }
   scheduleDragPreviewFrames(null)
-  setPointerCaptureSafely(event.currentTarget, event.pointerId)
+  setPointerCaptureSafely(target, event.pointerId)
 }
 
 export interface UseKeyframeDragParams {
@@ -131,7 +133,7 @@ export function useKeyframeDrag(params: UseKeyframeDragParams): KeyframeDrag {
       keyframeId: string,
       event: React.PointerEvent<HTMLButtonElement>,
     ) => {
-      if (disabled) return
+      if (disabled || dragStateRef.current) return
       if (isPropertyLocked(property)) return
       event.preventDefault()
       event.stopPropagation()
@@ -158,7 +160,7 @@ export function useKeyframeDrag(params: UseKeyframeDragParams): KeyframeDrag {
         onSelectionChange?.(baseSelection)
       }
       selectionAnchorByPropertyRef.current.set(property, keyframeId)
-      if (event.button !== 0) return
+      if (event.button !== 0 || (!onKeyframeMove && !onDuplicateKeyframes)) return
 
       beginKeyframeDrag(
         dragStateRef,
@@ -176,6 +178,7 @@ export function useKeyframeDrag(params: UseKeyframeDragParams): KeyframeDrag {
       disabled,
       isPropertyLocked,
       onDuplicateKeyframes,
+      onKeyframeMove,
       onActivePropertyChange,
       rowKeyframesByProperty,
       scheduleDragPreviewFrames,
@@ -192,7 +195,7 @@ export function useKeyframeDrag(params: UseKeyframeDragParams): KeyframeDrag {
       frameGroup: DopesheetPropertyGroup['frameGroups'][number],
       event: React.PointerEvent<HTMLButtonElement>,
     ) => {
-      if (disabled) return
+      if (disabled || dragStateRef.current) return
 
       const movableEntries = getMovableGroupEntries(frameGroup.keyframes, isPropertyLocked)
       const anchorEntry = movableEntries[0]
@@ -221,7 +224,7 @@ export function useKeyframeDrag(params: UseKeyframeDragParams): KeyframeDrag {
       }
       onActivePropertyChange?.(anchorEntry.property)
       syncSelectionAnchors(selectionAnchorByPropertyRef, movableEntries)
-      if (event.button !== 0) return
+      if (event.button !== 0 || (!onKeyframeMove && !onDuplicateKeyframes)) return
 
       beginKeyframeDrag(
         dragStateRef,
@@ -233,12 +236,15 @@ export function useKeyframeDrag(params: UseKeyframeDragParams): KeyframeDrag {
           duplicateOnCommit: !!onDuplicateKeyframes && event.altKey,
         },
         event,
+        // The group button is keyed by frame and replaced as the preview moves.
+        event.currentTarget.parentElement ?? event.currentTarget,
       )
     },
     [
       disabled,
       isPropertyLocked,
       onDuplicateKeyframes,
+      onKeyframeMove,
       onActivePropertyChange,
       onSelectionChange,
       scheduleDragPreviewFrames,
@@ -248,6 +254,14 @@ export function useKeyframeDrag(params: UseKeyframeDragParams): KeyframeDrag {
       selectionAnchorByPropertyRef,
     ],
   )
+
+  useKeyframeDragCancellation(dragStateRef, (drag, unmounting) => {
+    if (drag.started && !drag.duplicateOnCommit) {
+      onSelectionFrameDelta?.(drag.appliedDeltaFrames, 'cancel')
+      onDragCancel?.()
+    }
+    if (!unmounting) scheduleDragPreviewFrames(null)
+  })
 
   useEffect(() => {
     if (!onKeyframeMove && !onDuplicateKeyframes) return
@@ -278,6 +292,7 @@ export function useKeyframeDrag(params: UseKeyframeDragParams): KeyframeDrag {
       const dragState = dragStateRef.current
       if (!dragState || dragState.pointerId !== event.pointerId) return
 
+      dragStateRef.current = null
       if (dragState.started) {
         const deltaFrames = getDopesheetDragDelta(
           dragState,
@@ -298,22 +313,10 @@ export function useKeyframeDrag(params: UseKeyframeDragParams): KeyframeDrag {
           onDragEnd?.()
         }
       }
-      dragStateRef.current = null
       scheduleDragPreviewFrames(null)
     }
 
-    const handlePointerCancel = (event: PointerEvent) => {
-      const dragState = dragStateRef.current
-      if (!dragState || dragState.pointerId !== event.pointerId) return
-      if (dragState.started && !dragState.duplicateOnCommit) {
-        onSelectionFrameDelta?.(dragState.appliedDeltaFrames, 'cancel')
-        onDragCancel?.()
-      }
-      dragStateRef.current = null
-      scheduleDragPreviewFrames(null)
-    }
-
-    return addWindowPointerListeners(handlePointerMove, handlePointerUp, handlePointerCancel)
+    return addWindowPointerListeners(handlePointerMove, handlePointerUp)
   }, [
     buildSelectionFramePreview,
     commitSelectionFramePreview,
@@ -321,7 +324,6 @@ export function useKeyframeDrag(params: UseKeyframeDragParams): KeyframeDrag {
     dragStateRef,
     duplicateSelectionFramePreview,
     getLiveDragPixelsPerFrame,
-    onDragCancel,
     onDragEnd,
     onDragStart,
     onDuplicateKeyframes,

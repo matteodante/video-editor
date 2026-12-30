@@ -1,9 +1,14 @@
 import { create } from 'zustand'
 import type { EditorCommand } from '@editor/host-bridge'
 import type { GpuEffect, ItemEffect } from '@/types/effects'
+import { usePlaybackStore } from '@/shared/state/playback'
+import { resolveEffectStackForPreview } from '../../deps/keyframes'
+import { useGizmoStore } from '../../stores/gizmo-store'
 import {
+  packTypedCommand,
   useCompositionNavigationStore,
   useItemsStore,
+  useKeyframesStore,
   useSessionStore,
 } from '../../deps/timeline-store'
 import {
@@ -197,6 +202,13 @@ const DEFAULT_LIQUIFY_SETTINGS: LiquifyBrushSettings = {
   distortionPct: 100,
 }
 
+// Pin numbers are shared across tools. A reopened list can have gaps after deletions.
+function nextPinNumber(pins: readonly PuppetPinItem[], candidate: number): number {
+  const occupied = new Set(pins.map(pin => pin.id.slice(pin.id.lastIndexOf('-') + 1)))
+  while (occupied.has(String(candidate))) candidate++
+  return candidate
+}
+
 export function hydrateWarpStateFromEffects(
   effects: readonly ItemEffect[] | undefined,
   currentLiquifySettings: LiquifyBrushSettings = DEFAULT_LIQUIFY_SETTINGS,
@@ -204,10 +216,10 @@ export function hydrateWarpStateFromEffects(
 ): HydratedWarpState {
   let pins: PuppetPinItem[] = []
   let nextPinSeq = 1
-  const meshSettings: PuppetMeshSettings = { ...currentMeshSettings }
+  const meshSettings: PuppetMeshSettings = { ...DEFAULT_MESH_SETTINGS, showMesh: currentMeshSettings.showMesh }
   let meshWarpGrid = createIdentityMeshWarpGrid(4, 4)
   let bezierWarp = createIdentityBezierWarp()
-  const liquifySettings: LiquifyBrushSettings = { ...currentLiquifySettings }
+  const liquifySettings: LiquifyBrushSettings = { ...currentLiquifySettings, distortionPct: DEFAULT_LIQUIFY_SETTINGS.distortionPct }
   let liquifyStrokes: LiquifyStrokeItem[] = []
   let detectedMode: WarpToolMode | null = null
   const effectIds: Partial<Record<WarpToolMode, string>> = {}
@@ -225,7 +237,7 @@ export function hydrateWarpStateFromEffects(
             (p): p is PuppetPinItem =>
               p !== null && typeof p === 'object' && typeof (p as { id?: unknown }).id === 'string',
           )
-          nextPinSeq = pins.length + 1
+          nextPinSeq = nextPinNumber(pins, pins.length + 1)
         }
       } catch {
         // Ignore malformed persisted pins JSON and keep empty default.
@@ -361,7 +373,11 @@ export function hydrateWarpStateFromEffects(
   }
 }
 
+interface WarpEditOptions { live?: boolean }
+
 interface PuppetWarpStoreState {
+  draft: { before: PuppetWarpStoreState; clear: () => void } | null
+  cancelDraft: () => void
   isActive: boolean
   activeLayerId: string | null
   toolMode: WarpToolMode
@@ -383,87 +399,121 @@ interface PuppetWarpStoreState {
   setToolMode: (mode: WarpToolMode) => void
   setActivePinKind: (kind: PuppetPinKind) => void
   selectPin: (pinId: string | null) => void
-  addPin: (pos: [number, number], kind?: PuppetPinKind) => PuppetPinItem
-  movePin: (pinId: string, pos: [number, number]) => void
-  updatePin: (pinId: string, patch: Partial<PuppetPinItem>, options?: { live?: boolean }) => void
+  addPin: (pos: [number, number], kind?: PuppetPinKind, options?: WarpEditOptions) => PuppetPinItem
+  movePin: (pinId: string, pos: [number, number], options?: WarpEditOptions) => void
+  updatePin: (pinId: string, patch: Partial<PuppetPinItem>, options?: WarpEditOptions) => void
   removePin: (pinId: string) => void
   resetPins: () => void
-  setMeshSettings: (patch: Partial<PuppetMeshSettings>, options?: { live?: boolean }) => void
+  setMeshSettings: (patch: Partial<PuppetMeshSettings>, options?: WarpEditOptions) => void
   setMeshPreview: (preview: PuppetMeshPreview | null) => void
 
-  setMeshWarpSize: (rows: number, cols: number, options?: { live?: boolean }) => void
+  setMeshWarpSize: (rows: number, cols: number, options?: WarpEditOptions) => void
   moveMeshWarpPoint: (index: number, position: [number, number]) => void
   resetMeshWarp: () => void
 
-  setBezierHandle: (key: BezierHandleKey, position: [number, number]) => void
+  setBezierHandle: (key: BezierHandleKey, position: [number, number], options?: WarpEditOptions) => void
   resetBezierWarp: () => void
 
   setLiquifyBrush: (brush: LiquifyBrushKind) => void
-  setLiquifySettings: (patch: Partial<LiquifyBrushSettings>, options?: { live?: boolean }) => void
+  setLiquifySettings: (patch: Partial<LiquifyBrushSettings>, options?: WarpEditOptions) => void
   addLiquifyStroke: (points: [number, number][]) => void
   reconstructLiquify: () => void
 }
 
-function persistWarpMode(
-  mode: WarpToolMode,
-  get: () => PuppetWarpStoreState,
-  set: (partial: Partial<PuppetWarpStoreState>) => void,
-  extraParamKeys: readonly string[] = [],
-): void {
-  const state = get()
-  const layerId = state.activeLayerId
-  if (!layerId) return
-
-  const hasLayerInStore = Boolean(useItemsStore.getState().itemById[layerId])
-  const sessionOpen = useSessionStore.getState().sessionOpen
-  if (!hasLayerInStore && !sessionOpen) return
-
-  const compositionId = useCompositionNavigationStore.getState().activeCompositionId ?? undefined
-  const existingEffects = resolveEffectsForLayer(layerId)
-  const existingFx = findWarpEffectOnList(existingEffects, mode)
-  const knownEffectId = existingFx?.id ?? state.effectIdsByMode[mode]
-  const { primaryParamKey, params } = buildWarpEffectParams(mode, state)
-  const kind = WARP_EFFECT_KIND_BY_MODE[mode]
-
-  if (!knownEffectId) {
-    const newEffectId = `warp-${mode}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`
-    set({
-      effectIdsByMode: { ...state.effectIdsByMode, [mode]: newEffectId },
-    })
-    const addCmd: EditorCommand = {
-      op: 'addEffect',
-      ...(compositionId ? { composition_id: compositionId } : {}),
-      item_id: layerId,
-      effect_id: newEffectId,
-      kind,
-      params,
-    }
-    void useSessionStore
-      .getState()
-      .dispatchCommand(addCmd, { type: 'ADD_WARP_EFFECT', payload: { itemId: layerId, mode } })
-    return
+function previewWarp(layerId: string, effect: ItemEffect, keys: readonly string[]): () => void {
+  const item = useItemsStore.getState().itemById[layerId]
+  if (!item) return () => {}
+  const stack = resolveEffectStackForPreview(
+    item, useKeyframesStore.getState().keyframesByItemId[layerId], usePlaybackStore.getState().currentFrame,
+  )
+  const index = stack.findIndex(entry => entry.id === effect.id)
+  const existing = stack[index]
+  if (existing) {
+    const params = { ...existing.effect.params }
+    for (const key of keys) params[key] = effect.effect.params[key]!
+    stack[index] = { ...existing, effect: { ...existing.effect, params } }
+  } else {
+    stack.push(effect)
   }
-
-  const keysToUpdate = Array.from(new Set([primaryParamKey, ...extraParamKeys]))
-  for (const paramKey of keysToUpdate) {
-    const value = params[paramKey]
-    if (value === undefined) continue
-    const updateCmd: EditorCommand = {
-      op: 'updateEffectParam',
-      ...(compositionId ? { composition_id: compositionId } : {}),
-      item_id: layerId,
-      effect_id: knownEffectId,
-      param: paramKey,
-      value,
-    }
-    void useSessionStore.getState().dispatchCommand(updateCmd, {
-      type: 'UPDATE_WARP_EFFECT',
-      payload: { itemId: layerId, mode, param: paramKey },
-    })
+  useGizmoStore.getState().setEffectsPreviewNew({ [layerId]: stack })
+  return () => {
+    const gizmo = useGizmoStore.getState()
+    const preview = gizmo.preview?.[layerId]
+    // A previous release may settle after another gesture has started.
+    if (preview?.effects !== stack) return
+    const { effects: _, ...rest } = preview
+    gizmo.replaceItemPreview(layerId, Object.keys(rest).length ? rest : null)
   }
 }
 
+function editWarp(
+  mode: WarpToolMode,
+  patch: Partial<PuppetWarpStoreState>,
+  options?: WarpEditOptions,
+  keys?: readonly string[],
+): void {
+  const { getState: get, setState: set } = usePuppetWarpStore
+  const current = get()
+  const before = current.draft?.before ?? current
+  const state = { ...current, ...patch }
+  const layerId = state.activeLayerId
+  if (!layerId) return set(patch)
+  const existing = findWarpEffectOnList(resolveEffectsForLayer(layerId), mode)
+  const knownId = existing?.id ?? state.effectIdsByMode[mode]
+  const { primaryParamKey, params } = buildWarpEffectParams(mode, state)
+  const changed = keys ?? [primaryParamKey]
+  const kind = WARP_EFFECT_KIND_BY_MODE[mode]
+  if (options?.live) {
+    const clear = previewWarp(layerId, {
+      id: knownId ?? 'preview-' + mode, enabled: true, effect: { type: 'gpu-effect', gpuEffectType: kind, params },
+    }, changed)
+    set({ ...patch, draft: { before, clear } })
+    return
+  }
+
+  if (!useItemsStore.getState().itemById[layerId] && !useSessionStore.getState().sessionOpen) {
+    state.draft?.clear()
+    set({ ...patch, draft: null })
+    return
+  }
+  const compositionId = useCompositionNavigationStore.getState().activeCompositionId ?? undefined
+  const target = { composition_id: compositionId, item_id: layerId }
+  const commands: EditorCommand[] = []
+  if (!knownId) {
+    const effect_id = `warp-${mode}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`
+    patch.effectIdsByMode = { ...state.effectIdsByMode, [mode]: effect_id }
+    commands.push({ op: 'addEffect', ...target, effect_id, kind, params })
+  } else {
+    for (const param of changed) {
+      const value = params[param]
+      if (value === undefined || existing?.effect.params[param] === value) continue
+      commands.push({ op: 'updateEffectParam', ...target, effect_id: knownId, param, value })
+    }
+  }
+  set({ ...patch, draft: null })
+  if (!commands.length) {
+    state.draft?.clear()
+    return
+  }
+  const command = packTypedCommand(commands, compositionId, false)
+  void useSessionStore.getState().dispatchCommand(command, {
+    type: knownId ? 'UPDATE_WARP_EFFECT' : 'ADD_WARP_EFFECT',
+    payload: { itemId: layerId, mode },
+  }).then(state.draft?.clear, () => {
+    state.draft?.clear()
+    if (get().activeLayerId === layerId && !get().draft) get().hydrateFromItem(layerId)
+  })
+}
+
 export const usePuppetWarpStore = create<PuppetWarpStoreState>((set, get) => ({
+  draft: null,
+  cancelDraft: () => {
+    const draft = get().draft
+    if (!draft) return
+    draft.clear()
+    const { pins, nextPinSeq, selectedPinId, meshSettings, meshWarpGrid, bezierWarp, liquifySettings } = draft.before
+    set({ draft: null, pins, nextPinSeq, selectedPinId, meshSettings, meshWarpGrid, bezierWarp, liquifySettings })
+  },
   isActive: false,
   activeLayerId: null,
   toolMode: 'puppet',
@@ -480,6 +530,7 @@ export const usePuppetWarpStore = create<PuppetWarpStoreState>((set, get) => ({
   effectIdsByMode: {},
 
   hydrateFromItem: (layerId, explicitEffects) => {
+    get().cancelDraft()
     const effects = explicitEffects ?? resolveEffectsForLayer(layerId)
     const state = get()
     const hydrated = hydrateWarpStateFromEffects(
@@ -504,6 +555,7 @@ export const usePuppetWarpStore = create<PuppetWarpStoreState>((set, get) => ({
   },
 
   startSession: (layerId, initialMode) => {
+    get().cancelDraft()
     const effects = resolveEffectsForLayer(layerId)
     const state = get()
     const hasLayerInStore = Boolean(useItemsStore.getState().itemById[layerId]) || Boolean(effects)
@@ -538,75 +590,71 @@ export const usePuppetWarpStore = create<PuppetWarpStoreState>((set, get) => ({
     })
   },
 
-  stopSession: () =>
+  stopSession: () => {
+    get().cancelDraft()
     set({
       isActive: false,
       activeLayerId: null,
       selectedPinId: null,
       effectIdsByMode: {},
-    }),
+    })
+  },
 
-  setToolMode: (toolMode) => set({ toolMode }),
+  setToolMode: (toolMode) => {
+    get().cancelDraft()
+    set({ toolMode })
+  },
 
   setActivePinKind: (activePinKind) => set({ activePinKind }),
 
   selectPin: (selectedPinId) => set({ selectedPinId }),
 
-  addPin: (pos, kind) => {
+  addPin: (pos, kind, options) => {
     const state = get()
     const pinKind = kind ?? state.activePinKind
     const pin = createDefaultPuppetPin(pinKind, pos, state.nextPinSeq)
-    set({
+    editWarp('puppet', {
       pins: [...state.pins, pin],
       selectedPinId: pin.id,
-      nextPinSeq: state.nextPinSeq + 1,
-    })
-    persistWarpMode('puppet', get, set)
+      nextPinSeq: nextPinNumber(state.pins, state.nextPinSeq + 1),
+    }, options)
     return pin
   },
 
-  movePin: (pinId, pos) => {
-    set((state) => ({
-      pins: state.pins.map((pin) => {
-        if (pin.id !== pinId) return pin
-        if (pin.kind === 'position') {
-          return { ...pin, targetPos: [pos[0], pos[1]] }
-        }
-        return { ...pin, restPos: [pos[0], pos[1]], targetPos: [pos[0], pos[1]] }
-      }),
-    }))
-    persistWarpMode('puppet', get, set)
+  movePin: (pinId, pos, options) => {
+    const pin = get().pins.find(p => p.id === pinId)
+    if (!pin) return
+    const patch = pin.kind === 'position' ? { targetPos: pos } : { restPos: pos, targetPos: pos }
+    get().updatePin(pinId, patch, options)
   },
 
   updatePin: (pinId, patch, options) => {
-    set((state) => ({
-      pins: state.pins.map((pin) => (pin.id === pinId ? { ...pin, ...patch } : pin)),
-    }))
-    if (!options?.live) persistWarpMode('puppet', get, set)
+    const pins = get().pins.map(pin => pin.id === pinId ? { ...pin, ...patch } : pin)
+    editWarp('puppet', { pins }, options)
   },
 
   removePin: (pinId) => {
-    set((state) => ({
+    const state = get()
+    editWarp('puppet', {
       pins: state.pins.filter((pin) => pin.id !== pinId),
       selectedPinId: state.selectedPinId === pinId ? null : state.selectedPinId,
-    }))
-    persistWarpMode('puppet', get, set)
+    })
   },
 
   resetPins: () => {
-    set((state) => ({
-      pins: state.pins.map((pin) => ({
+    editWarp('puppet', {
+      pins: get().pins.map((pin) => ({
         ...pin,
         targetPos: [pin.restPos[0], pin.restPos[1]],
         rotationDeg: 0,
         scale: 1,
       })),
-    }))
-    persistWarpMode('puppet', get, set)
+    })
   },
 
   setMeshSettings: (patch, options) => {
-    set((state) => ({
+    const state = get()
+    const change = {
       meshSettings: {
         ...state.meshSettings,
         ...patch,
@@ -617,62 +665,35 @@ export const usePuppetWarpStore = create<PuppetWarpStoreState>((set, get) => ({
           Math.min(0.99, patch.alphaThreshold ?? state.meshSettings.alphaThreshold),
         ),
       },
-    }))
-    if (
-      !options?.live &&
-      (patch.density !== undefined ||
-        patch.expansionPx !== undefined ||
-        patch.alphaThreshold !== undefined)
-    ) {
-      persistWarpMode('puppet', get, set, ['density', 'expansionPx', 'alphaThreshold'])
     }
+    const keys = Object.keys(patch).filter(key => key !== 'showMesh')
+    if (keys.length) editWarp('puppet', change, options, keys)
+    else set(change)
   },
 
   setMeshPreview: (meshPreview) => set({ meshPreview }),
 
   setMeshWarpSize: (rows, cols, options) => {
-    set({
-      meshWarpGrid: createIdentityMeshWarpGrid(rows, cols),
-    })
-    if (!options?.live) persistWarpMode('mesh-warp', get, set, ['rows', 'cols'])
+    const meshWarpGrid = createIdentityMeshWarpGrid(rows, cols)
+    editWarp('mesh-warp', { meshWarpGrid }, options, ['grid', 'rows', 'cols'])
   },
 
   moveMeshWarpPoint: (index, position) => {
-    set((state) => {
-      const points = state.meshWarpGrid.points.map((pt, i) =>
-        i === index ? { ...pt, position: [position[0], position[1]] as [number, number] } : pt,
-      )
-      return { meshWarpGrid: { ...state.meshWarpGrid, points } }
-    })
-    persistWarpMode('mesh-warp', get, set)
+    const grid = get().meshWarpGrid
+    const points = grid.points.map((pt, i) => i === index ? { ...pt, position } : pt)
+    editWarp('mesh-warp', { meshWarpGrid: { ...grid, points } })
   },
 
   resetMeshWarp: () => {
-    set((state) => ({
-      meshWarpGrid: createIdentityMeshWarpGrid(
-        state.meshWarpGrid.rows,
-        state.meshWarpGrid.cols,
-      ),
-    }))
-    persistWarpMode('mesh-warp', get, set)
+    const { rows, cols } = get().meshWarpGrid
+    editWarp('mesh-warp', { meshWarpGrid: createIdentityMeshWarpGrid(rows, cols) })
   },
 
-  setBezierHandle: (key, position) => {
-    set((state) => ({
-      bezierWarp: {
-        ...state.bezierWarp,
-        [key]: [position[0], position[1]],
-      },
-    }))
-    persistWarpMode('bezier-warp', get, set)
+  setBezierHandle: (key, position, options) => {
+    editWarp('bezier-warp', { bezierWarp: { ...get().bezierWarp, [key]: position } }, options)
   },
 
-  resetBezierWarp: () => {
-    set({
-      bezierWarp: createIdentityBezierWarp(),
-    })
-    persistWarpMode('bezier-warp', get, set)
-  },
+  resetBezierWarp: () => editWarp('bezier-warp', { bezierWarp: createIdentityBezierWarp() }),
 
   setLiquifyBrush: (brush) =>
     set((state) => ({
@@ -680,7 +701,8 @@ export const usePuppetWarpStore = create<PuppetWarpStoreState>((set, get) => ({
     })),
 
   setLiquifySettings: (patch, options) => {
-    set((state) => ({
+    const state = get()
+    const change = {
       liquifySettings: {
         ...state.liquifySettings,
         ...patch,
@@ -692,33 +714,18 @@ export const usePuppetWarpStore = create<PuppetWarpStoreState>((set, get) => ({
           Math.min(200, patch.distortionPct ?? state.liquifySettings.distortionPct),
         ),
       },
-    }))
-    if (!options?.live && patch.distortionPct !== undefined) {
-      persistWarpMode('liquify', get, set, ['distortionPct'])
     }
+    if (patch.distortionPct !== undefined) editWarp('liquify', change, options, ['spec', 'distortionPct'])
+    else set(change)
   },
 
   addLiquifyStroke: (points) => {
     if (points.length === 0) return
-    set((state) => {
-      const s = state.liquifySettings
-      const item: LiquifyStrokeItem = {
-        id: `liq-${state.liquifyStrokes.length + 1}`,
-        brush: s.brush,
-        points,
-        radius: s.radius,
-        pressure: s.pressure,
-        feather: s.feather,
-      }
-      return { liquifyStrokes: [...state.liquifyStrokes, item] }
-    })
-    persistWarpMode('liquify', get, set)
+    const { liquifySettings, liquifyStrokes } = get()
+    const { brush, radius, pressure, feather } = liquifySettings
+    const item = { id: `liq-${liquifyStrokes.length + 1}`, brush, points, radius, pressure, feather }
+    editWarp('liquify', { liquifyStrokes: [...liquifyStrokes, item] })
   },
 
-  reconstructLiquify: () => {
-    set({
-      liquifyStrokes: [],
-    })
-    persistWarpMode('liquify', get, set)
-  },
+  reconstructLiquify: () => editWarp('liquify', { liquifyStrokes: [] }),
 }))

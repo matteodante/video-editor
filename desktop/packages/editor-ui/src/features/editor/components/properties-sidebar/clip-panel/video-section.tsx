@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Crop, RotateCcw, Video } from 'lucide-react'
 import { useShallow } from 'zustand/react/shallow'
@@ -335,20 +335,13 @@ export function VideoSection({ items }: VideoSectionProps) {
       ),
     [cropItems],
   )
-  const [draftSpeed, setDraftSpeed] = useState<number | null>(null)
 
   const commitSpeedChange = useCallback(
     (newSpeed: number) => {
-      setDraftSpeed(null)
       void setItemsSpeed(rateStretchableIds, newSpeed)
     },
     [rateStretchableIds],
   )
-
-  const handleSpeedLiveChange = useCallback((newSpeed: number) => {
-    const roundedSpeed = Math.round(newSpeed * 100) / 100
-    setDraftSpeed(Math.max(MIN_SPEED, Math.min(MAX_SPEED, roundedSpeed)))
-  }, [])
 
   const commitPreviewClear = useCallback(() => {
     queueMicrotask(() => clearPreview())
@@ -474,7 +467,6 @@ export function VideoSection({ items }: VideoSectionProps) {
   }, [commitCropEdge, cropItems, resolvedCropStatesByItem])
 
   const handleResetSpeed = useCallback(() => {
-    setDraftSpeed(null)
     void resetSpeedWithRipple(rateStretchableIds)
   }, [rateStretchableIds])
 
@@ -512,9 +504,8 @@ export function VideoSection({ items }: VideoSectionProps) {
           <div className="flex items-center gap-1 w-full">
             <SliderInput
               data-testid="video-speed-slider"
-              value={draftSpeed ?? speed}
+              value={speed}
               onChange={commitSpeedChange}
-              onLiveChange={handleSpeedLiveChange}
               min={MIN_SPEED}
               max={MAX_SPEED}
               step={0.01}

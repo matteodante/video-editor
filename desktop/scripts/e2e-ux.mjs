@@ -7,13 +7,17 @@ import { openProjectFromDashboard, sleep, waitFor, withElectronSession } from '.
 
 const editor = path.resolve(import.meta.dirname, '../..')
 const fixture = path.join(editor, 'crates/editor-engine/tests/fixtures/testsrc2-256x144-30fps.mp4')
-const suites = ['import', 'identity', 'drop', 'projects', 'effects', 'layout', 'preview']
+const suites = [
+  'import', 'identity', 'drop', 'projects', 'effects', 'layout', 'preview',
+  'scrub', 'camera', 'pinned', 'handles', 'timing', 'panels', 'curves', 'corners', 'group', 'mixer', 'warp', 'wheel', 'easing',
+]
 
-export async function runUX({ product, projectId, launch, output, names }) {
+export async function runUX({ product, projectId, launch, output, names, extraSuites = {} }) {
   const failures = []
-  for (const name of names.length ? names : suites) {
-    assert(suites.includes(name), 'Unknown suite: ' + name)
-    const { run } = await import('./e2e-ux-' + name + '.mjs')
+  const available = [...suites, ...Object.keys(extraSuites)]
+  for (const name of names.length ? names : available) {
+    assert(available.includes(name), 'Unknown suite: ' + name)
+    const { run } = extraSuites[name] ?? await import('./e2e-ux-' + name + '.mjs')
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ux-' + name + '-'))
     const out = path.join(output, name)
     fs.mkdirSync(out, { recursive: true })

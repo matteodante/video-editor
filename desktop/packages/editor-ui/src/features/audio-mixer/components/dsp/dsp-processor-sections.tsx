@@ -1,7 +1,6 @@
 import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { Slider } from '@/components/ui/slider'
 import { Switch } from '@/components/ui/switch'
 import { cn } from '@/shared/ui/cn'
 import {
@@ -16,6 +15,7 @@ import {
   type ParametricEqConfig,
   type VoiceIsolationConfig,
 } from '../../model/dsp-model'
+import { commitMixerParam, MixerParamSlider, type MixerParamEdit } from '../mixer-param-slider'
 import { GainReductionMeter } from './gain-reduction-meter'
 
 const NO_SIDECHAIN = '__none__'
@@ -30,62 +30,24 @@ const EQ_BAND_KINDS: readonly ParametricEqBandKind[] = [
   'notch',
 ]
 
-function ParamSlider({
-  label,
-  value,
-  display,
-  min,
-  max,
-  step,
-  onChange,
-}: {
-  label: string
-  value: number
-  display: string
-  min: number
-  max: number
-  step: number
-  onChange: (value: number) => void
-}) {
-  return (
-    <div className="flex flex-col gap-0.5">
-      <div className="flex items-center justify-between text-[10px]">
-        <span className="text-muted-foreground">{label}</span>
-        <span className="font-mono tabular-nums text-foreground/90">{display}</span>
-      </div>
-      <Slider
-        className="[&_[role=slider]]:h-2.5 [&_[role=slider]]:w-2.5"
-        min={min}
-        max={max}
-        step={step}
-        value={[value]}
-        aria-label={label}
-        onValueChange={([v]) => {
-          if (v !== undefined) onChange(v)
-        }}
-      />
-    </div>
-  )
-}
-
 export const VoiceIsolationControls = memo(function VoiceIsolationControls({
   config,
-  onChange,
+  edit,
 }: {
   config: VoiceIsolationConfig
-  onChange: (next: VoiceIsolationConfig) => void
+  edit: (next: VoiceIsolationConfig) => MixerParamEdit
 }) {
   const { t } = useTranslation()
   return (
     <div className="flex flex-col gap-1.5">
-      <ParamSlider
+      <MixerParamSlider
         label={t('audioMixer.dsp.voiceIsolation.amount')}
         value={Math.round(config.amount * 100)}
-        display={`${Math.round(config.amount * 100)}%`}
+        format={(v) => `${v}%`}
         min={0}
         max={100}
         step={1}
-        onChange={(pct) => onChange({ enabled: pct > 0 ? true : config.enabled, amount: pct / 100 })}
+        edit={(pct) => edit({ enabled: pct > 0 ? true : config.enabled, amount: pct / 100 })}
       />
       <p className="text-[9px] leading-tight text-muted-foreground">
         {t('audioMixer.dsp.voiceIsolation.hint')}
@@ -96,27 +58,27 @@ export const VoiceIsolationControls = memo(function VoiceIsolationControls({
 
 export const ParametricEqControls = memo(function ParametricEqControls({
   config,
-  onChange,
+  edit,
 }: {
   config: ParametricEqConfig
-  onChange: (next: ParametricEqConfig) => void
+  edit: (next: ParametricEqConfig) => MixerParamEdit
 }) {
   const { t } = useTranslation()
-  const updateBand = (index: number, patch: Partial<ParametricEqBandConfig>) => {
+  const editBand = (index: number, patch: Partial<ParametricEqBandConfig>) => {
     const bands = config.bands.map((b, i) => (i === index ? { ...b, ...patch } : b))
-    onChange({ ...config, bands })
+    return edit({ ...config, bands })
   }
 
   return (
     <div className="flex flex-col gap-2">
-      <ParamSlider
+      <MixerParamSlider
         label={t('audioMixer.dsp.parametricEq.outputGain')}
         value={config.outputGainDb}
-        display={`${config.outputGainDb >= 0 ? '+' : ''}${config.outputGainDb.toFixed(1)} dB`}
+        format={(v) => `${v >= 0 ? '+' : ''}${v.toFixed(1)} dB`}
         min={-24}
         max={24}
         step={0.5}
-        onChange={(outputGainDb) => onChange({ ...config, outputGainDb })}
+        edit={(outputGainDb) => edit({ ...config, outputGainDb })}
       />
       <div className="flex flex-col gap-1.5">
         {config.bands.map((band, index) => (
@@ -125,7 +87,7 @@ export const ParametricEqControls = memo(function ParametricEqControls({
               <div className="flex items-center gap-1.5">
                 <Switch
                   checked={band.enabled}
-                  onCheckedChange={(enabled) => updateBand(index, { enabled })}
+                  onCheckedChange={(enabled) => void commitMixerParam(editBand(index, { enabled }))}
                   aria-label={t('audioMixer.dsp.parametricEq.bandLabel', { index: index + 1 })}
                   className="scale-75"
                 />
@@ -135,7 +97,7 @@ export const ParametricEqControls = memo(function ParametricEqControls({
               </div>
               <Select
                 value={band.kind}
-                onValueChange={(val) => updateBand(index, { kind: val as ParametricEqBandKind })}
+                onValueChange={(val) => void commitMixerParam(editBand(index, { kind: val as ParametricEqBandKind }))}
               >
                 <SelectTrigger className="h-5 w-24 rounded-sm px-1.5 text-[9px]">
                   <SelectValue />
@@ -150,32 +112,32 @@ export const ParametricEqControls = memo(function ParametricEqControls({
               </Select>
             </div>
             <div className="grid grid-cols-3 gap-1.5">
-              <ParamSlider
+              <MixerParamSlider
                 label={t('audioMixer.dsp.parametricEq.freq')}
                 value={Math.round(band.freqHz)}
-                display={band.freqHz >= 1000 ? `${(band.freqHz / 1000).toFixed(1)}k` : `${Math.round(band.freqHz)}`}
+                format={(v) => `${Math.round(v)} Hz`}
                 min={20}
                 max={18000}
                 step={10}
-                onChange={(freqHz) => updateBand(index, { freqHz })}
+                edit={(freqHz) => editBand(index, { freqHz })}
               />
-              <ParamSlider
+              <MixerParamSlider
                 label={t('audioMixer.dsp.parametricEq.gain')}
                 value={band.gainDb}
-                display={`${band.gainDb >= 0 ? '+' : ''}${band.gainDb.toFixed(1)}`}
+                format={(v) => `${v >= 0 ? '+' : ''}${v.toFixed(1)}`}
                 min={-18}
                 max={18}
                 step={0.5}
-                onChange={(gainDb) => updateBand(index, { gainDb })}
+                edit={(gainDb) => editBand(index, { gainDb })}
               />
-              <ParamSlider
+              <MixerParamSlider
                 label={t('audioMixer.dsp.parametricEq.q')}
                 value={band.q}
-                display={band.q.toFixed(2)}
+                format={(v) => v.toFixed(2)}
                 min={0.2}
                 max={10}
                 step={0.1}
-                onChange={(q) => updateBand(index, { q })}
+                edit={(q) => editBand(index, { q })}
               />
             </div>
           </div>
@@ -189,12 +151,12 @@ export const CompressorControls = memo(function CompressorControls({
   stripId,
   config,
   sidechainOptions,
-  onChange,
+  edit,
 }: {
   stripId: string
   config: CompressorConfig
   sidechainOptions: readonly { id: string; name: string }[]
-  onChange: (next: CompressorConfig) => void
+  edit: (next: CompressorConfig) => MixerParamEdit
 }) {
   const { t } = useTranslation()
   return (
@@ -206,59 +168,59 @@ export const CompressorControls = memo(function CompressorControls({
         <GainReductionMeter stripId={stripId} />
       </div>
       <div className="grid grid-cols-2 gap-2">
-        <ParamSlider
+        <MixerParamSlider
           label={t('audioMixer.dsp.compressor.threshold')}
           value={config.thresholdDb}
-          display={`${config.thresholdDb.toFixed(1)} dB`}
+          format={(v) => `${v.toFixed(1)} dB`}
           min={-60}
           max={0}
           step={0.5}
-          onChange={(thresholdDb) => onChange({ ...config, thresholdDb })}
+          edit={(thresholdDb) => edit({ ...config, thresholdDb })}
         />
-        <ParamSlider
+        <MixerParamSlider
           label={t('audioMixer.dsp.compressor.ratio')}
           value={config.ratio}
-          display={`${config.ratio.toFixed(1)}:1`}
+          format={(v) => `${v.toFixed(1)}:1`}
           min={1}
           max={20}
           step={0.5}
-          onChange={(ratio) => onChange({ ...config, ratio })}
+          edit={(ratio) => edit({ ...config, ratio })}
         />
-        <ParamSlider
+        <MixerParamSlider
           label={t('audioMixer.dsp.compressor.attack')}
           value={config.attackMs}
-          display={`${config.attackMs.toFixed(1)} ms`}
+          format={(v) => `${v.toFixed(1)} ms`}
           min={0.5}
           max={150}
           step={0.5}
-          onChange={(attackMs) => onChange({ ...config, attackMs })}
+          edit={(attackMs) => edit({ ...config, attackMs })}
         />
-        <ParamSlider
+        <MixerParamSlider
           label={t('audioMixer.dsp.compressor.release')}
           value={config.releaseMs}
-          display={`${Math.round(config.releaseMs)} ms`}
+          format={(v) => `${Math.round(v)} ms`}
           min={10}
           max={1000}
           step={5}
-          onChange={(releaseMs) => onChange({ ...config, releaseMs })}
+          edit={(releaseMs) => edit({ ...config, releaseMs })}
         />
-        <ParamSlider
+        <MixerParamSlider
           label={t('audioMixer.dsp.compressor.knee')}
           value={config.kneeDb}
-          display={`${config.kneeDb.toFixed(1)} dB`}
+          format={(v) => `${v.toFixed(1)} dB`}
           min={0}
           max={24}
           step={0.5}
-          onChange={(kneeDb) => onChange({ ...config, kneeDb })}
+          edit={(kneeDb) => edit({ ...config, kneeDb })}
         />
-        <ParamSlider
+        <MixerParamSlider
           label={t('audioMixer.dsp.compressor.makeup')}
           value={config.makeupGainDb}
-          display={`${config.makeupGainDb >= 0 ? '+' : ''}${config.makeupGainDb.toFixed(1)} dB`}
+          format={(v) => `${v >= 0 ? '+' : ''}${v.toFixed(1)} dB`}
           min={-12}
           max={24}
           step={0.5}
-          onChange={(makeupGainDb) => onChange({ ...config, makeupGainDb })}
+          edit={(makeupGainDb) => edit({ ...config, makeupGainDb })}
         />
       </div>
       <div className="flex items-center justify-between gap-2 pt-0.5">
@@ -274,7 +236,7 @@ export const CompressorControls = memo(function CompressorControls({
             } else {
               next.sidechainStripId = value
             }
-            onChange(next)
+            void commitMixerParam(edit(next))
           }}
         >
           <SelectTrigger className="h-5 w-32 rounded-sm px-1.5 text-[10px]">
@@ -298,40 +260,40 @@ export const CompressorControls = memo(function CompressorControls({
 
 export const LimiterControls = memo(function LimiterControls({
   config,
-  onChange,
+  edit,
 }: {
   config: LimiterConfig
-  onChange: (next: LimiterConfig) => void
+  edit: (next: LimiterConfig) => MixerParamEdit
 }) {
   const { t } = useTranslation()
   return (
     <div className="grid grid-cols-2 gap-2">
-      <ParamSlider
+      <MixerParamSlider
         label={t('audioMixer.dsp.limiter.ceiling')}
         value={config.ceilingDbtp}
-        display={`${config.ceilingDbtp.toFixed(1)} dBTP`}
+        format={(v) => `${v.toFixed(1)} dBTP`}
         min={-12}
         max={0}
         step={0.1}
-        onChange={(ceilingDbtp) => onChange({ ...config, ceilingDbtp })}
+        edit={(ceilingDbtp) => edit({ ...config, ceilingDbtp })}
       />
-      <ParamSlider
+      <MixerParamSlider
         label={t('audioMixer.dsp.limiter.release')}
         value={config.releaseMs}
-        display={`${Math.round(config.releaseMs)} ms`}
+        format={(v) => `${Math.round(v)} ms`}
         min={10}
         max={1000}
         step={5}
-        onChange={(releaseMs) => onChange({ ...config, releaseMs })}
+        edit={(releaseMs) => edit({ ...config, releaseMs })}
       />
-      <ParamSlider
+      <MixerParamSlider
         label={t('audioMixer.dsp.limiter.lookahead')}
         value={config.lookaheadMs}
-        display={`${config.lookaheadMs.toFixed(1)} ms`}
+        format={(v) => `${v.toFixed(1)} ms`}
         min={0.5}
         max={10}
         step={0.5}
-        onChange={(lookaheadMs) => onChange({ ...config, lookaheadMs })}
+        edit={(lookaheadMs) => edit({ ...config, lookaheadMs })}
       />
     </div>
   )
@@ -339,67 +301,67 @@ export const LimiterControls = memo(function LimiterControls({
 
 export const NoiseGateControls = memo(function NoiseGateControls({
   config,
-  onChange,
+  edit,
 }: {
   config: NoiseGateConfig
-  onChange: (next: NoiseGateConfig) => void
+  edit: (next: NoiseGateConfig) => MixerParamEdit
 }) {
   const { t } = useTranslation()
   return (
     <div className="grid grid-cols-2 gap-2">
-      <ParamSlider
+      <MixerParamSlider
         label={t('audioMixer.dsp.noiseGate.threshold')}
         value={config.thresholdDb}
-        display={`${config.thresholdDb.toFixed(1)} dB`}
+        format={(v) => `${v.toFixed(1)} dB`}
         min={-80}
         max={0}
         step={0.5}
-        onChange={(thresholdDb) => onChange({ ...config, thresholdDb })}
+        edit={(thresholdDb) => edit({ ...config, thresholdDb })}
       />
-      <ParamSlider
+      <MixerParamSlider
         label={t('audioMixer.dsp.noiseGate.range')}
         value={config.rangeDb}
-        display={`${config.rangeDb.toFixed(0)} dB`}
+        format={(v) => `${v.toFixed(0)} dB`}
         min={-80}
         max={0}
         step={1}
-        onChange={(rangeDb) => onChange({ ...config, rangeDb })}
+        edit={(rangeDb) => edit({ ...config, rangeDb })}
       />
-      <ParamSlider
+      <MixerParamSlider
         label={t('audioMixer.dsp.noiseGate.attack')}
         value={config.attackMs}
-        display={`${config.attackMs.toFixed(1)} ms`}
+        format={(v) => `${v.toFixed(1)} ms`}
         min={0.1}
         max={100}
         step={0.5}
-        onChange={(attackMs) => onChange({ ...config, attackMs })}
+        edit={(attackMs) => edit({ ...config, attackMs })}
       />
-      <ParamSlider
+      <MixerParamSlider
         label={t('audioMixer.dsp.noiseGate.hold')}
         value={config.holdMs}
-        display={`${Math.round(config.holdMs)} ms`}
+        format={(v) => `${Math.round(v)} ms`}
         min={0}
         max={500}
         step={5}
-        onChange={(holdMs) => onChange({ ...config, holdMs })}
+        edit={(holdMs) => edit({ ...config, holdMs })}
       />
-      <ParamSlider
+      <MixerParamSlider
         label={t('audioMixer.dsp.noiseGate.release')}
         value={config.releaseMs}
-        display={`${Math.round(config.releaseMs)} ms`}
+        format={(v) => `${Math.round(v)} ms`}
         min={5}
         max={1000}
         step={5}
-        onChange={(releaseMs) => onChange({ ...config, releaseMs })}
+        edit={(releaseMs) => edit({ ...config, releaseMs })}
       />
-      <ParamSlider
+      <MixerParamSlider
         label={t('audioMixer.dsp.noiseGate.hysteresis')}
         value={config.hysteresisDb}
-        display={`${config.hysteresisDb.toFixed(1)} dB`}
+        format={(v) => `${v.toFixed(1)} dB`}
         min={0}
         max={24}
         step={0.5}
-        onChange={(hysteresisDb) => onChange({ ...config, hysteresisDb })}
+        edit={(hysteresisDb) => edit({ ...config, hysteresisDb })}
       />
     </div>
   )
@@ -407,49 +369,49 @@ export const NoiseGateControls = memo(function NoiseGateControls({
 
 export const DeEsserControls = memo(function DeEsserControls({
   config,
-  onChange,
+  edit,
 }: {
   config: DeEsserConfig
-  onChange: (next: DeEsserConfig) => void
+  edit: (next: DeEsserConfig) => MixerParamEdit
 }) {
   const { t } = useTranslation()
   return (
     <div className="grid grid-cols-2 gap-2">
-      <ParamSlider
+      <MixerParamSlider
         label={t('audioMixer.dsp.deEsser.frequency')}
-        value={Math.round(config.frequencyHz)}
-        display={`${(config.frequencyHz / 1000).toFixed(1)} kHz`}
-        min={2000}
-        max={12000}
-        step={100}
-        onChange={(frequencyHz) => onChange({ ...config, frequencyHz })}
+        value={config.frequencyHz / 1000}
+        format={(v) => `${v.toFixed(1)} kHz`}
+        min={2}
+        max={12}
+        step={0.1}
+        edit={(khz) => edit({ ...config, frequencyHz: Math.round(khz * 1000) })}
       />
-      <ParamSlider
+      <MixerParamSlider
         label={t('audioMixer.dsp.deEsser.threshold')}
         value={config.thresholdDb}
-        display={`${config.thresholdDb.toFixed(1)} dB`}
+        format={(v) => `${v.toFixed(1)} dB`}
         min={-60}
         max={0}
         step={0.5}
-        onChange={(thresholdDb) => onChange({ ...config, thresholdDb })}
+        edit={(thresholdDb) => edit({ ...config, thresholdDb })}
       />
-      <ParamSlider
+      <MixerParamSlider
         label={t('audioMixer.dsp.deEsser.maxReduction')}
         value={config.maxReductionDb}
-        display={`${config.maxReductionDb.toFixed(1)} dB`}
+        format={(v) => `${v.toFixed(1)} dB`}
         min={0}
         max={24}
         step={0.5}
-        onChange={(maxReductionDb) => onChange({ ...config, maxReductionDb })}
+        edit={(maxReductionDb) => edit({ ...config, maxReductionDb })}
       />
-      <ParamSlider
+      <MixerParamSlider
         label={t('audioMixer.dsp.deEsser.q')}
         value={config.q}
-        display={config.q.toFixed(1)}
+        format={(v) => v.toFixed(1)}
         min={0.5}
         max={8}
         step={0.1}
-        onChange={(q) => onChange({ ...config, q })}
+        edit={(q) => edit({ ...config, q })}
       />
     </div>
   )
@@ -457,11 +419,11 @@ export const DeEsserControls = memo(function DeEsserControls({
 
 export const LoudnessNormalizerControls = memo(function LoudnessNormalizerControls({
   config,
-  onChange,
+  edit,
   onNormalize,
 }: {
   config: LoudnessNormalizerConfig
-  onChange: (next: LoudnessNormalizerConfig) => void
+  edit: (next: LoudnessNormalizerConfig) => MixerParamEdit
   onNormalize: (targetLufs: number, truePeakLimitDbtp: number) => void
 }) {
   const { t } = useTranslation()
@@ -472,7 +434,7 @@ export const LoudnessNormalizerControls = memo(function LoudnessNormalizerContro
           <button
             key={preset}
             type="button"
-            onClick={() => onChange({ ...config, enabled: true, targetLufs: preset })}
+            onClick={() => void commitMixerParam(edit({ ...config, enabled: true, targetLufs: preset }))}
             className={cn(
               'h-5 flex-1 rounded-sm font-mono text-[10px] transition-colors',
               Math.abs(config.targetLufs - preset) < 0.05
@@ -485,23 +447,23 @@ export const LoudnessNormalizerControls = memo(function LoudnessNormalizerContro
         ))}
       </div>
       <div className="grid grid-cols-2 gap-2">
-        <ParamSlider
+        <MixerParamSlider
           label={t('audioMixer.dsp.loudnessNormalizer.target')}
           value={config.targetLufs}
-          display={`${config.targetLufs.toFixed(1)} LUFS`}
+          format={(v) => `${v.toFixed(1)} LUFS`}
           min={-36}
           max={-5}
           step={0.5}
-          onChange={(targetLufs) => onChange({ ...config, targetLufs })}
+          edit={(targetLufs) => edit({ ...config, targetLufs })}
         />
-        <ParamSlider
+        <MixerParamSlider
           label={t('audioMixer.dsp.loudnessNormalizer.truePeakGuard')}
           value={config.truePeakLimitDbtp}
-          display={`${config.truePeakLimitDbtp.toFixed(1)} dBTP`}
+          format={(v) => `${v.toFixed(1)} dBTP`}
           min={-6}
           max={0}
           step={0.1}
-          onChange={(truePeakLimitDbtp) => onChange({ ...config, truePeakLimitDbtp })}
+          edit={(truePeakLimitDbtp) => edit({ ...config, truePeakLimitDbtp })}
         />
       </div>
       <div className="text-[10px] text-muted-foreground">

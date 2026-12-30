@@ -4,6 +4,8 @@ import { useTranslation } from 'react-i18next'
 import { RotateCcw } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { KeyedField } from '@/features/effects/deps/timeline-contract'
+import { usePropertyDrag } from '@/shared/ui/property-controls/use-property-drag'
+import { useEditedTargetChange, usePendingDraft } from '@/shared/ui/property-controls/pending-drafts'
 import { cn } from '@/shared/ui/cn'
 import { clamp } from '@/shared/utils/math'
 import type { AnimatableProperty } from '@/types/keyframe'
@@ -49,6 +51,7 @@ interface WheelControlProps {
   masterRingFill?: number
   masterRingFromDeg?: number
   onLiveChange: (hue: number, amount: number) => void
+  onCancel: () => void
   onCommit: (hue: number, amount: number) => void
   onReset: () => void
 }
@@ -179,10 +182,12 @@ export const WheelControl = memo(function WheelControl({
   masterRingFromDeg = 0,
   onLiveChange,
   onCommit,
+  onCancel,
   onReset,
 }: WheelControlProps) {
   const { t } = useTranslation()
   const wheelRef = useRef<HTMLButtonElement>(null)
+  const pointer = useRef<number | null>(null)
   const [dragging, setDragging] = useState(false)
   const [localHue, setLocalHue] = useState(hue)
   const [localAmount, setLocalAmount] = useState(clamp(amount, 0, 1))
@@ -209,9 +214,10 @@ export const WheelControl = memo(function WheelControl({
 
   const handlePointerDown = useCallback(
     (event: React.PointerEvent<HTMLButtonElement>) => {
-      if (disabled) return
+      if (disabled || !event.isPrimary || event.button !== 0 || pointer.current !== null) return
       const el = wheelRef.current
       if (!el) return
+      pointer.current = event.pointerId
       el.setPointerCapture(event.pointerId)
       setDragging(true)
       updateFromPointer(event)
@@ -221,15 +227,16 @@ export const WheelControl = memo(function WheelControl({
 
   const handlePointerMove = useCallback(
     (event: React.PointerEvent<HTMLButtonElement>) => {
-      if (disabled || !dragging) return
+      if (disabled || pointer.current !== event.pointerId) return
       updateFromPointer(event)
     },
-    [disabled, dragging, updateFromPointer],
+    [disabled, updateFromPointer],
   )
 
   const handlePointerUp = useCallback(
     (event: React.PointerEvent<HTMLButtonElement>) => {
-      if (disabled || !dragging) return
+      if (disabled || pointer.current !== event.pointerId) return
+      pointer.current = null
       const next = updateFromPointer(event)
       if (next) {
         onCommit(next.hue, next.amount)
@@ -238,14 +245,34 @@ export const WheelControl = memo(function WheelControl({
       }
       setDragging(false)
     },
-    [disabled, dragging, localAmount, localHue, onCommit, updateFromPointer],
+    [disabled, localAmount, localHue, onCommit, updateFromPointer],
   )
 
   const handlePointerCancel = useCallback(() => {
-    if (!dragging) return
-    onCommit(localHue, localAmount)
+    const id = pointer.current
+    if (id === null) return
+    pointer.current = null
+    if (wheelRef.current?.hasPointerCapture(id)) wheelRef.current.releasePointerCapture(id)
     setDragging(false)
-  }, [dragging, localAmount, localHue, onCommit])
+    onCancel()
+  }, [onCancel])
+  useEditedTargetChange(handlePointerCancel)
+  useEffect(() => {
+    if (!dragging) return
+    const escape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return
+      event.preventDefault()
+      event.stopPropagation()
+      handlePointerCancel()
+    }
+    window.addEventListener('keydown', escape, true)
+    window.addEventListener('blur', handlePointerCancel)
+    return () => {
+      window.removeEventListener('keydown', escape, true)
+      window.removeEventListener('blur', handlePointerCancel)
+      handlePointerCancel()
+    }
+  }, [dragging, handlePointerCancel])
 
   const commitKeyboardChange = useCallback(
     (nextHue: number, nextAmount: number) => {
@@ -261,7 +288,7 @@ export const WheelControl = memo(function WheelControl({
 
   const handleKeyDown = useCallback(
     (event: React.KeyboardEvent<HTMLButtonElement>) => {
-      if (disabled) return
+      if (disabled || pointer.current !== null) return
       const target = getKeyboardWheelTarget(event.key, localHue, localAmount)
       if (!target) return
       event.preventDefault()
@@ -305,6 +332,7 @@ export const WheelControl = memo(function WheelControl({
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerUp}
       onPointerCancel={handlePointerCancel}
+      onLostPointerCapture={handlePointerCancel}
       onKeyDown={handleKeyDown}
     >
       <DockWheelCrosshair dock={dock} />
@@ -391,6 +419,7 @@ export const DockThumbWheel = memo(function DockThumbWheel({
   disabled,
   onLive,
   onCommit,
+  onCancel,
 }: {
   ariaLabel: string
   name: string
@@ -399,46 +428,41 @@ export const DockThumbWheel = memo(function DockThumbWheel({
   max?: number
   step?: number
   disabled: boolean
+  onCancel: () => void
   onLive: (value: string) => void
   onCommit: (value: string) => void
 }) {
-  const [dragValue, setDragValue] = useState<string | null>(null)
-
-  const commit = (raw: string) => {
-    setDragValue(null)
-    onCommit(raw)
-  }
+  const drag = usePropertyDrag({
+    value, min: min ?? 0, max: max ?? 100, step: step ?? 1, track: 'rail', disabled,
+    onLiveChange: next => onLive(String(next)),
+    onCommit: next => onCommit(String(next)),
+    onClick: () => {},
+    onCancel,
+  })
 
   return (
     <input
       aria-label={ariaLabel}
       type="range"
       name={name}
-      value={dragValue ?? value}
+      value={drag.draft ?? value}
       min={min}
       max={max}
       step={step}
       disabled={disabled}
-      onChange={(event) => {
-        const raw = event.currentTarget.value
-        setDragValue(raw)
-        onLive(raw)
+      onPointerDown={(event) => {
+        // There is no text caret to preserve on a focused range.
+        event.currentTarget.blur()
+        drag.onPointerDown(event)
       }}
-      onPointerUp={(event) => commit(event.currentTarget.value)}
-      onPointerCancel={(event) => commit(event.currentTarget.value)}
-      onKeyDown={(event) => event.stopPropagation()}
-      onKeyUp={(event) => {
-        if (dragValue !== null) commit(event.currentTarget.value)
+      onChange={event => {
+        if (!drag.pressed) onCommit(event.currentTarget.value)
       }}
-      onBlur={(event) => {
-        if (dragValue !== null) commit(event.currentTarget.value)
-      }}
-      className={THUMB_WHEEL_CLASS}
+      onKeyDown={event => event.stopPropagation()}
+      className={cn(THUMB_WHEEL_CLASS, 'touch-none')}
     />
   )
 })
-
-const SCRUB_THRESHOLD_PX = 3
 
 export const DockNumberInput = memo(function DockNumberInput({
   ariaLabel,
@@ -452,6 +476,7 @@ export const DockNumberInput = memo(function DockNumberInput({
   className,
   onLive,
   onCommit,
+  onCancel,
 }: {
   ariaLabel?: string
   name: string
@@ -462,15 +487,21 @@ export const DockNumberInput = memo(function DockNumberInput({
   decimals?: number
   disabled: boolean
   className: string
+  onCancel: () => void
   onLive: (raw: string) => void
   onCommit: (raw: string) => void
 }) {
   const inputRef = useRef<HTMLInputElement>(null)
   const [draft, setDraft] = useState<string | null>(null)
   const draftRef = useRef<string | null>(null)
-  const dragRef = useRef<{ startX: number; startValue: number; scrubbed: boolean } | null>(null)
+  const { t } = useTranslation()
+  const typed = usePendingDraft(() => {
+    if (draftRef.current !== null) commit(draftRef.current)
+  })
 
   const updateDraft = (raw: string | null) => {
+    if (raw === null) typed.release()
+    else typed.hold()
     draftRef.current = raw
     setDraft(raw)
   }
@@ -489,56 +520,16 @@ export const DockNumberInput = memo(function DockNumberInput({
     onCommit(raw)
   }
 
-  const revert = () => {
-    updateDraft(null)
-    onLive(value)
-  }
-
-  const handlePointerDown = (event: React.PointerEvent<HTMLInputElement>) => {
-    if (disabled || event.button !== 0) return
-    if (document.activeElement === inputRef.current) return
-    event.preventDefault()
-    event.currentTarget.setPointerCapture?.(event.pointerId)
-    const parsed = Number(value)
-    dragRef.current = {
-      startX: event.clientX,
-      startValue: Number.isFinite(parsed) ? parsed : 0,
-      scrubbed: false,
-    }
-  }
-
-  const handlePointerMove = (event: React.PointerEvent<HTMLInputElement>) => {
-    const drag = dragRef.current
-    if (!drag) return
-    const dx = event.clientX - drag.startX
-    if (!drag.scrubbed && Math.abs(dx) < SCRUB_THRESHOLD_PX) return
-    drag.scrubbed = true
-    const sensitivity = event.shiftKey ? 0.1 : 1
-    const raw = clampValue(drag.startValue + dx * sensitivity * step).toFixed(decimals)
-    updateDraft(raw)
-    onLive(raw)
-  }
-
-  const handlePointerUp = (event: React.PointerEvent<HTMLInputElement>) => {
-    const drag = dragRef.current
-    dragRef.current = null
-    if (!drag) return
-    if (event.currentTarget.hasPointerCapture?.(event.pointerId)) {
-      event.currentTarget.releasePointerCapture(event.pointerId)
-    }
-    if (drag.scrubbed) {
-      commit(draftRef.current ?? value)
-    } else {
+  const drag = usePropertyDrag({
+    value: Number(value) || 0, min, max, step, disabled,
+    onLiveChange: next => onLive(next.toFixed(decimals)),
+    onCommit: next => commit(next.toFixed(decimals)),
+    onCancel,
+    onClick: () => {
       inputRef.current?.focus()
       inputRef.current?.select()
-    }
-  }
-
-  const handlePointerCancel = () => {
-    const drag = dragRef.current
-    dragRef.current = null
-    if (drag?.scrubbed) revert()
-  }
+    },
+  })
 
   const stepByKey = (direction: number, fine: boolean) => {
     const parsed = Number(draftRef.current ?? value)
@@ -556,12 +547,10 @@ export const DockNumberInput = memo(function DockNumberInput({
       name={name}
       autoComplete="off"
       inputMode="decimal"
-      value={draft ?? value}
+      value={drag.draft === null ? draft ?? value : drag.draft.toFixed(decimals)}
+      title={disabled ? undefined : t('timeline.keyframeEditor.dragValue')}
       disabled={disabled}
-      onPointerDown={handlePointerDown}
-      onPointerMove={handlePointerMove}
-      onPointerUp={handlePointerUp}
-      onPointerCancel={handlePointerCancel}
+      onPointerDown={drag.onPointerDown}
       onChange={(event) => {
         const raw = event.currentTarget.value
         updateDraft(raw)
@@ -573,7 +562,10 @@ export const DockNumberInput = memo(function DockNumberInput({
           if (draftRef.current !== null) commit(event.currentTarget.value)
           event.currentTarget.blur()
         } else if (event.key === 'Escape') {
-          if (draftRef.current !== null) revert()
+          if (draftRef.current !== null) {
+            updateDraft(null)
+            onCancel()
+          }
           event.currentTarget.blur()
         } else if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
           event.preventDefault()

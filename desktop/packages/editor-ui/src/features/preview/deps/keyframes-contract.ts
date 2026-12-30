@@ -22,3 +22,4 @@ export {
   getChangedPathVertexValues,
   hasPathVertexKeyframes,
 } from '@/features/keyframes/utils/path-animatable-properties'
+export { resolveEffectStackForPreview } from '@/features/keyframes/utils/effect-animatable-properties'

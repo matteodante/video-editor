@@ -34,13 +34,15 @@ describe('KeyerMatteControls & LumaKeyPanel', () => {
     expect(html).toContain('data-testid="chroma-clip-black-slider"')
     expect(html).toContain('data-testid="chroma-clip-white-slider"')
     expect(html).toContain('data-testid="chroma-edge-choke-slider"')
+    expect(html).toMatch(/<input [^>]*data-testid="chroma-clip-black-value"[^>]*value="10"/)
+    expect(html).toMatch(/<input [^>]*data-testid="chroma-edge-choke-value"[^>]*value="25"/)
     expect(html).toContain('roto.keyer.views.status')
   })
 
   it('renders LumaKeyPanel with thresholds, softness, invert toggle, and view selector', () => {
     const html = renderToStaticMarkup(
       <LumaKeyPanel
-        settings={{ ...DEFAULT_LUMA_KEY_SETTINGS, invert: true, viewMode: 'screenMatte' }}
+        settings={{ ...DEFAULT_LUMA_KEY_SETTINGS, thresholdLow: 0.2, thresholdHigh: 0.7, invert: true, viewMode: 'screenMatte' }}
         onChange={() => {}}
       />,
     )
@@ -48,6 +50,8 @@ describe('KeyerMatteControls & LumaKeyPanel', () => {
     expect(html).toContain('data-testid="luma-threshold-low-slider"')
     expect(html).toContain('data-testid="luma-threshold-high-slider"')
     expect(html).toContain('data-testid="luma-softness-slider"')
+    expect(html).toMatch(/<input [^>]*data-testid="luma-threshold-low-value"[^>]*value="20"/)
+    expect(html).toMatch(/<input [^>]*data-testid="luma-threshold-high-value"[^>]*value="70"/)
     expect(html).toContain('data-testid="luma-invert-switch"')
     expect(html).toContain('data-testid="keyer-view-screenMatte"')
   })

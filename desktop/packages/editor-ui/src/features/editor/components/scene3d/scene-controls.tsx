@@ -21,6 +21,7 @@ import { useSentValue } from '../../hooks/use-sent-value'
 import { CameraControls } from './camera-controls'
 import { cameraAtFrame } from './camera-edit'
 import { hydrateCamera3D, hydrateLight3D, isRecord, uniqueSceneId } from './hydrate-scene'
+import { applySceneCommand } from './scene-number'
 import { LightFields } from './light-controls'
 import { lightDiffPatch } from './light-edit'
 import { Scene3DEnvironmentPanel } from './scene3d-environment-panel'
@@ -314,13 +315,14 @@ export const SceneControls = memo(function SceneControls({
   )
 
   const handleEnvironmentChange = useCallback(
-    (value: Scene3DEnvironmentState) => {
+    (value: Scene3DEnvironmentState, preview = false) => {
       if (value.sky?.kind === 'image' && !value.sky.mediaId) return
       const cmd = sceneEnvironmentCommand(value, compositionId, environment)
-      if (!cmd) return
-      sendEnvironment(value, () =>
-        useSessionStore.getState().dispatchCommand(cmd, { type: 'SET_SCENE3D_SETTINGS' }),
-      )
+      applySceneCommand(cmd, compositionId, preview, (command) => {
+        sendEnvironment(value, () =>
+          useSessionStore.getState().dispatchCommand(command, { type: 'SET_SCENE3D_SETTINGS' }),
+        )
+      })
     },
     [compositionId, environment, sendEnvironment],
   )

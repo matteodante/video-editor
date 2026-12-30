@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useRef, useState } from 'react'
 
 type PreviewFrames = Record<string, number> | null
 
@@ -12,6 +12,7 @@ interface UseTimingStripDragOptions {
   onSelectionChange?: (keyframeIds: Set<string>) => void
   onDragStart?: () => void
   onDragEnd?: () => void
+  onDragCancel?: () => void
   buildSelectionFramePreview: (
     selectionIds: Iterable<string>,
     requestedDeltaFrames: number,
@@ -28,6 +29,7 @@ export interface UseTimingStripDragReturn {
   handleTimingStripSlideStart: (selectedIds: string[]) => void
   handleTimingStripSlideChange: (deltaFrames: number, selectedIds: string[]) => void
   handleTimingStripSlideEnd: (selectedIds: string[]) => void
+  handleTimingStripSlideCancel: () => void
 }
 
 export function useTimingStripDrag({
@@ -36,16 +38,12 @@ export function useTimingStripDrag({
   onSelectionChange,
   onDragStart,
   onDragEnd,
+  onDragCancel,
   buildSelectionFramePreview,
   commitSelectionFramePreview,
 }: UseTimingStripDragOptions): UseTimingStripDragReturn {
   const [timingStripPreviewFrames, setTimingStripPreviewFrames] = useState<PreviewFrames>(null)
-  const timingStripPreviewFramesRef = useRef<PreviewFrames>(null)
-  const timingStripDraggedIdsRef = useRef<string[]>([])
-
-  useEffect(() => {
-    timingStripPreviewFramesRef.current = timingStripPreviewFrames
-  }, [timingStripPreviewFrames])
+  const activeSlide = useRef<{ frames: PreviewFrames } | null>(null)
 
   const handleTimingStripSelectionChange = useCallback(
     (selectedIds: Set<string>) => {
@@ -56,11 +54,11 @@ export function useTimingStripDrag({
 
   const handleTimingStripSlideStart = useCallback(
     (selectedIds: string[]) => {
-      if (disabled || !onKeyframeMove || selectedIds.length === 0) {
+      if (activeSlide.current || disabled || !onKeyframeMove || selectedIds.length === 0) {
         return
       }
 
-      timingStripDraggedIdsRef.current = selectedIds
+      activeSlide.current = { frames: null }
       onDragStart?.()
     },
     [disabled, onDragStart, onKeyframeMove],
@@ -68,8 +66,9 @@ export function useTimingStripDrag({
 
   const handleTimingStripSlideChange = useCallback(
     (deltaFrames: number, selectedIds: string[]) => {
-      timingStripDraggedIdsRef.current = selectedIds
+      if (!activeSlide.current) return
       const preview = buildSelectionFramePreview(selectedIds, deltaFrames)
+      activeSlide.current.frames = preview.previewFrames
       setTimingStripPreviewFrames(preview.previewFrames)
     },
     [buildSelectionFramePreview],
@@ -77,17 +76,26 @@ export function useTimingStripDrag({
 
   const handleTimingStripSlideEnd = useCallback(
     (selectedIds: string[]) => {
-      const dragIds = selectedIds.length > 0 ? selectedIds : timingStripDraggedIdsRef.current
-      commitSelectionFramePreview(dragIds, timingStripPreviewFramesRef.current)
-      timingStripDraggedIdsRef.current = []
+      const slide = activeSlide.current
+      if (!slide) return
+      activeSlide.current = null
+      commitSelectionFramePreview(selectedIds, slide.frames)
       setTimingStripPreviewFrames(null)
       onDragEnd?.()
     },
     [commitSelectionFramePreview, onDragEnd],
   )
 
+  const handleTimingStripSlideCancel = useCallback(() => {
+    if (!activeSlide.current) return
+    activeSlide.current = null
+    setTimingStripPreviewFrames(null)
+    onDragCancel?.()
+  }, [onDragCancel])
+
   return {
     timingStripPreviewFrames,
+    handleTimingStripSlideCancel,
     handleTimingStripSelectionChange,
     handleTimingStripSlideStart,
     handleTimingStripSlideChange,

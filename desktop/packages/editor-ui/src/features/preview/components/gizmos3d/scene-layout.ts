@@ -95,4 +95,8 @@ export function useIsLayoutOutdated(itemId: string | null): boolean {
 // The views and the edits of one project say nothing about the next one.
 useSessionStore.subscribe((state, before) => {
   if (before.sessionOpen && !state.sessionOpen) useScene3DViewportStore.getState().forgetProject()
+  else if (before.activeContextKey !== state.activeContextKey) {
+    // Keep each composition's inspection orbits, but never steer another camera by accident.
+    useScene3DViewportStore.getState().clearViewTool()
+  }
 })

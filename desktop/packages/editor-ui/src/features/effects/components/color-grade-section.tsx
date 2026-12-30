@@ -1,3 +1,4 @@
+import { resolveEffectStackForPreview } from '../deps/keyframes-contract'
 import { useCallback, useEffect, useMemo, useRef, useState, memo, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
@@ -103,6 +104,10 @@ export const ColorGradeSection = memo(function ColorGradeSection({
 
   const pendingParamsRef = useRef<Partial<Record<GradeEffectType, EffectParams>>>({})
 
+  const cancelWheel = useCallback(() => {
+    pendingParamsRef.current['gpu-color-wheels'] = undefined
+  }, [])
+
   const displayEntries = useMemo(() => {
     const entries = {} as Record<GradeEffectType, ItemEffect>
     for (const type of GRADE_EFFECT_TYPES) {
@@ -153,8 +158,9 @@ export const ColorGradeSection = memo(function ColorGradeSection({
       const previews: Record<string, ItemEffect[]> = {}
       visualItems.forEach((item) => {
         const entry = findGradeEntry(item, type)
+        const stack = resolveEffectStackForPreview(item, keyframesByItemId.get(item.id) ?? undefined, currentFrame)
         if (entry && entry.effect.type === 'gpu-effect') {
-          previews[item.id] = (item.effects ?? []).map((candidate) =>
+          previews[item.id] = stack.map((candidate) =>
             candidate.id === entry.id && candidate.effect.type === 'gpu-effect'
               ? {
                   ...candidate,
@@ -168,7 +174,7 @@ export const ColorGradeSection = memo(function ColorGradeSection({
           return
         }
         previews[item.id] = [
-          ...(item.effects ?? []),
+          ...stack,
           {
             id: syntheticGradeId(type),
             enabled: true,
@@ -182,7 +188,7 @@ export const ColorGradeSection = memo(function ColorGradeSection({
       })
       setEffectsPreviewNew(previews)
     },
-    [setEffectsPreviewNew, visualItems],
+    [currentFrame, keyframesByItemId, setEffectsPreviewNew, visualItems],
   )
 
   const handleParamChange = useCallback(
@@ -650,6 +656,7 @@ export const ColorGradeSection = memo(function ColorGradeSection({
 
   const wheelsPanel = (
     <GpuWheelsPanel
+      onCancelWheel={cancelWheel}
       itemIds={itemIds}
       keyedOn={keyedWheels && { itemIds: graded.map((item) => item.id), effect: keyedWheels }}
       effect={wheelsEntry}

@@ -1,7 +1,10 @@
 import { memo, useCallback, useMemo } from 'react'
 import type { TimelineItem } from '@/types/timeline'
 import type { GpuEffect, ItemEffect } from '@/types/effects'
-import { updateEffect } from '@/features/editor/deps/timeline-store'
+import { usePlaybackStore } from '@/shared/state/playback'
+import { useGizmoStore } from '@/features/editor/deps/preview'
+import { resolveEffectStackForPreview } from '@/features/editor/deps/keyframes-contract'
+import { updateEffect, useKeyframesStore } from '@/features/editor/deps/timeline-store'
 import {
   KeyerMatteControls,
   LumaKeyPanel,
@@ -48,48 +51,33 @@ export const RotoKeyerSection = memo(function RotoKeyerSection({
     [effects],
   )
 
-  const handleChromaKeyChange = useCallback(
-    (next: ChromaKeySettings) => {
-      if (!primary || !chromaKeyEffect) return
-      updateEffect(primary.id, chromaKeyEffect.id, {
-        effect: {
-          ...chromaKeyEffect.effect,
-          params: {
-            ...chromaKeyEffect.effect.params,
-            viewMode: next.viewMode,
-            screenSoftness: next.screenSoftness,
-            clipBlack: next.clipBlack,
-            clipWhite: next.clipWhite,
-            spillSuppression: next.spillSuppression,
-            edgeChoke: next.edgeChoke,
-          },
-        },
+  const handleChange = useCallback(
+    (entry: (ItemEffect & { effect: GpuEffect }) | null, settings: Partial<ChromaKeySettings> | Partial<LumaKeySettings>, preview: boolean) => {
+      if (!primary || !entry) return
+      // The matte controls do not own the sampled key color or tolerance.
+      const params: GpuEffect['params'] = {}
+      for (const [key, value] of Object.entries(settings)) {
+        if (key !== 'keyColor' && key !== 'tolerance' && value !== undefined) params[key] = value
+      }
+      if (!Object.keys(params).length) return
+      const gizmo = useGizmoStore.getState()
+      if (preview) {
+        const stack = resolveEffectStackForPreview(
+          primary, useKeyframesStore.getState().keyframesByItemId[primary.id], usePlaybackStore.getState().currentFrame,
+        )
+        gizmo.setEffectsPreviewNew({ [primary.id]: stack.map(candidate =>
+          candidate.id === entry.id && candidate.effect.type === 'gpu-effect'
+            ? { ...candidate, effect: { ...candidate.effect, params: { ...candidate.effect.params, ...params } } }
+            : candidate,
+        ) })
+        return
+      }
+      updateEffect(primary.id, entry.id, {
+        effect: { ...entry.effect, params: { ...entry.effect.params, ...params } },
       })
+      gizmo.clearPreviewForItems([primary.id])
     },
-    [chromaKeyEffect, primary],
-  )
-
-  const handleLumaKeyChange = useCallback(
-    (next: LumaKeySettings) => {
-      if (!primary || !lumaKeyEffect) return
-      updateEffect(primary.id, lumaKeyEffect.id, {
-        effect: {
-          ...lumaKeyEffect.effect,
-          params: {
-            ...lumaKeyEffect.effect.params,
-            thresholdLow: next.thresholdLow,
-            thresholdHigh: next.thresholdHigh,
-            softness: next.softness,
-            invert: next.invert,
-            clipBlack: next.clipBlack,
-            clipWhite: next.clipWhite,
-            edgeChoke: next.edgeChoke,
-            viewMode: next.viewMode,
-          },
-        },
-      })
-    },
-    [lumaKeyEffect, primary],
+    [primary],
   )
 
   const showLumaKey = !hideLumaKey && lumaKeyEffect !== null
@@ -108,7 +96,7 @@ export const RotoKeyerSection = memo(function RotoKeyerSection({
             edgeChoke: asNumber(chromaKeyEffect.effect.params.edgeChoke, 0),
           }}
           disabled={!chromaKeyEffect.enabled}
-          onChange={handleChromaKeyChange}
+          onChange={(settings, preview = false) => handleChange(chromaKeyEffect, settings, preview)}
         />
       )}
 
@@ -125,7 +113,7 @@ export const RotoKeyerSection = memo(function RotoKeyerSection({
             viewMode: asViewMode(lumaKeyEffect.effect.params.viewMode),
           }}
           disabled={!lumaKeyEffect.enabled}
-          onChange={handleLumaKeyChange}
+          onChange={(settings, preview = false) => handleChange(lumaKeyEffect, settings, preview)}
         />
       )}
     </div>

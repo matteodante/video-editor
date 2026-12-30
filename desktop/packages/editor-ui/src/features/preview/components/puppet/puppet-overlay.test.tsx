@@ -156,8 +156,12 @@ describe('puppet-store & WarpInspector / PuppetOverlay rendering', () => {
     expect(bezHtml).toContain('data-testid="warp-section-bezier-warp"')
 
     s.setToolMode('liquify')
+    s.setLiquifySettings({ radius: 0.13, pressure: 0.7, feather: 0.45 })
     const liqHtml = renderToStaticMarkup(<WarpInspector />)
     expect(liqHtml).toContain('data-testid="warp-section-liquify"')
+    for (const [field, percent] of [['radius', 13], ['pressure', 70], ['feather', 45]]) {
+      expect(liqHtml).toMatch(new RegExp(`role="slider"[^>]*aria-valuetext="${percent}%"[^>]*data-testid="liquify-${field}"`))
+    }
     expect(liqHtml).toContain('data-testid="liquify-reconstruct-all"')
 
     const rect: DOMRect = {

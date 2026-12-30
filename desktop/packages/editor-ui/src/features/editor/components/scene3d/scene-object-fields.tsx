@@ -1,4 +1,5 @@
 import { useTranslation } from 'react-i18next'
+import { dropSceneEdit } from '@/features/editor/deps/preview'
 import { NumberInput } from '@/shared/ui/property-controls/number-input'
 import { evaluateMathExpression } from '@/shared/ui/property-controls/slider-input'
 import { formatTimecodeCompact, parseTimecode } from '@/shared/utils/time-utils'
@@ -53,7 +54,7 @@ interface SceneSpan {
 interface SceneSpanFieldsProps {
   span: SceneSpan
   testIdPrefix: string
-  onChange: (span: SceneSpan) => void
+  onChange: (span: SceneSpan, preview?: boolean) => void
 }
 
 /** When a camera or a light is there, as a time or a frame number. */
@@ -62,6 +63,7 @@ export function SceneSpanFields({ span, testIdPrefix, onChange }: SceneSpanField
   const { fps } = useOpenCanvas()
   const { from, durationInFrames } = span
   const field = {
+    onCancel: dropSceneEdit,
     formatInputValue: (frame: number) => formatTimecodeCompact(Math.round(frame), fps),
     parseInputValue: (text: string) =>
       parseTimecode(text, fps) ?? Math.round(evaluateMathExpression(text) ?? Number.NaN),
@@ -84,6 +86,7 @@ export function SceneSpanFields({ span, testIdPrefix, onChange }: SceneSpanField
         value={from}
         min={0}
         onChange={(frame) => onChange({ from: Math.round(frame), durationInFrames })}
+        onLiveChange={(frame) => onChange({ from: Math.round(frame), durationInFrames }, true)}
       />
       <NumberInput
         {...field}
@@ -92,6 +95,7 @@ export function SceneSpanFields({ span, testIdPrefix, onChange }: SceneSpanField
         value={durationInFrames}
         min={1}
         onChange={(frames) => onChange({ from, durationInFrames: Math.round(frames) })}
+        onLiveChange={(frames) => onChange({ from, durationInFrames: Math.round(frames) }, true)}
       />
     </div>
   )

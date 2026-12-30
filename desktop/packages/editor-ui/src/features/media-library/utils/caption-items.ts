@@ -56,7 +56,7 @@ export type CaptionTextItemTemplate = Pick<
   | 'transform'
 >
 
-const VIRTUAL_TRANSCRIPT_CAPTION_TRACK_ID = '__virtual-transcript-captions__'
+export const VIRTUAL_TRANSCRIPT_CAPTION_TRACK_ID = '__virtual-transcript-captions__'
 
 function normalizeCaptionSegments(
   segments: readonly MediaTranscriptSegment[],

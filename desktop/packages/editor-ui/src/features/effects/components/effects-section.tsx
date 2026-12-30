@@ -1,3 +1,4 @@
+import { resolveEffectStackForPreview } from '../deps/keyframes-contract'
 import { useCallback, useMemo, memo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
@@ -199,7 +200,8 @@ export const EffectsSection = memo(function EffectsSection({
       visualItems.forEach((item) => {
         const targetEffect = getMappedEffectEntry(item, effectId)
         if (!targetEffect) return
-        previews[item.id] = (item.effects ?? []).map((entry) => {
+        const stack = resolveEffectStackForPreview(item, keyframesByItemId.get(item.id) ?? undefined, currentFrame)
+        previews[item.id] = stack.map((entry) => {
           if (entry.id !== targetEffect.id || entry.effect.type !== 'gpu-effect') return entry
           const entryGpu = entry.effect as GpuEffect
           return {
@@ -213,7 +215,7 @@ export const EffectsSection = memo(function EffectsSection({
       })
       setEffectsPreviewNew(previews)
     },
-    [getMappedEffectEntry, setEffectsPreviewNew, visualItems],
+    [currentFrame, getMappedEffectEntry, keyframesByItemId, setEffectsPreviewNew, visualItems],
   )
 
   const handleGpuParamLiveChange = useCallback(

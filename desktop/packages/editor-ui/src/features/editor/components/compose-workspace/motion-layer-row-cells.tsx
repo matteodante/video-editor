@@ -17,7 +17,7 @@ import {
 } from 'lucide-react'
 import { isNullLayer } from '@/shared/timeline/null-layer'
 import { cn } from '@/shared/ui/cn'
-import { InlineNameField } from '@/shared/ui/property-controls'
+import { DraftNumberField, InlineNameField } from '@/shared/ui/property-controls'
 import type { BlendMode } from '@/types/blend-modes'
 import { BLEND_MODE_GROUPS, BLEND_MODE_LABELS } from '@/types/blend-modes'
 import type { TimelineItem, TimelineTrack } from '@/types/timeline'
@@ -67,24 +67,17 @@ const LayerFrameInput = memo(function LayerFrameInput({
   return (
     <label className="flex items-center gap-0.5 text-[8px] text-muted-foreground" title={ariaLabel}>
       <span className="sr-only">{label}</span>
-      <input
-        key={value}
-        type="number"
+      <DraftNumberField
         autoComplete="off"
         data-bwignore="true"
-        defaultValue={value}
+        value={value}
         min={min}
         max={max}
+        step={1}
         disabled={disabled}
-        onBlur={(event) => {
-          const parsed = Number(event.currentTarget.value)
-          if (!Number.isFinite(parsed)) return
+        onCommit={(parsed) => {
           const next = Math.max(min, Math.min(max, Math.round(parsed)))
-          event.currentTarget.value = String(next)
           if (next !== value) onCommit(next)
-        }}
-        onKeyDown={(event) => {
-          if (event.key === 'Enter') event.currentTarget.blur()
         }}
         className="h-5 w-14 rounded border border-input bg-background px-1.5 text-[9px] tabular-nums text-muted-foreground outline-none focus:border-primary/60"
         aria-label={ariaLabel}

@@ -1,6 +1,7 @@
-import { useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
+  Camera,
   Focus,
   Frame,
   Hand,
@@ -37,6 +38,8 @@ export interface CameraViewSwitcherProps {
   viewTool: ViewTool | null
   /** What the handles are on. */
   selected: 'layer' | 'camera' | 'light' | null
+  layerLocked?: boolean
+  pictureHeight?: number
   camera: SteeredCamera
   onViewPresetChange: (preset: CameraViewPreset) => void
   onGizmoModeChange: (mode: GizmoMode3D) => void
@@ -71,6 +74,12 @@ const VIEW_TOOLS: readonly {
   shortcutKey: string | null
   Icon: LucideIcon
 }[] = [
+  {
+    id: 'look',
+    labelKey: 'scene3d.cameraNav.look',
+    shortcutKey: null,
+    Icon: Camera,
+  },
   {
     id: 'orbit',
     labelKey: 'scene3d.cameraNav.orbit',
@@ -157,6 +166,8 @@ export function CameraViewSwitcher({
   gizmoMode,
   viewTool,
   selected,
+  layerLocked,
+  pictureHeight,
   camera,
   onViewPresetChange,
   onGizmoModeChange,
@@ -178,6 +189,19 @@ export function CameraViewSwitcher({
     return () => observer.disconnect()
   }, [])
   const isCameraView = viewPreset === 'activeCamera'
+  const hasHandles = !!selected && !layerLocked
+  // Give directions after an explicit choice, without covering an idle preview.
+  const [explainHandles, setExplainHandles] = useState(false)
+  useEffect(() => {
+    if (!explainHandles) return
+    const hide = () => setExplainHandles(false)
+    window.addEventListener('pointerdown', hide, true)
+    window.addEventListener('keydown', hide, true)
+    return () => {
+      window.removeEventListener('pointerdown', hide, true)
+      window.removeEventListener('keydown', hide, true)
+    }
+  }, [explainHandles])
 
   const gizmoProblem = (mode: GizmoMode3D): string | null => {
     if (selected === 'camera' && mode === 'scale') return t('scene3d.viewport.cameraHasNoSize')
@@ -197,11 +221,13 @@ export function CameraViewSwitcher({
   }
 
   const hasMoves = isCameraView && camera === 'ready' && selected === 'layer'
-  const compact = width < (hasMoves ? 456 : 396)
+  const compact = width < (hasMoves ? 482 : hasHandles ? 396 : 300)
+  const hint = viewTool ?? (hasHandles && explainHandles ? shownMode : null)
   const tools = (
     <>
       <div className="flex shrink-0 items-center gap-0.5">
         {VIEW_TOOLS.map(({ id, labelKey, shortcutKey, Icon }) => {
+          if (id === 'look' && !isCameraView) return null
           const problem = toolProblem(id)
           return (
             <BarButton
@@ -261,21 +287,28 @@ export function CameraViewSwitcher({
       style={compact ? { maxWidth: Math.max(160, width - 12) } : undefined}
       className="flex w-max flex-nowrap items-center gap-1 rounded-md border border-border/60 bg-background/80 px-1.5 py-0.5 text-xs shadow-md backdrop-blur-md"
     >
-      <div className="flex shrink-0 items-center gap-0.5">
-        {GIZMO_MODES.map(({ id, labelKey, Icon }) => (
-          <BarButton
-            key={id}
-            testId={`scene3d-gizmo-${id}`}
-            label={t(labelKey)}
-            Icon={Icon}
-            pressed={shownMode === id && !viewTool}
-            problem={gizmoProblem(id)}
-            onClick={() => onGizmoModeChange(id)}
-          />
-        ))}
-      </div>
+      {hasHandles && (
+        <>
+          <div className="flex shrink-0 items-center gap-0.5">
+            {GIZMO_MODES.map(({ id, labelKey, Icon }) => (
+              <BarButton
+                key={id}
+                testId={`scene3d-gizmo-${id}`}
+                label={t(labelKey)}
+                Icon={Icon}
+                pressed={shownMode === id && !viewTool}
+                problem={gizmoProblem(id)}
+                onClick={() => {
+                  onGizmoModeChange(id)
+                  setExplainHandles(true)
+                }}
+              />
+            ))}
+          </div>
 
-      <Divider />
+          <Divider />
+        </>
+      )}
 
       {compact ? (
         <Popover open={open} onOpenChange={setOpen}>
@@ -294,7 +327,7 @@ export function CameraViewSwitcher({
           <PopoverContent
             data-scene3d-bar=""
             aria-label={t('editorSizing.cameraTools')}
-            className="flex items-center gap-1 p-1"
+            className="flex items-center gap-1 p-1 data-[state=closed]:animate-none"
             side="top"
             collisionPadding={8}
           >
@@ -322,6 +355,24 @@ export function CameraViewSwitcher({
           </option>
         ))}
       </select>
+
+      {hint && (
+        <div
+          role="status"
+          data-testid="scene3d-drag-hint"
+          className="pointer-events-none absolute top-full left-1/2 mt-1 flex w-max -translate-x-1/2 items-center gap-2 rounded-md bg-black/85 px-2 py-1 text-center text-[11px] leading-tight text-white shadow-sm"
+          style={{
+            maxWidth: Number.isFinite(width) ? width - 12 : undefined,
+            // On a shallow monitor leave the space immediately below the bar for the handles.
+            ...(pictureHeight && pictureHeight < 300
+              ? { top: pictureHeight - 16, transform: 'translateY(-100%)' }
+              : {}),
+          }}
+        >
+          <span>{t(`scene3d.drag.${hint}`)}</span>
+          {viewTool && <kbd className="rounded border border-white/40 px-1 text-[10px]">Esc</kbd>}
+        </div>
+      )}
     </div>
   )
 }

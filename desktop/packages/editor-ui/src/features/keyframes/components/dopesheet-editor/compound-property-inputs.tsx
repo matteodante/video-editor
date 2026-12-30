@@ -1,6 +1,8 @@
+import { useTranslation } from 'react-i18next'
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { Link2, Unlink2 } from 'lucide-react'
 import { setPointerCaptureSafely } from './dopesheet-utils'
+import { useKeyframeDragCancellation } from './dopesheet-pointer-listeners'
 import { getScrubbedPropertyValue } from './property-value-scrub'
 
 const AXIS_SCRUB_DRAG_THRESHOLD = 2
@@ -36,6 +38,7 @@ function AxisInput({
   scrubStep?: number
   decimals?: number
 }) {
+  const { t } = useTranslation()
   const inputRef = useRef<HTMLInputElement>(null)
   const skipNextBlurCommitRef = useRef(false)
   const [draft, setDraft] = useState(() => value.toFixed(decimals))
@@ -45,18 +48,17 @@ function AxisInput({
     startValue: number
     lastValue: number
     didDrag: boolean
+    target: HTMLInputElement
   } | null>(null)
-  const onScrubCancelRef = useRef(onScrubCancel)
-  onScrubCancelRef.current = onScrubCancel
-
-  useEffect(
-    () => () => {
-      const active = scrubRef.current
-      scrubRef.current = null
-      if (active?.didDrag) onScrubCancelRef.current?.()
-    },
-    [],
-  )
+  useKeyframeDragCancellation(scrubRef, (scrub, unmounting) => {
+    if (!scrub.didDrag) return
+    if (!unmounting) {
+      skipNextBlurCommitRef.current = document.activeElement === scrub.target
+      setDraft(scrub.startValue.toFixed(decimals))
+      scrub.target.blur()
+    }
+    onScrubCancel?.()
+  })
 
   useEffect(() => {
     if (document.activeElement !== inputRef.current) setDraft(value.toFixed(decimals))
@@ -86,6 +88,7 @@ function AxisInput({
       <input
         ref={inputRef}
         aria-label={`${propertyLabel} ${axis.toUpperCase()}`}
+        title={t('timeline.keyframeEditor.scrubPropertyValue', { property: propertyLabel })}
         autoComplete="off"
         className="min-w-0 flex-1 cursor-ew-resize select-none bg-transparent text-right font-mono text-[9px] tabular-nums outline-none disabled:cursor-default disabled:opacity-50"
         data-bwignore="true"
@@ -94,7 +97,7 @@ function AxisInput({
         value={draft}
         onChange={(event) => setDraft(event.target.value)}
         onPointerDown={(event) => {
-          if (event.button !== 0 || disabled) return
+          if (event.button !== 0 || scrubRef.current || disabled) return
           const startValue = Number(draft)
           if (!Number.isFinite(startValue)) return
           scrubRef.current = {
@@ -103,6 +106,7 @@ function AxisInput({
             startValue,
             lastValue: startValue,
             didDrag: false,
+            target: event.currentTarget,
           }
           setPointerCaptureSafely(event.currentTarget, event.pointerId)
         }}
@@ -117,13 +121,16 @@ function AxisInput({
           }
           event.preventDefault()
           const next = getScrubbedPropertyValue({
-            startValue: scrub.startValue,
+            startValue: scrub.lastValue,
             deltaX,
             decimals,
             step: scrubStep,
             shiftKey: event.shiftKey,
             altKey: event.altKey,
+            metaKey: event.metaKey,
+            ctrlKey: event.ctrlKey,
           })
+          scrub.startX = event.clientX
           scrub.lastValue = next.value
           setDraft(next.display)
           onScrubPreview?.(next.value)
@@ -136,15 +143,6 @@ function AxisInput({
           event.preventDefault()
           if (onScrubEnd) onScrubEnd(scrub.lastValue)
           else onCommit(scrub.lastValue, { allowCreate: true })
-        }}
-        onPointerCancel={(event) => {
-          const scrub = scrubRef.current
-          if (!scrub || scrub.pointerId !== event.pointerId) return
-          scrubRef.current = null
-          if (!scrub.didDrag) return
-          event.preventDefault()
-          setDraft(scrub.startValue.toFixed(decimals))
-          onScrubCancel?.()
         }}
         onBlur={() => {
           if (skipNextBlurCommitRef.current) {

@@ -1,13 +1,9 @@
 import { create } from 'zustand'
+import type { TimelineItemCornerPin } from '@/types/timeline'
 
 export type CornerPinHandle = 'topLeft' | 'topRight' | 'bottomRight' | 'bottomLeft'
 
-export interface CornerPinValues {
-  topLeft: [number, number]
-  topRight: [number, number]
-  bottomRight: [number, number]
-  bottomLeft: [number, number]
-}
+export type CornerPinValues = TimelineItemCornerPin
 
 interface CornerPinEditorState {
   isEditing: boolean
@@ -22,7 +18,7 @@ interface CornerPinEditorActions {
   stopEditing: () => void
   setDragging: (handle: CornerPinHandle | null) => void
   setHovered: (handle: CornerPinHandle | null) => void
-  setPreview: (pin: CornerPinValues) => void
+  setPreview: (itemId: string, pin: CornerPinValues) => void
   clearPreview: () => void
 }
 
@@ -53,6 +49,10 @@ export const useCornerPinStore = create<CornerPinEditorState & CornerPinEditorAc
 
   setDragging: (handle) => set({ draggingHandle: handle }),
   setHovered: (handle) => set({ hoveredHandle: handle }),
-  setPreview: (pin) => set({ previewCornerPin: pin }),
-  clearPreview: () => set({ previewCornerPin: null, draggingHandle: null }),
+  setPreview: (itemId, pin) => set({ editingItemId: itemId, previewCornerPin: pin }),
+  clearPreview: () => set((state) => ({
+    editingItemId: state.isEditing ? state.editingItemId : null,
+    previewCornerPin: null,
+    draggingHandle: null,
+  })),
 }))

@@ -9,6 +9,7 @@ import {
   movePointInPicture,
   projectPointToViewport,
   projectRotationRingPoints,
+  rotationDrag,
   Scene3DInspector,
   type Camera3DState,
   type Transform3DState,
@@ -85,6 +86,23 @@ describe('gizmos3d math & projection', () => {
 
     const dxWorld = computeGizmoAxisDelta(FRONT_VIEW, [0, 0, 0], 'x', [100, 0], [1000, 500], 100)
     expect(dxWorld).toBeCloseTo(100, 0)
+  })
+
+  it('turns the ring through a diagonal quarter-circle and across the angle seam', () => {
+    const turn = rotationDrag(FRONT_VIEW, 'z', [0, 0, 0], [1000, 500], 0, -66)
+    expect(turn(66, 66)).toBeCloseTo(90)
+    expect(turn(0, 132)).toBeCloseTo(180)
+    expect(turn(-66, 66)).toBeCloseTo(270)
+    expect(turn(0, 0)).toBeCloseTo(360)
+    expect(turn(-66, 66)).toBeCloseTo(270)
+  })
+
+  it('slides an edge-on ring along its visible line', () => {
+    const x = rotationDrag(FRONT_VIEW, 'x', [0, 0, 0], [1000, 500], 0, -30)
+    const y = rotationDrag(FRONT_VIEW, 'y', [0, 0, 0], [1000, 500], 30, 0)
+    expect(x(0, 20)).toBeCloseTo(20)
+    expect(y(20, 0)).toBeCloseTo(-20)
+    expect(x(20, 0)).toBe(0)
   })
 
   it('moves along an axis that points at the person with a drag up', () => {
@@ -210,6 +228,15 @@ describe('gizmos3d React components', () => {
     }
     expect(button(html, 'scene3d-fit')).toBeUndefined()
     expect(button(bar({ viewPreset: 'top' }), 'scene3d-fit')).toBeDefined()
+  })
+
+  it('shows camera steering without dead transform buttons when there are no handles', () => {
+    const html = bar({ selected: null, viewTool: 'look' })
+    expect(button(html, 'scene3d-gizmo-rotate')).toBeUndefined()
+    expect(button(html, 'scene3d-nav-look')).toContain('aria-pressed="true"')
+    expect(html).toContain('scene3d.drag.look')
+    expect(button(bar({ layerLocked: true }), 'scene3d-gizmo-translate')).toBeUndefined()
+    expect(button(bar({ viewPreset: 'top' }), 'scene3d-nav-look')).toBeUndefined()
   })
 
   it('shows either a tool or a gizmo mode as the one in use', () => {

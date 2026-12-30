@@ -664,7 +664,7 @@ export const DopesheetEditor = memo(function DopesheetEditor({
       committedKeyframeSelectionRef,
       keyframeMetaByIdRef,
       dragStateRef,
-      getRenderedKeyframeX,
+      getRenderedKeyframeX: hasLinkedTimelineAxis ? undefined : getRenderedKeyframeX,
       setSheetPreviewFrames,
       setSheetPreviewDuplicateKeyframeIds,
     })
@@ -785,10 +785,7 @@ export const DopesheetEditor = memo(function DopesheetEditor({
     timingStripMarkers,
     constrainGraphFrameDelta,
     timingStripPreviewFrames,
-    handleTimingStripSelectionChange,
-    handleTimingStripSlideStart,
-    handleTimingStripSlideChange,
-    handleTimingStripSlideEnd,
+    ...timingStripHandlers
   } = useDopesheetTimingStrip({
     showGraphPane,
     showSheetPane,
@@ -804,6 +801,7 @@ export const DopesheetEditor = memo(function DopesheetEditor({
     onSelectionChange,
     onDragStart,
     onDragEnd,
+    onDragCancel,
     buildSelectionFramePreview,
     commitSelectionFramePreview,
     scheduleDragPreviewFrames,
@@ -994,9 +992,7 @@ export const DopesheetEditor = memo(function DopesheetEditor({
   const chromeState = {
     propertyGridStyle, viewport, contentFrameMax, disabled, currentFrame,
     minViewportFrames, updateViewport, timingStripMarkers,
-    timingStripPreviewFrames, handleTimingStripSelectionChange,
-    handleTimingStripSlideStart, handleTimingStripSlideChange,
-    handleTimingStripSlideEnd, headerFrameInputs, availableProperties,
+    timingStripPreviewFrames, ...timingStripHandlers, headerFrameInputs, availableProperties,
     filterKeyframedOnly, setShowKeyframedOnly, allPropertyGroups, visibleGroups,
     toggleVisibleGroup, setAllGroupsExpanded, resetParameterView,
     hasPropertyFilters, showGraphPane, graphDisplayProperty, compoundPropertyRows,

@@ -19,7 +19,18 @@
       "rotate": "Drehen",
       "scale": "Skalieren"
     },
+    "drag": {
+      "look": "In der Vorschau ziehen, um die Kamera zu drehen",
+      "orbit": "In der Vorschau ziehen, um das Motiv zu umkreisen",
+      "pan": "In der Vorschau ziehen, um das Bild zu verschieben",
+      "dolly": "In der Vorschau nach oben ziehen zum Annähern, nach unten zum Entfernen",
+      "roll": "In der Vorschau waagerecht ziehen, um den Horizont zu neigen",
+      "translate": "Einen farbigen Pfeil ziehen, um entlang seiner Achse zu verschieben",
+      "rotate": "Einen farbigen Ring ziehen, um um seine Achse zu drehen",
+      "scale": "Ein farbiges Quadrat ziehen, um entlang seiner Achse zu skalieren"
+    },
     "cameraNav": {
+      "look": "Kamera drehen",
       "orbit": "Umkreisen",
       "pan": "Schwenken",
       "dolly": "Zoomen",

@@ -1,4 +1,6 @@
-import { memo, useCallback, useEffect, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useRef, useState, type PointerEvent } from 'react'
+import { useEditedTargetChange } from '@/shared/ui/property-controls/pending-drafts'
+import { onPropertyDragCancelled } from '@/shared/ui/property-controls/use-property-drag'
 import type { CoordinateParams } from '../../types/gizmo'
 import { getEffectiveScale } from '../../utils/coordinate-transform'
 import {
@@ -29,11 +31,25 @@ export interface PuppetOverlayProps {
   onLiquifyStrokeCommit?: (points: [number, number][]) => void
 }
 
-type DragState =
-  | { kind: 'pin'; pinId: string }
-  | { kind: 'bezier'; handle: BezierHandleKey }
-  | { kind: 'liquify'; points: [number, number][] }
-  | null
+type Point = [number, number]
+type DragState = {
+  pointerId: number
+  start: Point
+  canvas: HTMLCanvasElement
+} & (
+  | { kind: 'pin'; pinId: string; origin: Point; created: boolean }
+  | { kind: 'bezier'; handle: BezierHandleKey; origin: Point }
+  | { kind: 'liquify'; points: Point[] }
+)
+
+function pointerPoint(e: PointerEvent<HTMLCanvasElement>): Point {
+  const rect = e.currentTarget.getBoundingClientRect()
+  return [e.clientX - rect.left, e.clientY - rect.top]
+}
+
+function releasePointer({ canvas, pointerId }: DragState) {
+  if (canvas.hasPointerCapture(pointerId)) canvas.releasePointerCapture(pointerId)
+}
 
 const PIN_COLORS: Record<PuppetPinKind, string> = {
   position: '#facc15',
@@ -202,14 +218,10 @@ export const PuppetOverlay = memo(function PuppetOverlay({
   const bezierWarp = usePuppetWarpStore((s) => s.bezierWarp)
   const liquifySettings = usePuppetWarpStore((s) => s.liquifySettings)
 
-  const addPin = usePuppetWarpStore((s) => s.addPin)
-  const selectPin = usePuppetWarpStore((s) => s.selectPin)
-  const movePin = usePuppetWarpStore((s) => s.movePin)
-  const setBezierHandle = usePuppetWarpStore((s) => s.setBezierHandle)
-  const addLiquifyStroke = usePuppetWarpStore((s) => s.addLiquifyStroke)
-
+  // The store replaces this map when the layer is rehydrated, including undo/redo.
+  const effectIds = usePuppetWarpStore((s) => s.effectIdsByMode)
+  const dragRef = useRef<DragState | null>(null)
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
-  const dragRef = useRef<DragState>(null)
   const [hoverCanvasPt, setHoverCanvasPt] = useState<[number, number] | null>(null)
 
   const scale = getEffectiveScale(coordParams)
@@ -270,81 +282,104 @@ export const PuppetOverlay = memo(function PuppetOverlay({
     canvasH,
   ])
 
-  const getLocalCanvasPoint = useCallback((e: React.PointerEvent<HTMLCanvasElement>): [number, number] => {
-    const rect = e.currentTarget.getBoundingClientRect()
-    return [e.clientX - rect.left, e.clientY - rect.top]
+  const cancel = useCallback(() => {
+    const drag = dragRef.current
+    if (!drag) return
+    dragRef.current = null
+    releasePointer(drag)
+    usePuppetWarpStore.getState().cancelDraft()
   }, [])
 
-  const handlePointerDown = useCallback(
-    (e: React.PointerEvent<HTMLCanvasElement>) => {
-      if (!isActive || e.button !== 0) return
-      const [cx, cy] = getLocalCanvasPoint(e)
-      const proj = canvasToProject([cx, cy], scale, PUPPET_OVERLAY_PADDING)
+  useEditedTargetChange(cancel)
+  useEffect(() => {
+    if (!isActive) return
+    function key(e: KeyboardEvent) {
+      if (e.key !== 'Escape' || !dragRef.current) return
+      e.preventDefault()
+      e.stopPropagation()
+      cancel()
+    }
+    const unsubscribe = onPropertyDragCancelled(() => {
+      if (!dragRef.current) usePuppetWarpStore.getState().cancelDraft()
+    })
+    window.addEventListener('keydown', key, true)
+    window.addEventListener('blur', cancel)
+    return () => {
+      unsubscribe()
+      window.removeEventListener('keydown', key, true)
+      window.removeEventListener('blur', cancel)
+      cancel()
+    }
+  }, [cancel, isActive, toolMode, effectIds])
 
-      if (toolMode === 'puppet') {
-        const hitId = hitTestPuppetPin(cx, cy, pins, scale)
-        if (hitId) {
-          selectPin(hitId)
-          dragRef.current = { kind: 'pin', pinId: hitId }
-        } else {
-          const created = addPin(proj)
-          dragRef.current = { kind: 'pin', pinId: created.id }
-        }
-        e.currentTarget.setPointerCapture(e.pointerId)
-      } else if (toolMode === 'bezier-warp') {
-        const hit = hitTestBezierHandle(cx, cy, bezierWarp, coordParams.projectSize, scale)
-        if (hit) {
-          dragRef.current = { kind: 'bezier', handle: hit }
-          e.currentTarget.setPointerCapture(e.pointerId)
-        }
-      } else if (toolMode === 'liquify') {
-        const uv = projectToNormalized(proj, coordParams.projectSize)
-        dragRef.current = { kind: 'liquify', points: [uv] }
-        e.currentTarget.setPointerCapture(e.pointerId)
-      }
-    },
-    [isActive, toolMode, pins, bezierWarp, coordParams.projectSize, scale, getLocalCanvasPoint, selectPin, addPin],
-  )
+  function handlePointerDown(e: PointerEvent<HTMLCanvasElement>) {
+    if (!isActive || e.button !== 0 || !e.isPrimary || dragRef.current) return
+    const store = usePuppetWarpStore.getState()
+    const start = pointerPoint(e)
+    const proj = canvasToProject(start, scale)
+    const base = { pointerId: e.pointerId, start, canvas: e.currentTarget }
+    if (toolMode === 'puppet') {
+      const hitId = hitTestPuppetPin(...start, pins, scale)
+      const hit = pins.find(pin => pin.id === hitId)
+      const pin = hit ?? store.addPin(proj, undefined, { live: true })
+      const origin = pin.kind === 'position' ? pin.targetPos : pin.restPos
+      if (hit) store.selectPin(hit.id)
+      dragRef.current = { ...base, kind: 'pin', pinId: pin.id, origin, created: !hit }
+    } else if (toolMode === 'bezier-warp') {
+      const handle = hitTestBezierHandle(...start, bezierWarp, coordParams.projectSize, scale)
+      if (!handle) return
+      dragRef.current = { ...base, kind: 'bezier', handle, origin: bezierWarp[handle] }
+    } else if (toolMode === 'liquify') {
+      const uv = projectToNormalized(proj, coordParams.projectSize)
+      dragRef.current = { ...base, kind: 'liquify', points: [uv] }
+    } else return
+    e.preventDefault()
+    e.stopPropagation()
+    e.currentTarget.setPointerCapture(e.pointerId)
+  }
 
-  const handlePointerMove = useCallback(
-    (e: React.PointerEvent<HTMLCanvasElement>) => {
-      const [cx, cy] = getLocalCanvasPoint(e)
-      setHoverCanvasPt([cx, cy])
-      const drag = dragRef.current
-      if (!drag) return
-      const proj = canvasToProject([cx, cy], scale, PUPPET_OVERLAY_PADDING)
-      if (drag.kind === 'pin') {
-        movePin(drag.pinId, proj)
-      } else if (drag.kind === 'bezier') {
-        const uv = projectToNormalized(proj, coordParams.projectSize)
-        setBezierHandle(drag.handle, uv)
-      } else if (drag.kind === 'liquify') {
-        const uv = projectToNormalized(proj, coordParams.projectSize)
-        drag.points.push(uv)
-      }
-    },
-    [coordParams.projectSize, scale, getLocalCanvasPoint, movePin, setBezierHandle],
-  )
-
-  const handlePointerUp = useCallback(
-    (e: React.PointerEvent<HTMLCanvasElement>) => {
-      const drag = dragRef.current
-      if (!drag) return
+  function move(e: PointerEvent<HTMLCanvasElement>, finish: boolean) {
+    const point = pointerPoint(e)
+    if (toolMode === 'liquify') setHoverCanvasPt(point)
+    const drag = dragRef.current
+    if (!drag || drag.pointerId !== e.pointerId) return
+    e.preventDefault()
+    e.stopPropagation()
+    const store = usePuppetWarpStore.getState()
+    if (store.effectIdsByMode !== effectIds || store.toolMode !== toolMode) return cancel()
+    if (finish) {
       dragRef.current = null
-      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
-        e.currentTarget.releasePointerCapture(e.pointerId)
-      }
-      if (drag.kind === 'pin') {
-        onPinCommit?.(usePuppetWarpStore.getState().pins)
-      } else if (drag.kind === 'bezier') {
-        onBezierCommit?.(usePuppetWarpStore.getState().bezierWarp)
-      } else if (drag.kind === 'liquify') {
-        addLiquifyStroke(drag.points)
+      releasePointer(drag)
+    }
+    if (drag.kind === 'liquify') {
+      if (finish) {
+        store.addLiquifyStroke(drag.points)
         onLiquifyStrokeCommit?.(drag.points)
+      } else {
+        drag.points.push(projectToNormalized(canvasToProject(point, scale), coordParams.projectSize))
       }
-    },
-    [addLiquifyStroke, onPinCommit, onBezierCommit, onLiquifyStrokeCommit],
-  )
+      return
+    }
+    // Preserve the grab offset, even when the pointer started on a handle's edge.
+    const delta = canvasToProject([point[0] - drag.start[0], point[1] - drag.start[1]], scale, 0)
+    if (!delta[0] && !delta[1] && !(drag.kind === 'pin' && drag.created)) {
+      store.cancelDraft()
+      return
+    }
+    const [dx, dy] = drag.kind === 'pin' ? delta : projectToNormalized(delta, coordParams.projectSize)
+    const next: Point = [drag.origin[0] + dx, drag.origin[1] + dy]
+    if (drag.kind === 'pin') {
+      store.movePin(drag.pinId, next, { live: !finish })
+      if (finish) onPinCommit?.(usePuppetWarpStore.getState().pins)
+    } else {
+      store.setBezierHandle(drag.handle, next, { live: !finish })
+      if (finish) onBezierCommit?.(usePuppetWarpStore.getState().bezierWarp)
+    }
+  }
+
+  function interrupt(e: PointerEvent<HTMLCanvasElement>) {
+    if (dragRef.current?.pointerId === e.pointerId) cancel()
+  }
 
   if (!isActive) return null
 
@@ -352,10 +387,13 @@ export const PuppetOverlay = memo(function PuppetOverlay({
     <canvas
       ref={canvasRef}
       data-testid="puppet-warp-overlay"
+      data-marquee-ignore
+      className="z-50 touch-none"
       width={canvasW}
       height={canvasH}
       style={{
         position: 'absolute',
+        pointerEvents: toolMode === 'mesh-warp' ? 'none' : 'auto',
         left: -PUPPET_OVERLAY_PADDING,
         top: -PUPPET_OVERLAY_PADDING,
         width: canvasW,
@@ -363,8 +401,11 @@ export const PuppetOverlay = memo(function PuppetOverlay({
         cursor: toolMode === 'liquify' ? 'crosshair' : 'pointer',
       }}
       onPointerDown={handlePointerDown}
-      onPointerMove={handlePointerMove}
-      onPointerUp={handlePointerUp}
+      onPointerMove={(e) => move(e, false)}
+      onPointerUp={(e) => move(e, true)}
+      onPointerCancel={interrupt}
+      onLostPointerCapture={interrupt}
+      onClick={(e) => e.stopPropagation()}
       onPointerLeave={() => setHoverCanvasPt(null)}
     />
   )

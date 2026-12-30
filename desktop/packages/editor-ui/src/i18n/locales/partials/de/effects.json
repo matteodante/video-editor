@@ -85,8 +85,16 @@
     "correction": "Korrektur",
     "ellipse": "Ellipse",
     "rectangle": "Rechteck",
-    "editOnCanvas": "Auf der Leinwand bearbeiten",
-    "editingOnCanvas": "Bearbeitung auf der Leinwand"
+    "editOnCanvas": "In Vorschau bearbeiten",
+    "editingOnCanvas": "Fertig · Esc",
+    "moveCenter": "Fadenkreuz ziehen, um die Mitte zu verschieben",
+    "moveMask": "Ziehen, um die Maske zu verschieben",
+    "resizeMask": "Maskengröße ändern",
+    "rotateMask": "Zum Drehen ziehen. Umschalt für 15°-Schritte",
+    "east": "rechts",
+    "west": "links",
+    "north": "oben",
+    "south": "unten"
   },
   "params": {
     "flow": "Fluss",

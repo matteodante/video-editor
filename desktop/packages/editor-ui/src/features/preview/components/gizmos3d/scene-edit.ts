@@ -1,3 +1,4 @@
+import { monitorTarget, previewWithLayers } from '@/shared/state/preview-bridge/preview-layers'
 import { useCallback, useEffect, useRef } from 'react'
 import type { EditorCommand } from '@editor/host-bridge'
 import { getHostBridge } from '@/studio/desktop/bridge'
@@ -27,12 +28,12 @@ export function commandEdit(type: string, command: EditorCommand): SceneEdit {
 
 /** Shows an edit without storing it. Each one replaces the one before, so pass the whole gesture. */
 export function showEdit({ commands }: SceneEdit, compositionId: string | null): void {
-  const show = getHostBridge()?.document?.previewCommand
-  if (!show) return
+  const document = getHostBridge()?.document
+  if (!document?.previewCommand) return
   // Back where it started: what the last edit showed goes too.
   if (commands.length === 0) return dropEdit()
   const command = packTypedCommand(commands, compositionId ?? undefined, false)
-  show(command, compositionId ?? undefined)
+  previewWithLayers(document, command, monitorTarget(compositionId))
   const { revision } = useSessionStore.getState()
   useScene3DViewportStore.getState().setLiveEdit({ command, compositionId, revision })
 }
@@ -44,7 +45,7 @@ export function dropEdit(): void {
   setLiveEdit(null)
   const { compositionId } = liveEdit
   if (compositionId !== (getActiveSessionCompositionId() ?? null)) return
-  getHostBridge()?.document?.clearPreviewPatch?.(compositionId ?? undefined)
+  previewWithLayers(getHostBridge()?.document, null, monitorTarget(compositionId))
 }
 
 /** Stores an edit. The picture keeps showing it until the engine has it, or refuses it. */

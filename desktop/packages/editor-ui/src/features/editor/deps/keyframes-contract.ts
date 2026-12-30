@@ -70,3 +70,4 @@ export {
   PARTICLE_EVALUATED_PROPERTIES,
   focalToZoom,
 } from '@/features/keyframes/utils/scene3d-animatable-properties'
+export { resolveEffectStackForPreview } from '@/features/keyframes/utils/effect-animatable-properties'

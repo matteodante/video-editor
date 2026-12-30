@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import { sceneNumber } from './scene-number'
 import { useTranslation } from 'react-i18next'
 import { Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -29,7 +30,7 @@ export interface LightInspectorProps {
   renderKeyframeToggle?: KeyframeToggleRenderer
   /** Draws the keyframe diamond beside the light color field. */
   colorKeyframeToggle?: ReactNode
-  onChange: (next: Light3DState) => void
+  onChange: (next: Light3DState, preview?: boolean) => void
   onRemove?: (lightId: string) => void
 }
 
@@ -43,7 +44,7 @@ export function LightInspector({
   onRemove,
 }: LightInspectorProps) {
   const { t } = useTranslation()
-  const patch = (partial: Partial<Light3DState>) => onChange(normalizeLight3D({ ...light, ...partial }))
+  const patch = (partial: Partial<Light3DState>, preview?: boolean) => onChange(normalizeLight3D({ ...light, ...partial }), preview)
   const supportsShadows = light.kind === 'spot' || light.kind === 'directional'
   const supportsFalloff = light.kind === 'point' || light.kind === 'spot'
 
@@ -126,7 +127,7 @@ export function LightInspector({
             step={0.1}
             data-testid="light-intensity-input"
             value={Number(light.intensity.toFixed(2))}
-            onCommit={(v) => patch({ intensity: v })}
+            {...sceneNumber((v, preview) => patch({ intensity: v }, preview))}
             className="h-6 min-w-0 flex-1 rounded border border-border bg-background px-1.5 text-[11px] tabular-nums"
           />
           {renderKeyframeToggle?.('lightIntensity', light.intensity)}
@@ -152,6 +153,7 @@ export function LightInspector({
           properties={LIGHT_AXES.position}
           renderKeyframeToggle={renderKeyframeToggle}
           onChange={(position) => patch({ position })}
+          onLiveChange={(position) => patch({ position }, true)}
         />
       ) : null}
 
@@ -164,6 +166,7 @@ export function LightInspector({
             properties={LIGHT_AXES.target}
             renderKeyframeToggle={renderKeyframeToggle}
             onChange={(target) => patch({ target })}
+            onLiveChange={(target) => patch({ target }, true)}
           />
           <div className="grid grid-cols-[110px_minmax(0,1fr)] items-center gap-1.5">
             <span className="text-[11px] text-muted-foreground">{t('scene3dLights.light.coneAngle')}</span>
@@ -175,7 +178,7 @@ export function LightInspector({
                 step={1}
                 data-testid="light-cone-angle"
                 value={Number(light.coneAngleDeg.toFixed(1))}
-                onCommit={(v) => patch({ coneAngleDeg: v })}
+                {...sceneNumber((v, preview) => patch({ coneAngleDeg: v }, preview))}
                 className="h-6 min-w-0 flex-1 rounded border border-border bg-background px-1.5 text-[11px] tabular-nums"
               />
               {renderKeyframeToggle?.('lightConeAngle', light.coneAngleDeg)}
@@ -191,7 +194,7 @@ export function LightInspector({
                 step={0.05}
                 data-testid="light-cone-feather"
                 value={Number(light.coneFeather.toFixed(2))}
-                onCommit={(v) => patch({ coneFeather: v })}
+                {...sceneNumber((v, preview) => patch({ coneFeather: v }, preview))}
                 className="h-6 min-w-0 flex-1 rounded border border-border bg-background px-1.5 text-[11px] tabular-nums"
               />
               {renderKeyframeToggle?.('lightConeFeather', light.coneFeather)}
@@ -208,6 +211,7 @@ export function LightInspector({
           properties={LIGHT_AXES.direction}
           renderKeyframeToggle={renderKeyframeToggle}
           onChange={(direction) => patch({ direction })}
+          onLiveChange={(direction) => patch({ direction }, true)}
         />
       ) : null}
 
@@ -240,7 +244,7 @@ export function LightInspector({
               step={10}
               data-testid="light-radius"
               value={light.radius}
-              onCommit={(radius) => patch({ radius })}
+              {...sceneNumber((radius, preview) => patch({ radius }, preview))}
               className="h-6 rounded border border-border bg-background px-1.5 text-[11px] tabular-nums"
             />
           </label>
@@ -253,7 +257,7 @@ export function LightInspector({
               step={10}
               data-testid="light-falloff-distance"
               value={light.falloffDistance}
-              onCommit={(falloffDistance) => patch({ falloffDistance })}
+              {...sceneNumber((falloffDistance, preview) => patch({ falloffDistance }, preview))}
               className="h-6 rounded border border-border bg-background px-1.5 text-[11px] tabular-nums"
             />
           </label>
@@ -286,7 +290,7 @@ export function LightInspector({
                   step={0.05}
                   data-testid="light-shadow-darkness"
                   value={Number(light.shadowDarkness.toFixed(2))}
-                  onCommit={(v) => patch({ shadowDarkness: v })}
+                  {...sceneNumber((v, preview) => patch({ shadowDarkness: v }, preview))}
                   className="h-6 rounded border border-border bg-background px-1.5 text-[11px] tabular-nums"
                 />
               </label>
@@ -300,7 +304,7 @@ export function LightInspector({
                   step={0.25}
                   data-testid="light-shadow-diffusion"
                   value={Number(light.shadowDiffusion.toFixed(2))}
-                  onCommit={(v) => patch({ shadowDiffusion: v })}
+                  {...sceneNumber((v, preview) => patch({ shadowDiffusion: v }, preview))}
                   className="h-6 rounded border border-border bg-background px-1.5 text-[11px] tabular-nums"
                 />
               </label>
@@ -314,7 +318,7 @@ export function LightInspector({
                   step={0.0005}
                   data-testid="light-shadow-bias"
                   value={Number(light.shadowBias.toFixed(4))}
-                  onCommit={(v) => patch({ shadowBias: v })}
+                  {...sceneNumber((v, preview) => patch({ shadowBias: v }, preview))}
                   className="h-6 rounded border border-border bg-background px-1.5 text-[11px] tabular-nums"
                 />
               </label>
@@ -348,7 +352,7 @@ export function LightInspector({
                   step={2}
                   data-testid="light-shadow-light-size"
                   value={Number(light.shadowLightSize.toFixed(1))}
-                  onCommit={(v) => patch({ shadowLightSize: v })}
+                  {...sceneNumber((v, preview) => patch({ shadowLightSize: v }, preview))}
                   className="h-6 rounded border border-border bg-background px-1.5 text-[11px] tabular-nums"
                 />
               </label>

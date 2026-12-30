@@ -85,8 +85,16 @@
     "correction": "Düzeltme",
     "ellipse": "Elips",
     "rectangle": "Dikdörtgen",
-    "editOnCanvas": "Tuvalde düzenle",
-    "editingOnCanvas": "Tuvalde düzenleniyor"
+    "editOnCanvas": "Önizlemede düzenle",
+    "editingOnCanvas": "Bitir · Esc",
+    "moveCenter": "Merkezi taşımak için artı işaretini sürükleyin",
+    "moveMask": "Maskeyi taşımak için sürükleyin",
+    "resizeMask": "Maskeyi boyutlandır",
+    "rotateMask": "Döndürmek için sürükleyin. 15° adımlar için Shift tuşunu basılı tutun",
+    "east": "sağ",
+    "west": "sol",
+    "north": "üst",
+    "south": "alt"
   },
   "params": {
     "flow": "Akış",

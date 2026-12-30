@@ -199,6 +199,7 @@ const PositionAxisControl = memo(function PositionAxisControl({
       className="flex items-center gap-0.5"
     >
       <NumberInput
+        data-testid={`layout-position-${axis}`}
         value={displayedValue}
         onChange={onChange}
         onLiveChange={onLiveChange}
@@ -732,6 +733,8 @@ export const LayoutSection = memo(function LayoutSection({
       <PropertyRow label={t('editor.layoutSection.rotation')}>
         <KeyedField itemIds={itemIds} property="rotation">
           <SliderInput
+            data-testid="layout-rotation"
+            aria-label={t('editor.layoutSection.rotation')}
             value={rotation}
             onChange={handleRotationChange}
             onLiveChange={handleRotationLiveChange}

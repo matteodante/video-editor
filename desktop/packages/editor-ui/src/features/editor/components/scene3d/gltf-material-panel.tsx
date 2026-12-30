@@ -1,3 +1,4 @@
+import { sceneNumber } from './scene-number'
 import { useTranslation } from 'react-i18next'
 import { DraftNumberField, UnitColorField } from '@/shared/ui/property-controls'
 import { rgbUnitToHex } from '@/shared/utils/unit-color'
@@ -14,15 +15,15 @@ export interface GltfMaterialPanelProps {
   /** The layer the model belongs to. */
   scope: string
   model: GltfModelState
-  onChange: (next: GltfModelState) => void
+  onChange: (next: GltfModelState, preview?: boolean) => void
 }
 
 export function GltfMaterialPanel({ scope, model, onChange }: GltfMaterialPanelProps) {
   const { t } = useTranslation()
   const lastMetallic = useLastSetting('gltfMetallic', model.metallicOverride, scope, () => 0.5)
   const lastRoughness = useLastSetting('gltfRoughness', model.roughnessOverride, scope, () => 0.4)
-  const patch = (partial: Partial<GltfModelState>) =>
-    onChange(normalizeGltfModel({ ...model, ...partial }))
+  const patch = (partial: Partial<GltfModelState>, preview?: boolean) =>
+    onChange(normalizeGltfModel({ ...model, ...partial }), preview)
 
   const previewMetallic = model.metallicOverride ?? 0.25
   const previewRoughness = model.roughnessOverride ?? 0.45
@@ -57,7 +58,7 @@ export function GltfMaterialPanel({ scope, model, onChange }: GltfMaterialPanelP
           step={0.1}
           data-testid="gltf-scale-input"
           value={Number(model.scale.toFixed(4))}
-          onCommit={(v) => patch({ scale: v })}
+          {...sceneNumber((v, preview) => patch({ scale: v }, preview))}
           className="h-6 rounded border border-border bg-background px-1.5 text-[11px] tabular-nums"
         />
       </label>
@@ -72,7 +73,7 @@ export function GltfMaterialPanel({ scope, model, onChange }: GltfMaterialPanelP
           step={0.05}
           data-testid="gltf-ibl-intensity"
           value={Number(model.iblIntensity.toFixed(2))}
-          onCommit={(v) => patch({ iblIntensity: v })}
+          {...sceneNumber((v, preview) => patch({ iblIntensity: v }, preview))}
           className="h-6 rounded border border-border bg-background px-1.5 text-[11px] tabular-nums"
         />
       </label>
@@ -105,7 +106,7 @@ export function GltfMaterialPanel({ scope, model, onChange }: GltfMaterialPanelP
           disabled={model.metallicOverride === null}
           data-testid="gltf-metallic-input"
           value={Number((model.metallicOverride ?? 0).toFixed(2))}
-          onCommit={(v) => patch({ metallicOverride: v })}
+          {...sceneNumber((v, preview) => patch({ metallicOverride: v }, preview))}
           className="h-6 rounded border border-border bg-background px-1.5 text-[11px] tabular-nums disabled:opacity-50"
         />
       </div>
@@ -127,7 +128,7 @@ export function GltfMaterialPanel({ scope, model, onChange }: GltfMaterialPanelP
           disabled={model.roughnessOverride === null}
           data-testid="gltf-roughness-input"
           value={Number((model.roughnessOverride ?? 0.5).toFixed(2))}
-          onCommit={(v) => patch({ roughnessOverride: v })}
+          {...sceneNumber((v, preview) => patch({ roughnessOverride: v }, preview))}
           className="h-6 rounded border border-border bg-background px-1.5 text-[11px] tabular-nums disabled:opacity-50"
         />
       </div>

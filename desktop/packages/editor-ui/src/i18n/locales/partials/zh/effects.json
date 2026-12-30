@@ -85,8 +85,16 @@
     "correction": "校正",
     "ellipse": "椭圆",
     "rectangle": "矩形",
-    "editOnCanvas": "在画布上编辑",
-    "editingOnCanvas": "正在画布上编辑"
+    "editOnCanvas": "在预览中编辑",
+    "editingOnCanvas": "完成编辑 · Esc",
+    "moveCenter": "拖动十字准线以移动中心",
+    "moveMask": "拖动以移动蒙版",
+    "resizeMask": "调整蒙版大小",
+    "rotateMask": "拖动以旋转。按住 Shift 键以 15° 为单位旋转",
+    "east": "右",
+    "west": "左",
+    "north": "上",
+    "south": "下"
   },
   "params": {
     "flow": "流动",

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
+import { setPointerCaptureSafely } from './dopesheet-utils'
 import { cn } from '@/shared/ui/cn'
 import { resolveMarqueeSelection } from '../marquee-selection'
 
@@ -7,7 +8,7 @@ import {
   getKeyframeNavigatorThumbMetrics,
   type KeyframeNavigatorViewport,
 } from './compact-navigator-utils'
-import { addWindowPointerListeners } from './dopesheet-pointer-listeners'
+import { addWindowPointerListeners, useKeyframeDragCancellation } from './dopesheet-pointer-listeners'
 
 const DRAG_THRESHOLD_PX = 2
 type MarqueeMode = 'replace' | 'add' | 'toggle'
@@ -33,6 +34,7 @@ interface KeyframeTimingStripProps {
 }
 
 interface DragState {
+  target: HTMLButtonElement
   pointerId: number
   startClientX: number
   started: boolean
@@ -147,7 +149,7 @@ export function KeyframeTimingStrip({
 
   const handleMarkerPointerDown = useCallback(
     (markerId: string, isSelected: boolean) => (event: React.PointerEvent<HTMLButtonElement>) => {
-      if (disabled) {
+      if (disabled || event.button !== 0 || dragStateRef.current) {
         return
       }
 
@@ -160,11 +162,13 @@ export function KeyframeTimingStrip({
 
       onSelectionChange?.(new Set(selectedIds))
       dragStateRef.current = {
+        target: event.currentTarget,
         pointerId: event.pointerId,
         startClientX: event.clientX,
         started: false,
         selectedIds,
       }
+      setPointerCaptureSafely(event.currentTarget, event.pointerId)
     },
     [disabled, markers, onSelectionChange],
   )
@@ -210,6 +214,10 @@ export function KeyframeTimingStrip({
     observer.observe(track)
     return () => observer.disconnect()
   }, [])
+
+  useKeyframeDragCancellation(dragStateRef, (drag) => {
+    if (drag.started) onSlideCancel?.(drag.selectedIds)
+  })
 
   useEffect(() => {
     const handlePointerMove = (event: PointerEvent) => {
@@ -275,12 +283,6 @@ export function KeyframeTimingStrip({
     }
 
     const handlePointerCancel = (event: PointerEvent) => {
-      const dragState = dragStateRef.current
-      if (dragState?.pointerId === event.pointerId) {
-        dragStateRef.current = null
-        if (dragState.started) onSlideCancel?.(dragState.selectedIds)
-      }
-
       const marqueeState = marqueeStateRef.current
       if (marqueeState?.pointerId === event.pointerId) {
         marqueeStateRef.current = null
@@ -294,7 +296,6 @@ export function KeyframeTimingStrip({
     metrics.usableTrackWidth,
     onSelectionChange,
     onSlideChange,
-    onSlideCancel,
     onSlideEnd,
     onSlideStart,
     updateMarqueeSelection,

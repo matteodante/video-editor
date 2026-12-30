@@ -1,5 +1,9 @@
 import type { HostBridge } from '@editor/host-bridge'
 import type { TimelineItem } from '@/types/timeline'
+import {
+  addFractions, exactSpeed, floorFraction, fraction, multiplyFractions, rateRatio, toRate,
+  type Fraction, type Rate,
+} from '@/studio/time'
 import { hasActiveTimeRemap } from '@/shared/utils/media-utils'
 
 type LayerTrack = { id: string; visible?: boolean; parentTrackId?: string }
@@ -18,57 +22,48 @@ export interface MainPreview {
   toLocal(frame: number): number
 }
 
-interface Rate {
-  num: number
-  den: number
-}
-
 interface CompositionStep {
   from: number
   durationInFrames: number
   sourceStart: number
-  remainderNum: number
-  remainderDen: number
+  fractional?: { remainder: Fraction; advance: Fraction }
   speed: number
   parentRate: Rate
   innerRate: Rate
   childDuration: number
 }
 
-const KNOWN_RATES: readonly (readonly [number, number])[] = [
-  [24000, 1001],
-  [24, 1],
-  [25, 1],
-  [30000, 1001],
-  [30, 1],
-  [50, 1],
-  [60000, 1001],
-  [60, 1],
-  [120, 1],
-  [240, 1],
-  [48000, 1001],
-  [120000, 1001],
-]
-
-const NAMED_RATES: readonly (readonly [number, number, number])[] = [
-  [23.976, 24000, 1001],
-  [29.97, 30000, 1001],
-  [47.952, 48000, 1001],
-  [59.94, 60000, 1001],
-  [119.88, 120000, 1001],
-]
-
-/** Matches `editor_core::time::to_rate`. */
-function toRate(value: number): Rate {
-  const fps = Number.isFinite(value) && value > 0 ? value : 30
-  for (const [num, den] of KNOWN_RATES) {
-    const exact = num / den
-    if (Math.abs(fps - exact) <= 1e-12 * exact) return { num, den }
+function compositionStep(
+  clip: TimelineItem,
+  parentFps: number,
+  child: Pick<Composition, 'fps' | 'durationInFrames'>,
+  keyframes: Parameters<typeof hasActiveTimeRemap>[1],
+): CompositionStep | null {
+  if (clip.speedCurve || hasActiveTimeRemap(clip, keyframes)) return null
+  const speed = clip.speed ?? 1
+  const innerFps = clip.sourceFps && clip.sourceFps > 0 && Number.isFinite(clip.sourceFps)
+    ? clip.sourceFps
+    : child.fps
+  if (![speed, parentFps, innerFps].every(n => Number.isFinite(n) && n > 0)) return null
+  const parentRate = toRate(parentFps)
+  const innerRate = toRate(innerFps)
+  const rem = clip.sourceFrameOffset
+  const fractional = rem && Number.isSafeInteger(rem.num) && Number.isSafeInteger(rem.den) && rem.den > 0
+    ? {
+        remainder: fraction(rem.num, rem.den),
+        advance: multiplyFractions(exactSpeed(speed), rateRatio(innerRate, parentRate)),
+      }
+    : undefined
+  return {
+    from: clip.from,
+    durationInFrames: clip.durationInFrames,
+    sourceStart: clip.sourceStart ?? 0,
+    fractional,
+    speed,
+    parentRate,
+    innerRate,
+    childDuration: child.durationInFrames,
   }
-  for (const [name, num, den] of NAMED_RATES) {
-    if (fps === name) return { num, den }
-  }
-  return { num: Math.round(fps * 1e6), den: 1_000_000 }
 }
 
 /** Matches `editor_core::timeline::precomp::natural_frame` / `composition_frame`. */
@@ -77,17 +72,16 @@ function evalStepUnchecked(step: CompositionStep, parentFrame: number): number {
   const sameRate =
     step.speed === 1 &&
     step.parentRate.num * step.innerRate.den === step.innerRate.num * step.parentRate.den
-  if (step.remainderNum === 0) {
+  if (!step.fractional) {
     if (sameRate) return step.sourceStart + relative
     const scaled =
       (relative * step.speed * step.innerRate.num * step.parentRate.den) /
       (step.innerRate.den * step.parentRate.num)
     return step.sourceStart + (scaled < 0 ? -Math.floor(-scaled) : Math.floor(scaled))
   }
-  const scaled =
-    (relative * step.speed * step.innerRate.num * step.parentRate.den) /
-    (step.innerRate.den * step.parentRate.num)
-  return Math.floor(step.sourceStart + step.remainderNum / step.remainderDen + scaled)
+  const { remainder, advance } = step.fractional
+  const offset = addFractions(remainder, multiplyFractions(advance, fraction(relative)))
+  return step.sourceStart + Number(floorFraction(offset))
 }
 
 function chainToLocalUnchecked(steps: readonly CompositionStep[], mainFrame: number): number {
@@ -136,6 +130,48 @@ function computeRootInterval(steps: readonly CompositionStep[]): { first: number
   return { first: lo, end: hi }
 }
 
+function frameMap(
+  id: string,
+  steps: readonly CompositionStep[],
+  { first, end }: { first: number; end: number },
+): MainPreview {
+  const chain = [...steps]
+  const maxLocal = Math.max(0, chain[chain.length - 1]!.childDuration - 1)
+  const toLocal = (mainFrame: number): number => {
+    const clamped = Math.max(first, Math.min(end - 1, Math.round(mainFrame)))
+    const mapped = chainToLocalUnchecked(chain, clamped)
+    return Math.max(0, Math.min(maxLocal, mapped))
+  }
+  const toMain = (localFrame: number): number => {
+    const target = Math.max(0, Math.min(maxLocal, Math.round(localFrame)))
+    if (target <= toLocal(first)) return first
+    if (target >= toLocal(end - 1)) return end - 1
+    let lo = first
+    let hi = end - 1
+    while (lo < hi) {
+      const mid = lo + ((hi - lo) >> 1)
+      if (toLocal(mid) >= target) hi = mid
+      else lo = mid + 1
+    }
+    return toLocal(lo) > target && lo > first ? lo - 1 : lo
+  }
+  return { id, first, end, toMain, toLocal }
+}
+
+/** Navigation follows the chosen instance even if its track is hidden or audio-only. */
+export function compositionFrameMap(
+  clip: TimelineItem,
+  parentFps: number,
+  child: Pick<Composition, 'fps' | 'durationInFrames'>,
+  keyframes: Parameters<typeof hasActiveTimeRemap>[1],
+): MainPreview | null {
+  if (!clip.compositionId) return null
+  const step = compositionStep(clip, parentFps, child, keyframes)
+  if (!step) return null
+  const interval = computeRootInterval([step])
+  return interval ? frameMap(clip.compositionId, [step], interval) : null
+}
+
 function isClipHiddenOrDisabled(
   clip: TimelineItem,
   trackById: ReadonlyMap<string, LayerTrack>,
@@ -173,34 +209,14 @@ export function mainPreviewFor(
     for (const track of parent.tracks ?? []) {
       trackById.set(track.id, track)
     }
-    const parentRate = toRate(parentFps)
 
     for (const clip of parent.items) {
       if (clip.type !== 'composition' || !clip.compositionId || path.has(clip.compositionId)) continue
       if (isClipHiddenOrDisabled(clip, trackById)) continue
       const child = compositions[clip.compositionId]
-      if (!child || clip.speedCurve || hasActiveTimeRemap(clip, parent.keyframes)) continue
-      const speed = clip.speed ?? 1
-      const innerFps =
-        typeof clip.sourceFps === 'number' && Number.isFinite(clip.sourceFps) && clip.sourceFps > 0
-          ? clip.sourceFps
-          : child.fps
-      if (!(speed > 0) || !Number.isFinite(speed) || !(innerFps > 0) || !Number.isFinite(innerFps)) {
-        continue
-      }
-      const rem = clip.sourceFrameOffset
-      const hasRem = Boolean(rem && Number.isFinite(rem.num) && Number.isFinite(rem.den) && rem.den > 0)
-      const step: CompositionStep = {
-        from: clip.from,
-        durationInFrames: clip.durationInFrames,
-        sourceStart: clip.sourceStart ?? 0,
-        remainderNum: hasRem ? rem!.num : 0,
-        remainderDen: hasRem ? rem!.den : 1,
-        speed,
-        parentRate,
-        innerRate: toRate(innerFps),
-        childDuration: child.durationInFrames,
-      }
+      if (!child) continue
+      const step = compositionStep(clip, parentFps, child, parent.keyframes)
+      if (!step) continue
       steps.push(step)
       const interval = computeRootInterval(steps)
       if (interval) {
@@ -210,27 +226,7 @@ export function mainPreviewFor(
           const rank = priority + Number(root.currentFrame >= first && root.currentFrame < end)
           if (rank > bestScore) {
             bestScore = rank
-            const chain = [...steps]
-            const maxLocal = Math.max(0, child.durationInFrames - 1)
-            const toLocal = (mainFrame: number): number => {
-              const clamped = Math.max(first, Math.min(end - 1, Math.round(mainFrame)))
-              const mapped = chainToLocalUnchecked(chain, clamped)
-              return Math.max(0, Math.min(maxLocal, mapped))
-            }
-            const toMain = (localFrame: number): number => {
-              const target = Math.max(0, Math.min(maxLocal, Math.round(localFrame)))
-              if (target <= toLocal(first)) return first
-              if (target >= toLocal(end - 1)) return end - 1
-              let lo = first
-              let hi = end - 1
-              while (lo < hi) {
-                const mid = lo + ((hi - lo) >> 1)
-                if (toLocal(mid) >= target) hi = mid
-                else lo = mid + 1
-              }
-              return toLocal(lo) > target && lo > first ? lo - 1 : lo
-            }
-            best = { id, first, end, toMain, toLocal }
+            best = frameMap(id, steps, interval)
           }
         } else {
           path.add(clip.compositionId)

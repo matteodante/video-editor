@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ChevronLeft, ChevronRight, Spline, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { Scene3DInspector, useScene3DViewportStore } from '@/features/editor/deps/preview'
+import { Scene3DInspector, showSceneEdit, storeSceneEdit, useScene3DViewportStore } from '@/features/editor/deps/preview'
 import {
   CAMERA_ANIMATABLE_PROPERTIES,
   KeyframeToggle,
@@ -221,22 +221,26 @@ function CameraFields({
   const shown = pending?.frame === frame ? pending.camera : atPlayhead
 
   const handleChange = useCallback(
-    (changed: Partial<SceneCamera>) => {
-      const at = usePlaybackStore.getState().currentFrame
+    (changed: Partial<SceneCamera>, preview = false) => {
       const { flush, submitTypedCommand } = useSessionStore.getState()
       const next = { ...shown, ...changed }
-      const commands = cameraEditCommands({ shown, next, frame: at, canvasWidth, compositionId })
+      const commands = cameraEditCommands({ shown, next, frame, canvasWidth, compositionId })
+      const sceneEdit = {
+        commands,
+        store: () => submitTypedCommand(commands, { type: 'UPDATE_CAMERA' }),
+      }
+      if (preview) return showSceneEdit(sceneEdit, compositionId)
       if (commands.length === 0) return
-      const edit = { frame: at, camera: next, storedAt: null }
+      const edit = { frame, camera: next, storedAt: null }
       setPending(edit)
-      submitTypedCommand(commands, { type: 'UPDATE_CAMERA' })
+      storeSceneEdit(sceneEdit)
       void flush().then(() =>
         setPending((current) =>
           current === edit ? { ...edit, storedAt: useSessionStore.getState().revision } : current,
         ),
       )
     },
-    [canvasWidth, compositionId, shown],
+    [canvasWidth, compositionId, frame, shown],
   )
   const { id, from, durationInFrames, filmSizeMm } = stored
   const renderKeyframeToggle = useCallback(

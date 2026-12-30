@@ -8,6 +8,7 @@ import {
 import { useTranslation } from 'react-i18next'
 import { ChevronDown } from 'lucide-react'
 
+import { usePropertyDrag } from '@/shared/ui/property-controls/use-property-drag'
 import { Input } from '@/components/ui/input'
 import { Slider } from '@/components/ui/slider'
 import {
@@ -137,9 +138,11 @@ export function EasingCurveEditor({
   const { t } = useTranslation()
   const [duration, setDuration] = useState(BEZIER_PREVIEW_DURATION)
 
+  const [digitPreview, setDigitPreview] = useState<EasingConfig | null>(null)
   const isSpring = easing === 'spring'
-  const bezier = effectiveBezier(easing, config)
-  const spring = config?.type === 'spring' && config.spring ? config.spring : DEFAULT_SPRING_PARAMS
+  const bezier = effectiveBezier(easing, digitPreview ?? config)
+  const current = digitPreview ?? config
+  const spring = current?.type === 'spring' && current.spring ? current.spring : DEFAULT_SPRING_PARAMS
   const previewConfig: EasingConfig = isSpring
     ? { type: 'spring', spring }
     : { type: 'cubic-bezier', bezier }
@@ -195,6 +198,7 @@ export function EasingCurveEditor({
                 max={SPRING_FIELD_RANGE[key].max}
                 step={SPRING_FIELD_RANGE[key].step}
                 decimals={SPRING_FIELD_RANGE[key].decimals}
+                previewDigit={v => setDigitPreview(v === null ? null : { type: 'spring', spring: { ...spring, [key]: v } })}
                 onLive={(v) => setSpringField(key, v, false)}
                 onCommit={(v) => setSpringField(key, v, true)}
                 onDragStart={onDragStart}
@@ -209,6 +213,7 @@ export function EasingCurveEditor({
                 min={FIELD_RANGE[key].min}
                 max={FIELD_RANGE[key].max}
                 step={0.01}
+                previewDigit={v => setDigitPreview(v === null ? null : { type: 'cubic-bezier', bezier: { ...bezier, [key]: v } })}
                 onLive={(v) => setBezierField(key, v, false)}
                 onCommit={(v) => setBezierField(key, v, true)}
                 onDragStart={onDragStart}
@@ -381,6 +386,7 @@ function SliderRow({
   max,
   step,
   decimals = 2,
+  previewDigit,
   onLive,
   onCommit,
   onDragStart,
@@ -392,12 +398,24 @@ function SliderRow({
   max: number
   step: number
   decimals?: number
+  previewDigit?: (value: number | null) => void
   onLive: (value: number) => void
   onCommit: (value: number) => void
   onDragStart?: () => void
   onDragEnd?: () => void
 }) {
   const [draft, setDraft] = useState<string | null>(null)
+  const input = useRef<HTMLInputElement>(null)
+  const digits = usePropertyDrag({
+    value, min, max, step,
+    onClick: () => { input.current?.focus(); input.current?.select() },
+    onLiveChange: previewDigit ?? onLive,
+    onCancel: () => previewDigit ? previewDigit(null) : onLive(value),
+    onCommit: next => {
+      previewDigit?.(null)
+      onCommit(next)
+    },
+  })
   const cancelingRef = useRef(false)
   const pointerDraggingRef = useRef(false)
   const onDragEndRef = useRef(onDragEnd)
@@ -446,7 +464,10 @@ function SliderRow({
       <Input
         autoComplete="off"
         data-bwignore="true"
-        value={draft ?? value.toFixed(decimals)}
+        ref={input}
+        aria-label={label}
+        onPointerDown={digits.onPointerDown}
+        value={draft ?? (digits.draft ?? value).toFixed(decimals)}
         onChange={(event) => setDraft(event.target.value)}
         onBlur={() => {
           if (!cancelingRef.current) commitDraft()
@@ -464,7 +485,7 @@ function SliderRow({
             event.currentTarget.blur()
           }
         }}
-        className="h-6 w-14 shrink-0 px-1.5 text-center text-[11px] tabular-nums"
+        className="h-6 w-14 shrink-0 touch-none cursor-ew-resize focus:cursor-text px-1.5 text-center text-[11px] tabular-nums"
         inputMode="decimal"
       />
     </label>

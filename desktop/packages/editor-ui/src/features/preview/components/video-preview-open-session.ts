@@ -1,11 +1,12 @@
-import type { HostBridge, StreamInfo } from '@editor/host-bridge'
+import { bindPreviewLayers } from '@/shared/state/preview-bridge/preview-layers'
+import type { EditorCommand, HostBridge, StreamInfo } from '@editor/host-bridge'
 import {
   buildMinimalSessionPatch,
   useSessionStore,
   type CanonicalProjectDoc,
 } from '@/features/preview/deps/timeline-store'
 import type { TimelineItem } from '@/types/timeline'
-import type { LivePreviewCommandResult } from './video-preview-live-command'
+import { createCaptionPreviewCommands, type LivePreviewCommandResult } from './video-preview-live-command'
 
 const now = () => performance.timeOrigin + performance.now()
 const MAX_OPEN_RETRIES = 5
@@ -91,6 +92,9 @@ export function createPreviewOpenSession(params: PreviewOpenSessionParams) {
   let lastSyncedDoc: CanonicalProjectDoc | null = null
   let lastPreviewCommandJson: string | null = null
   let wasInteractiveDrag = false
+  const getCaptions = createCaptionPreviewCommands()
+  const releaseLayers = bindPreviewLayers(host.document, () => getCaptions(useSessionStore.getState().lastCommittedDoc))
+  let captionRevision: number | undefined
 
   const isOpenedForBox = () => openedRef.current?.host === host && openedRef.current?.box === box
 
@@ -160,7 +164,7 @@ export function createPreviewOpenSession(params: PreviewOpenSessionParams) {
           preroll: info.preroll,
         })
         getStreamInfoOnOpen(info)
-        if (pendingAfterOpen) {
+        if (pendingAfterOpen || getCaptions(useSessionStore.getState().lastCommittedDoc).length) {
           pendingAfterOpen = false
           schedule()
         }
@@ -215,6 +219,25 @@ export function createPreviewOpenSession(params: PreviewOpenSessionParams) {
       host.session &&
       sessionState.sessionOpen
     ) {
+      // Each native command starts from the committed session. Include the
+      // temporary subtitles in the same command, including on open and undo.
+      const captions = getCaptions(sessionState.lastCommittedDoc)
+      if (captions.length && host.document.previewCommand && sessionState.transactionDepth === 0) {
+        if (sessionState.hasPendingBridgeTasks) return
+        const live = interactiveDrag ? buildPreviewCommand?.() : null
+        const command: EditorCommand = {
+          op: 'batch', cross_scope: true, commands: live ? [live.command, ...captions] : captions,
+        }
+        const serialized = JSON.stringify(command)
+        if (captionRevision === sessionState.revision && serialized === lastPreviewCommandJson) return
+        captionRevision = sessionState.revision
+        lastSyncedDoc = sessionState.lastCommittedDoc
+        lastPreviewCommandJson = serialized
+        wasInteractiveDrag = true
+        host.document.previewCommand(command, box.compositionId ?? undefined)
+        onPreviewCommand?.()
+        return
+      }
       if (!interactiveDrag && wasInteractiveDrag) {
         if (sessionState.hasPendingBridgeTasks) return
         wasInteractiveDrag = false
@@ -306,6 +329,9 @@ export function createPreviewOpenSession(params: PreviewOpenSessionParams) {
     const before = revision
     revision += 1
     if (patch && isOpenedForBox()) {
+      // A transaction patch replaces the last command, even if Escape leaves
+      // the session revision unchanged. Resend the committed overlay afterwards.
+      lastPreviewCommandJson = null
       host.document.patch(JSON.stringify(patch), revision, latestMedia)
       record('push', { revision, at: now(), kind: 'patch', pointer: pointerSeq, dragged: draggedAt, first: firstAt })
     } else if (!isOpenedForBox()) {
@@ -345,6 +371,7 @@ export function createPreviewOpenSession(params: PreviewOpenSessionParams) {
 
   const dispose = () => {
     closed = true
+    releaseLayers()
     if (rafId !== null && typeof cancelAnimationFrame === 'function') {
       cancelAnimationFrame(rafId)
       rafId = null

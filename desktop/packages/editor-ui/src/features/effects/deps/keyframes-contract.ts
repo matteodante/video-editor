@@ -1,5 +1,5 @@
 export { KeyframeToggle } from '@/features/keyframes/components/keyframe-toggle'
 export { getAutoKeyframeOperation } from '@/features/keyframes/utils/auto-keyframe'
-export { getResolvedAnimatedEffectParamValue } from '@/features/keyframes/utils/effect-animatable-properties'
+export { getResolvedGpuEffectForFrame, resolveEffectStackForPreview } from '@/features/keyframes/utils/effect-animatable-properties'
 export { colorStringToKeyframeValue } from '@/features/keyframes/utils/color-keyframes'
 export { getScalarPropertyDisplayValue } from '@/features/keyframes/utils/layer-style-animatable-properties'

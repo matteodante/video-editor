@@ -19,6 +19,7 @@ import { useSelectionStore } from '@/shared/state/selection'
 import { cn } from '@/shared/ui/cn'
 import type { AnimatableProperty } from '@/types/keyframe'
 import { frameInLight, lightAtPlayhead, lightEditCommand } from './light-edit'
+import { applySceneCommand } from './scene-number'
 import { LightInspector } from './light-inspector'
 import type { SceneParent } from './scene-object-fields'
 import type { Light3DState } from './types'
@@ -239,23 +240,23 @@ export function LightFields({ stored, parents, compositionId, onRemove }: LightF
   const shown = pending?.frame === frame ? pending.light : atPlayhead
 
   const handleChange = useCallback(
-    (next: Light3DState) => {
-      const at = usePlaybackStore.getState().currentFrame
-      const cmd = lightEditCommand({ shown, next, frame: at, compositionId })
-      if (!cmd) return
-      const { flush, submitTypedCommand } = useSessionStore.getState()
-      const edit = { frame: at, light: next, storedAt: null }
-      setPending(edit)
-      submitTypedCommand(cmd, { type: 'UPDATE_LIGHT_3D' })
-      void flush().then(
-        () =>
-          setPending((current) =>
-            current === edit ? { ...edit, storedAt: useSessionStore.getState().revision } : current,
-          ),
-        () => setPending((current) => (current === edit ? null : current)),
-      )
+    (next: Light3DState, preview = false) => {
+      const cmd = lightEditCommand({ shown, next, frame, compositionId })
+      applySceneCommand(cmd, compositionId, preview, (command) => {
+        const { flush, submitTypedCommand } = useSessionStore.getState()
+        const edit = { frame, light: next, storedAt: null }
+        setPending(edit)
+        submitTypedCommand(command, { type: 'UPDATE_LIGHT_3D' })
+        void flush().then(
+          () =>
+            setPending((current) =>
+              current === edit ? { ...edit, storedAt: useSessionStore.getState().revision } : current,
+            ),
+          () => setPending((current) => (current === edit ? null : current)),
+        )
+      })
     },
-    [compositionId, shown],
+    [compositionId, frame, shown],
   )
 
   const { id, from, durationInFrames } = stored

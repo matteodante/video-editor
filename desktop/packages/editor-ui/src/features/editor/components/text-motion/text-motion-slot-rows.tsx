@@ -1,4 +1,5 @@
-import { memo, useCallback, useEffect, useMemo, useRef } from 'react'
+import { usePropertyEdit } from '@/shared/ui/property-controls/use-property-drag'
+import { memo, useCallback, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { X } from 'lucide-react'
 import type { TextItem } from '@/types/timeline'
@@ -216,17 +217,7 @@ export const TextMotionSlotRows = memo(function TextMotionSlotRows({
     0,
   )
 
-  const editRef = useRef<ReturnType<typeof beginTextMotionEdit> | null>(null)
-  useEffect(
-    () => () => {
-      if (editRef.current) {
-        cancelTextMotionEdit(editRef.current)
-        editRef.current = null
-      }
-    },
-    [],
-  )
-
+  const editRef = usePropertyEdit<ReturnType<typeof beginTextMotionEdit>>(cancelTextMotionEdit)
   const handleApply = useCallback(
     (slot: TextMotionSlot, preset: TextMotionPreset) => {
       applyTextMotionEffect(itemIds, slot, createTextMotionEffect(preset.id))

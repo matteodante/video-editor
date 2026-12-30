@@ -7,6 +7,7 @@ import {
   pixelsPerUnit,
   projectPointToViewport,
   projectRotationRingPoints,
+  rotationDrag,
   vec3Add,
   vec3Scale,
   type CameraViewPreset,
@@ -61,17 +62,24 @@ export function ViewportGizmo3D({
   const [vw, vh] = viewportSize
   const origin = pose.position
   const origin2d = projectPointToViewport(viewProj, origin, viewportSize)
-  const handleLength = HANDLE_PX / Math.max(pixelsPerUnit(viewProj, origin, vw), 1e-6)
+  // Reserve room for the tool bar over a centred object, even in a short monitor.
+  const lengthPx = Math.max(32, Math.min(HANDLE_PX, vh / 2 - 43, vw / 2 - 16))
+  const handleLength = lengthPx / Math.max(pixelsPerUnit(viewProj, origin, vw), 1e-6)
 
-  const poseAfter = (axis: GizmoAxis3D, dx: number, dy: number): GizmoPose => {
+  const poseAfter = (
+    axis: GizmoAxis3D,
+    dx: number,
+    dy: number,
+    angle: ((dx: number, dy: number) => number) | null,
+  ): GizmoPose => {
     const idx = axis === 'x' ? 0 : axis === 'y' ? 1 : 2
     const change = (value: Vec3, to: (from: number) => number): Vec3 => {
       const next: [number, number, number] = [value[0], value[1], value[2]]
       next[idx] = to(next[idx])
       return next
     }
-    if (gizmoMode === 'rotate') {
-      return { ...pose, rotation: change(pose.rotation, (from) => from + (dx - dy) * 0.5) }
+    if (angle) {
+      return { ...pose, rotation: change(pose.rotation, (from) => from + angle(dx, dy)) }
     }
     const delta = computeGizmoAxisDelta(
       viewProj,
@@ -91,9 +99,16 @@ export function ViewportGizmo3D({
     if (event.button !== 0) return
     event.stopPropagation()
     event.preventDefault()
+    const box = event.currentTarget.ownerSVGElement?.getBoundingClientRect()
+    const angle = gizmoMode === 'rotate' && box && origin2d
+      ? rotationDrag(
+          viewProj, axis, origin, viewportSize,
+          event.clientX - box.left - origin2d.x, event.clientY - box.top - origin2d.y,
+        )
+      : null
     startGesture(
       event.nativeEvent,
-      beginDrag((dx, dy) => poseAfter(axis, dx, dy)),
+      beginDrag((dx, dy) => poseAfter(axis, dx, dy, angle)),
     )
   }
 
@@ -142,7 +157,7 @@ export function ViewportGizmo3D({
                   fill="none"
                   stroke="transparent"
                   strokeWidth={14}
-                  className="pointer-events-auto cursor-grab"
+                  className="pointer-events-auto touch-none cursor-grab active:cursor-grabbing"
                   onPointerEnter={() => setHoveredAxis(axis)}
                   onPointerLeave={() => setHoveredAxis(null)}
                   onPointerDown={(e) => startAxisDrag(axis, e)}
@@ -154,7 +169,7 @@ export function ViewportGizmo3D({
                   stroke={color}
                   strokeWidth={active ? 3.5 : 2}
                   strokeOpacity={active ? 1 : 0.85}
-                  className="pointer-events-auto cursor-grab"
+                  className="pointer-events-auto touch-none cursor-grab active:cursor-grabbing"
                   onPointerEnter={() => setHoveredAxis(axis)}
                   onPointerLeave={() => setHoveredAxis(null)}
                   onPointerDown={(e) => startAxisDrag(axis, e)}
@@ -183,7 +198,7 @@ export function ViewportGizmo3D({
                 key={axis}
                 data-testid={`gizmo3d-${gizmoMode}-${axis}`}
                 data-gizmo="3d"
-                className="pointer-events-auto cursor-pointer"
+                className="pointer-events-auto touch-none cursor-grab active:cursor-grabbing"
                 onMouseDown={stopBubble}
                 onClick={stopBubble}
                 onPointerEnter={() => setHoveredAxis(axis)}

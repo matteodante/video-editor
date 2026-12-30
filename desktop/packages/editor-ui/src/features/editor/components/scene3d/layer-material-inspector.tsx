@@ -1,3 +1,4 @@
+import { sceneNumber } from './scene-number'
 import { useTranslation } from 'react-i18next'
 import { DraftNumberField } from '@/shared/ui/property-controls'
 import {
@@ -11,7 +12,7 @@ export interface LayerMaterialInspectorProps {
   /** The layer the material belongs to. */
   scope: string
   material: LayerMaterial3DState | null
-  onChange: (next: LayerMaterial3DState | null) => void
+  onChange: (next: LayerMaterial3DState | null, preview?: boolean) => void
 }
 
 export function LayerMaterialInspector({ scope, material, onChange }: LayerMaterialInspectorProps) {
@@ -19,9 +20,9 @@ export function LayerMaterialInspector({ scope, material, onChange }: LayerMater
   const lastMaterial = useLastSetting('material', material, scope, createDefaultLayerMaterial3D)
   const enabled = material !== null
 
-  const patch = (partial: Partial<LayerMaterial3DState>) => {
+  const patch = (partial: Partial<LayerMaterial3DState>, preview?: boolean) => {
     const base = material ?? createDefaultLayerMaterial3D()
-    onChange(normalizeLayerMaterial3D({ ...base, ...partial }))
+    onChange(normalizeLayerMaterial3D({ ...base, ...partial }), preview)
   }
 
   return (
@@ -85,7 +86,7 @@ export function LayerMaterialInspector({ scope, material, onChange }: LayerMater
                 step={5}
                 data-testid="layer-material-shadow-strength"
                 value={Math.round(material.shadowStrength * 100)}
-                onCommit={(v) => patch({ shadowStrength: v / 100 })}
+                {...sceneNumber((v, preview) => patch({ shadowStrength: v / 100 }, preview))}
                 className="h-6 rounded border border-border bg-background px-1.5 text-[11px] tabular-nums"
               />
             </label>
@@ -101,7 +102,7 @@ export function LayerMaterialInspector({ scope, material, onChange }: LayerMater
               step={0.05}
               data-testid="layer-material-metallic"
               value={Number(material.metallic.toFixed(2))}
-              onCommit={(v) => patch({ metallic: v })}
+              {...sceneNumber((v, preview) => patch({ metallic: v }, preview))}
               className="h-6 rounded border border-border bg-background px-1.5 text-[11px] tabular-nums"
             />
           </label>
@@ -116,7 +117,7 @@ export function LayerMaterialInspector({ scope, material, onChange }: LayerMater
               step={0.05}
               data-testid="layer-material-roughness"
               value={Number(material.roughness.toFixed(2))}
-              onCommit={(v) => patch({ roughness: v })}
+              {...sceneNumber((v, preview) => patch({ roughness: v }, preview))}
               className="h-6 rounded border border-border bg-background px-1.5 text-[11px] tabular-nums"
             />
           </label>
@@ -131,7 +132,7 @@ export function LayerMaterialInspector({ scope, material, onChange }: LayerMater
               step={0.1}
               data-testid="layer-material-reflection"
               value={Number(material.reflection.toFixed(2))}
-              onCommit={(v) => patch({ reflection: v })}
+              {...sceneNumber((v, preview) => patch({ reflection: v }, preview))}
               className="h-6 rounded border border-border bg-background px-1.5 text-[11px] tabular-nums"
             />
           </label>

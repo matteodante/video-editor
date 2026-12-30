@@ -19,7 +19,18 @@
       "rotate": "Rotate",
       "scale": "Scale"
     },
+    "drag": {
+      "look": "Drag in the preview to turn the camera",
+      "orbit": "Drag in the preview to orbit the subject",
+      "pan": "Drag in the preview to move the picture",
+      "dolly": "Drag up in the preview to move closer, down to pull back",
+      "roll": "Drag left or right in the preview to tilt the horizon",
+      "translate": "Drag a colored arrow to move along its axis",
+      "rotate": "Drag a colored ring to rotate around its axis",
+      "scale": "Drag a colored square to scale along its axis"
+    },
     "cameraNav": {
+      "look": "Turn camera",
       "orbit": "Orbit",
       "pan": "Pan",
       "dolly": "Dolly",

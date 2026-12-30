@@ -1,44 +1,62 @@
 export interface MotionPathPointerInteractionOptions {
+  target: Element
   pointerId: number
   onMove: (event: PointerEvent) => void
   onCommit: (event: PointerEvent) => void
-  onCancel?: () => void
+  onCancel: () => void
 }
 
 export function attachWindowMotionPathPointerInteraction({
+  target,
   pointerId,
   onMove,
   onCommit,
   onCancel,
 }: MotionPathPointerInteractionOptions): () => void {
-  const matchesPointer = (event: PointerEvent) => event.pointerId === pointerId
-
+  const capture = { capture: true }
   const cleanup = () => {
     window.removeEventListener('pointermove', handlePointerMove)
     window.removeEventListener('pointerup', handlePointerUp)
-    window.removeEventListener('pointercancel', handlePointerCancel)
+    window.removeEventListener('pointercancel', handlePointerCancel, capture)
+    window.removeEventListener('lostpointercapture', handlePointerCancel, capture)
+    window.removeEventListener('keydown', handleKeyDown, capture)
+    window.removeEventListener('blur', cancel)
+    if (target.hasPointerCapture(pointerId)) target.releasePointerCapture(pointerId)
   }
 
   const handlePointerMove = (event: PointerEvent) => {
-    if (!matchesPointer(event)) return
-    onMove(event)
+    if (event.pointerId === pointerId) onMove(event)
   }
 
   const handlePointerUp = (event: PointerEvent) => {
-    if (!matchesPointer(event)) return
+    if (event.pointerId !== pointerId) return
     cleanup()
     onCommit(event)
   }
 
-  const handlePointerCancel = (event: PointerEvent) => {
-    if (!matchesPointer(event)) return
+  const cancel = () => {
     cleanup()
-    onCancel?.()
+    onCancel()
   }
 
+  const handlePointerCancel = (event: PointerEvent) => {
+    if (event.pointerId === pointerId) cancel()
+  }
+
+  const handleKeyDown = (event: KeyboardEvent) => {
+    if (event.key !== 'Escape') return
+    event.preventDefault()
+    event.stopImmediatePropagation()
+    cancel()
+  }
+
+  target.setPointerCapture(pointerId)
   window.addEventListener('pointermove', handlePointerMove)
   window.addEventListener('pointerup', handlePointerUp)
-  window.addEventListener('pointercancel', handlePointerCancel)
+  window.addEventListener('pointercancel', handlePointerCancel, capture)
+  window.addEventListener('lostpointercapture', handlePointerCancel, capture)
+  window.addEventListener('keydown', handleKeyDown, capture)
+  window.addEventListener('blur', cancel)
 
   return cleanup
 }

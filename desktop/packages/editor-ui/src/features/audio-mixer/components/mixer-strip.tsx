@@ -11,7 +11,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { Slider } from '@/components/ui/slider'
+import { MixerParamSlider } from './mixer-param-slider'
 import { clearAutomationLane, runMixerCommand } from '../mixer-commands'
 import {
   clamp,
@@ -59,7 +59,6 @@ interface MixerStripProps {
   onRemovePlugin?: (stripId: string, slotId: string) => void
   onTogglePluginBypass?: (stripId: string, slotId: string, bypassed: boolean) => void
   onReorderPlugins?: (stripId: string, order: string[]) => void
-  onChangePluginParam?: (stripId: string, slotId: string, paramId: number, value: number) => void
   onTogglePluginGui?: (stripId: string, slot: AudioPluginSlotView) => void
   onReloadPluginSlot?: (stripId: string, slotId: string) => void
   onOpenPluginScanner?: () => void
@@ -81,7 +80,6 @@ export const MixerStrip = memo(function MixerStrip({
   onRemovePlugin,
   onTogglePluginBypass,
   onReorderPlugins,
-  onChangePluginParam,
   onTogglePluginGui,
   onReloadPluginSlot,
   onOpenPluginScanner,
@@ -303,7 +301,6 @@ export const MixerStrip = memo(function MixerStrip({
           onRemovePlugin &&
           onTogglePluginBypass &&
           onReorderPlugins &&
-          onChangePluginParam &&
           onTogglePluginGui &&
           onReloadPluginSlot &&
           onOpenPluginScanner && (
@@ -317,7 +314,6 @@ export const MixerStrip = memo(function MixerStrip({
               onRemovePlugin={onRemovePlugin}
               onToggleBypass={onTogglePluginBypass}
               onReorderPlugins={onReorderPlugins}
-              onChangeParam={onChangePluginParam}
               onToggleGui={onTogglePluginGui}
               onReloadSlot={onReloadPluginSlot}
               onOpenScanner={onOpenPluginScanner}
@@ -448,8 +444,6 @@ const SendRow = memo(function SendRow({
   busName: string
 }) {
   const { t } = useTranslation()
-  const [level, setLevel] = useState<number | null>(null)
-  const shown = level ?? send.levelDb
 
   return (
     <div className="flex flex-col gap-0.5 rounded-sm bg-muted/25 px-0.5 py-0.5" data-mixer-send={send.busId}>
@@ -489,28 +483,20 @@ const SendRow = memo(function SendRow({
           <X className="h-2.5 w-2.5" />
         </button>
       </div>
-      <div className="flex items-center gap-0.5">
-        <Slider
-          className="flex-1 [&_[role=slider]]:h-2.5 [&_[role=slider]]:w-2.5"
-          min={SEND_MIN_DB}
-          max={SEND_MAX_DB}
-          step={0.5}
-          value={[shown]}
-          aria-label={t('audioMixer.sendLevel', { bus: busName })}
-          onValueChange={([value]) => setLevel(value ?? null)}
-          onValueCommit={([value]) => {
-            if (value === undefined || value === send.levelDb) {
-              setLevel(null)
-              return
-            }
-            void runMixerCommand(
-              { op: 'setAudioSend', strip_id: stripId, bus_id: send.busId, level_db: value },
-              'SET_AUDIO_SEND',
-            ).finally(() => setLevel(null))
-          }}
-        />
-        <span className="w-7 text-right font-mono text-[8px] tabular-nums">{formatDb(shown)}</span>
-      </div>
+      <MixerParamSlider
+        compact
+        label={t('audioMixer.sendLevel', { bus: busName })}
+        min={SEND_MIN_DB}
+        max={SEND_MAX_DB}
+        step={0.5}
+        typedStep={0.1}
+        value={send.levelDb}
+        format={formatDb}
+        edit={(level_db) => ({
+          command: { op: 'setAudioSend', strip_id: stripId, bus_id: send.busId, level_db },
+          label: 'SET_AUDIO_SEND',
+        })}
+      />
     </div>
   )
 })

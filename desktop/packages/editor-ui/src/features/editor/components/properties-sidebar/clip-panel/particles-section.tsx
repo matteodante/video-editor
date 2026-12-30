@@ -1,3 +1,4 @@
+import { useGizmoStore } from '@/features/editor/deps/preview'
 import { memo, useCallback, useEffect, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Diamond, Sparkles } from 'lucide-react'
@@ -572,8 +573,15 @@ export const ParticlesSection = memo(function ParticlesSection({ items }: Partic
   )
 
   const handleChange = useCallback(
-    (next: ParticleSystemConfig) => {
+    (next: ParticleSystemConfig, preview = false) => {
       if (!primary) return
+      const gizmo = useGizmoStore.getState()
+      if (preview) {
+        const metadata = { ...readItemMetadataRecord(primary.id, primary), particleSystem: next }
+        gizmo.setPropertiesPreviewNew({ [primary.id]: { metadata } })
+        return
+      }
+      gizmo.clearPreviewForItems([primary.id])
       const frame = usePlaybackStore.getState().currentFrame
       const kfs = useKeyframesStore.getState().keyframesByItemId[primary.id]
       const hasSizeLane = hasAnimatedParticleLane(kfs, 'particleSize')

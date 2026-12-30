@@ -19,7 +19,18 @@
       "rotate": "Girar",
       "scale": "Escalar"
     },
+    "drag": {
+      "look": "Arraste na prévia para girar a câmera",
+      "orbit": "Arraste na prévia para girar ao redor do objeto",
+      "pan": "Arraste na prévia para mover a imagem",
+      "dolly": "Na prévia, arraste para cima para se aproximar ou para baixo para se afastar",
+      "roll": "Arraste na horizontal na prévia para inclinar o horizonte",
+      "translate": "Arraste uma seta colorida para mover ao longo do eixo",
+      "rotate": "Arraste um anel colorido para girar em torno do eixo",
+      "scale": "Arraste um quadrado colorido para redimensionar ao longo do eixo"
+    },
     "cameraNav": {
+      "look": "Girar câmera",
       "orbit": "Orbitar",
       "pan": "Panorâmica",
       "dolly": "Aproximar",

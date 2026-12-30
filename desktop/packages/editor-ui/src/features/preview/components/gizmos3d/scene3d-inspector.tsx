@@ -3,13 +3,14 @@ import { useTranslation } from 'react-i18next'
 import type { AnimatableProperty } from '@/types/keyframe'
 import { NameField } from '@/shared/ui/property-controls/name-field'
 import { NumberInput } from '@/shared/ui/property-controls/number-input'
+import { dropEdit } from './scene-edit'
 import type { Camera3DState, CameraNodeMode, Transform3DState, Vec3 } from './math3d'
 
 export interface Scene3DInspectorProps {
   layerTransform?: Transform3DState
   camera?: Camera3DState
-  onLayerTransformChange?: (next: Transform3DState) => void
-  onCameraChange?: (next: Camera3DState) => void
+  onLayerTransformChange?: (next: Transform3DState, preview?: boolean) => void
+  onCameraChange?: (next: Camera3DState, preview?: boolean) => void
   /** The lane the Z rotation of the layer lives on. */
   rotationZProperty?: AnimatableProperty
   /** Draws the keyframe button of a field; a field without a lane gets none. */
@@ -37,6 +38,7 @@ export function Vec3Row({
   properties,
   renderKeyframeToggle,
   onChange,
+  onLiveChange,
 }: {
   label: string
   value: Vec3
@@ -44,6 +46,7 @@ export function Vec3Row({
   properties?: AxisProperties
   renderKeyframeToggle?: KeyframeToggleRenderer
   onChange: (next: Vec3) => void
+  onLiveChange?: (next: Vec3) => void
 }) {
   const axes = ['X', 'Y', 'Z'] as const
   return (
@@ -52,6 +55,11 @@ export function Vec3Row({
       <div className="grid grid-cols-3 gap-1">
         {axes.map((axis, idx) => {
           const property = properties?.[idx]
+          const withValue = (num: number): Vec3 => {
+            const next: [number, number, number] = [...value]
+            next[idx] = num
+            return next
+          }
           return (
             <div key={axis} className="flex min-w-0 flex-col">
               <div className="flex h-5 items-center justify-between pl-1 text-[10px] text-muted-foreground">
@@ -64,11 +72,9 @@ export function Vec3Row({
                 value={value[idx]!}
                 formatInputValue={formatNumber}
                 unitWidth={0}
-                onChange={(num) => {
-                  const next: [number, number, number] = [value[0], value[1], value[2]]
-                  next[idx] = num
-                  onChange(next)
-                }}
+                onChange={(num) => onChange(withValue(num))}
+                onLiveChange={onLiveChange && ((num) => onLiveChange(withValue(num)))}
+                onCancel={onLiveChange && dropEdit}
                 className="min-w-0! h-6 w-full"
               />
             </div>
@@ -88,6 +94,7 @@ function CameraNumberRow({
   step,
   keyframeToggle,
   onChange,
+  onLiveChange,
 }: {
   label: string
   testId: string
@@ -97,6 +104,7 @@ function CameraNumberRow({
   max?: number
   step?: number
   onChange: (value: number) => void
+  onLiveChange: (value: number) => void
 }) {
   return (
     <div className="grid grid-cols-[110px_1fr] items-center gap-1.5">
@@ -112,12 +120,22 @@ function CameraNumberRow({
           formatInputValue={formatNumber}
           unitWidth={0}
           onChange={onChange}
+          onLiveChange={onLiveChange}
+          onCancel={dropEdit}
           className="min-w-0! h-6 flex-1"
         />
         {keyframeToggle}
       </div>
     </div>
   )
+}
+
+/** A scrub previews and stores the same edit, always relative to the value at the press. */
+function field<T>(change: (value: T, preview: boolean) => void) {
+  return {
+    onChange: (value: T) => change(value, false),
+    onLiveChange: (value: T) => change(value, true),
+  }
 }
 
 export function Scene3DInspector({
@@ -178,7 +196,7 @@ export function Scene3DInspector({
                 testIdPrefix="scene3d-pos"
                 properties={['x', 'y', 'z']}
                 renderKeyframeToggle={renderKeyframeToggle}
-                onChange={(position) => onLayerTransformChange({ ...layerTransform, position })}
+                {...field<Vec3>((position, preview) => onLayerTransformChange({ ...layerTransform, position }, preview))}
               />
               <Vec3Row
                 label={t('scene3d.inspector.anchor')}
@@ -186,7 +204,7 @@ export function Scene3DInspector({
                 testIdPrefix="scene3d-anchor"
                 properties={[null, null, 'anchorZ']}
                 renderKeyframeToggle={renderKeyframeToggle}
-                onChange={(anchor) => onLayerTransformChange({ ...layerTransform, anchor })}
+                {...field<Vec3>((anchor, preview) => onLayerTransformChange({ ...layerTransform, anchor }, preview))}
               />
               <Vec3Row
                 label={t('scene3d.inspector.scale')}
@@ -194,7 +212,7 @@ export function Scene3DInspector({
                 testIdPrefix="scene3d-scale"
                 properties={['scaleX', 'scaleY', 'scaleZ']}
                 renderKeyframeToggle={renderKeyframeToggle}
-                onChange={(scale) => onLayerTransformChange({ ...layerTransform, scale })}
+                {...field<Vec3>((scale, preview) => onLayerTransformChange({ ...layerTransform, scale }, preview))}
               />
               <Vec3Row
                 label={t('scene3d.inspector.rotation')}
@@ -202,15 +220,13 @@ export function Scene3DInspector({
                 testIdPrefix="scene3d-rot"
                 properties={['rotationX', 'rotationY', rotationZProperty]}
                 renderKeyframeToggle={renderKeyframeToggle}
-                onChange={(rotation) => onLayerTransformChange({ ...layerTransform, rotation })}
+                {...field<Vec3>((rotation, preview) => onLayerTransformChange({ ...layerTransform, rotation }, preview))}
               />
               <Vec3Row
                 label={t('scene3d.inspector.orientation')}
                 value={layerTransform.orientation}
                 testIdPrefix="scene3d-orient"
-                onChange={(orientation) =>
-                  onLayerTransformChange({ ...layerTransform, orientation })
-                }
+                {...field<Vec3>((orientation, preview) => onLayerTransformChange({ ...layerTransform, orientation }, preview))}
               />
             </>
           ) : null}
@@ -254,7 +270,7 @@ export function Scene3DInspector({
             testIdPrefix="scene3d-cam-pos"
             properties={['x', 'y', 'z']}
             renderKeyframeToggle={renderKeyframeToggle}
-            onChange={(position) => onCameraChange({ ...camera, position })}
+            {...field<Vec3>((position, preview) => onCameraChange({ ...camera, position }, preview))}
           />
           {camera.mode === 'twoNode' ? (
             <Vec3Row
@@ -263,7 +279,7 @@ export function Scene3DInspector({
               testIdPrefix="scene3d-cam-poi"
               properties={['pointOfInterestX', 'pointOfInterestY', 'pointOfInterestZ']}
               renderKeyframeToggle={renderKeyframeToggle}
-              onChange={(pointOfInterest) => onCameraChange({ ...camera, pointOfInterest })}
+              {...field<Vec3>((pointOfInterest, preview) => onCameraChange({ ...camera, pointOfInterest }, preview))}
             />
           ) : null}
           <Vec3Row
@@ -272,13 +288,13 @@ export function Scene3DInspector({
             testIdPrefix="scene3d-cam-rot"
             properties={['rotationX', 'rotationY', 'rotationZ']}
             renderKeyframeToggle={renderKeyframeToggle}
-            onChange={(rotation) => onCameraChange({ ...camera, rotation })}
+            {...field<Vec3>((rotation, preview) => onCameraChange({ ...camera, rotation }, preview))}
           />
           <Vec3Row
             label={t('scene3d.inspector.orientation')}
             value={camera.orientation}
             testIdPrefix="scene3d-cam-orient"
-            onChange={(orientation) => onCameraChange({ ...camera, orientation })}
+            {...field<Vec3>((orientation, preview) => onCameraChange({ ...camera, orientation }, preview))}
           />
 
           <CameraNumberRow
@@ -288,7 +304,7 @@ export function Scene3DInspector({
             value={camera.focalLengthMm}
             min={1}
             step={1}
-            onChange={(focalLengthMm) => onCameraChange({ ...camera, focalLengthMm })}
+            {...field<number>((focalLengthMm, preview) => onCameraChange({ ...camera, focalLengthMm }, preview))}
           />
           <CameraNumberRow
             label={t('scene3d.camera.filmSize')}
@@ -296,7 +312,7 @@ export function Scene3DInspector({
             value={camera.filmSizeMm}
             min={1}
             step={1}
-            onChange={(filmSizeMm) => onCameraChange({ ...camera, filmSizeMm })}
+            {...field<number>((filmSizeMm, preview) => onCameraChange({ ...camera, filmSizeMm }, preview))}
           />
           <CameraNumberRow
             label={t('scene3d.camera.nearPlane')}
@@ -305,7 +321,7 @@ export function Scene3DInspector({
             min={0.1}
             max={camera.farPlane - 1}
             step={1}
-            onChange={(nearPlane) => onCameraChange({ ...camera, nearPlane })}
+            {...field<number>((nearPlane, preview) => onCameraChange({ ...camera, nearPlane }, preview))}
           />
           <CameraNumberRow
             label={t('scene3d.camera.farPlane')}
@@ -313,7 +329,7 @@ export function Scene3DInspector({
             value={camera.farPlane}
             min={camera.nearPlane + 1}
             step={100}
-            onChange={(farPlane) => onCameraChange({ ...camera, farPlane })}
+            {...field<number>((farPlane, preview) => onCameraChange({ ...camera, farPlane }, preview))}
           />
 
           <label className="flex items-center gap-1.5 pt-1">
@@ -337,7 +353,7 @@ export function Scene3DInspector({
                 value={camera.dof.focusDistance}
                 min={1}
                 step={10}
-                onChange={(focusDistance) => onCameraChange({ ...camera, dof: { ...camera.dof, focusDistance } })}
+                {...field<number>((focusDistance, preview) => onCameraChange({ ...camera, dof: { ...camera.dof, focusDistance } }, preview))}
               />
               <CameraNumberRow
                 label={t('scene3d.dof.aperture')}
@@ -346,7 +362,7 @@ export function Scene3DInspector({
                 value={camera.dof.aperture}
                 min={0}
                 step={1}
-                onChange={(aperture) => onCameraChange({ ...camera, dof: { ...camera.dof, aperture } })}
+                {...field<number>((aperture, preview) => onCameraChange({ ...camera, dof: { ...camera.dof, aperture } }, preview))}
               />
               <CameraNumberRow
                 label={t('scene3d.dof.blurLevel')}
@@ -355,7 +371,7 @@ export function Scene3DInspector({
                 value={camera.dof.blurLevel}
                 min={0}
                 step={0.1}
-                onChange={(blurLevel) => onCameraChange({ ...camera, dof: { ...camera.dof, blurLevel } })}
+                {...field<number>((blurLevel, preview) => onCameraChange({ ...camera, dof: { ...camera.dof, blurLevel } }, preview))}
               />
               <CameraNumberRow
                 label={t('scene3d.dof.fStop')}
@@ -363,7 +379,7 @@ export function Scene3DInspector({
                 value={camera.dof.fStop}
                 min={0.1}
                 step={0.1}
-                onChange={(fStop) => onCameraChange({ ...camera, dof: { ...camera.dof, fStop } })}
+                {...field<number>((fStop, preview) => onCameraChange({ ...camera, dof: { ...camera.dof, fStop } }, preview))}
               />
             </div>
           ) : null}

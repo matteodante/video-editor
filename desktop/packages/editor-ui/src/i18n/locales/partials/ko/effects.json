@@ -85,8 +85,16 @@
     "correction": "보정",
     "ellipse": "타원",
     "rectangle": "사각형",
-    "editOnCanvas": "캔버스에서 편집",
-    "editingOnCanvas": "캔버스에서 편집 중"
+    "editOnCanvas": "미리보기에서 편집",
+    "editingOnCanvas": "편집 완료 · Esc",
+    "moveCenter": "십자선을 드래그하여 중심 이동",
+    "moveMask": "드래그하여 마스크 이동",
+    "resizeMask": "마스크 크기 조절",
+    "rotateMask": "드래그하여 회전합니다. Shift를 누르면 15°씩 회전합니다",
+    "east": "오른쪽",
+    "west": "왼쪽",
+    "north": "위",
+    "south": "아래"
   },
   "params": {
     "flow": "흐름",

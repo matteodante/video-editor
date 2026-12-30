@@ -895,7 +895,7 @@ const PreviewBase = memo(function PreviewBase({
       openedRef: opened,
       openInFlightRef,
       buildDocument,
-      buildPreviewCommand: () => (mainPreview ? null : buildLivePreviewCommand(box.compositionId)),
+      buildPreviewCommand: () => buildLivePreviewCommand(activeCompositionId),
       isTimelineLoading: () => useTimelineSettingsStore.getState().isTimelineLoading,
       getActiveGizmoItemId: () => useGizmoStore.getState().activeGizmo?.itemId,
       isInteractiveDrag: () => {
@@ -1053,7 +1053,7 @@ const PreviewBase = memo(function PreviewBase({
       unsubSessionDelta?.()
       for (const unsubscribe of unsubscribers) unsubscribe()
     }
-  }, [awaitingFitMeasurement, box, buildDocument, gate, host, log, record])
+  }, [activeCompositionId, awaitingFitMeasurement, box, buildDocument, gate, host, log, record])
 
   const totalFrames = useItemsStore((s) => s.maxItemEndFrame)
   const effectiveTotalFrames =

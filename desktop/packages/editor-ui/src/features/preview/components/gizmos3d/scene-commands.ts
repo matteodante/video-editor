@@ -44,6 +44,8 @@ export function steerMove(
 ): CameraMove {
   const around = pivot ? { pivot } : {}
   switch (tool) {
+    case 'look':
+      return { type: 'look', ...orbitDragDegrees(dx, dy), rollDeg: 0 }
     case 'orbit':
       return { type: 'orbit', ...orbitDragDegrees(dx, dy), ...around }
     case 'pan':

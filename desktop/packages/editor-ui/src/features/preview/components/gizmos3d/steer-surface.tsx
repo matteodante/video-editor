@@ -23,6 +23,7 @@ import {
 import { DEFAULT_CUSTOM_ORBIT, useScene3DViewportStore, viewIdOf } from './scene3d-viewport-store'
 
 const TOOL_CURSOR: Record<ViewTool, string> = {
+  look: 'cursor-grab active:cursor-grabbing',
   orbit: 'cursor-move',
   pan: 'cursor-grab active:cursor-grabbing',
   dolly: 'cursor-ns-resize',
@@ -79,6 +80,7 @@ export function moveView(
       return panView(preset, from, dx / scale, dy / scale, canvasWidth)
     case 'dolly':
       return dollyView(preset, from, dollyFactor(dy), canvasWidth)
+    case 'look':
     case 'roll':
       return from
   }
@@ -187,7 +189,9 @@ export function SteerSurface({
   })
 
   const onKeyDown = useEffectEvent((event: KeyboardEvent) => {
-    if (event.key !== 'Escape' || isGestureRunning() || isInside(event, HAS_OWN_ESCAPE)) return
+    if (event.key !== 'Escape' || isGestureRunning()) return
+    // Focus can still be on a compact tool while its popover finishes closing.
+    if (isInside(event, HAS_OWN_ESCAPE) && !isInside(event, '[data-scene3d-bar][data-state="closed"]')) return
     if (!wheel.cancel()) {
       if (!tool) return
       useScene3DViewportStore.getState().clearViewTool()
