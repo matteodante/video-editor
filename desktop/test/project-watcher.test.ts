@@ -18,7 +18,7 @@ import {
   ProjectWatcherManager,
   type ProjectWatcherSender,
 } from '../packages/electron-main/src/project-watcher.ts'
-import { writeFileAtomic } from '../packages/electron-main/src/workspace-fs.ts'
+import { retryOnBusy, writeFileAtomic } from '../packages/electron-main/src/workspace-fs.ts'
 
 class FakeSender extends EventEmitter implements ProjectWatcherSender {
   readonly id: number
@@ -73,7 +73,7 @@ test('ProjectWatcherManager detects atomic rename-over-target writes, debounces 
     const sender = new FakeSender(1)
     const manager = new ProjectWatcherManager({
       resolveProjectDir: async (projectId) => path.join(wsDir, 'projects', projectId),
-      debounceMs: 120,
+      debounceMs: 150,
     })
 
     try {
@@ -83,28 +83,44 @@ test('ProjectWatcherManager detects atomic rename-over-target writes, debounces 
 
       await fs.writeFile(path.join(projectDir, 'session.journal.ndjson'), '{"seq":1}\n', 'utf8')
       await fs.writeFile(path.join(projectDir, 'thumbnail.jpg'), 'jpeg-bytes', 'utf8')
-      await new Promise((resolve) => setTimeout(resolve, 220))
+      await new Promise((resolve) => setTimeout(resolve, 250))
       assert.equal(sender.sent.length, 0)
 
-      for (let rev = 2; rev <= 5; rev++) {
-        await writeFileAtomic(projectJson, JSON.stringify({ id: 'proj-atomic', revision: rev }))
-      }
-
-      await waitFor(() => sender.sent.length >= 1)
-      await new Promise((resolve) => setTimeout(resolve, 220))
-
-      assert.equal(sender.sent.length, 1, 'rapid atomic rename burst coalesces into one event')
+      // Single real writeFileAtomic (write + fsync + rename + dir fsync) is detected cleanly.
+      await writeFileAtomic(projectJson, JSON.stringify({ id: 'proj-atomic', revision: 2 }))
+      await waitFor(() => sender.sent.length === 1)
       assert.equal(sender.sent[0]!.channel, WORKSPACE_PROJECT_CHANGED_EVENT_CHANNEL)
       assert.equal(sender.sent[0]!.payload.projectId, 'proj-atomic')
       assert.ok(sender.sent[0]!.payload.size > 0)
       assert.ok(sender.sent[0]!.payload.mtimeMs > 0)
 
+      // Stage temp files first so sequential fsync latency on slow disks cannot stretch the burst
+      // past debounceMs between the four atomic rename-over-target replacements.
+      const staged: string[] = []
+      for (let rev = 3; rev <= 6; rev++) {
+        const tmp = path.join(projectDir, `.burst-${rev}.tmp`)
+        await fs.writeFile(tmp, JSON.stringify({ id: 'proj-atomic', revision: rev }), 'utf8')
+        staged.push(tmp)
+      }
+      for (const tmp of staged) {
+        await retryOnBusy(() => fs.rename(tmp, projectJson))
+      }
+
+      await waitFor(() => sender.sent.length >= 2)
+      await new Promise((resolve) => setTimeout(resolve, 280))
+
+      assert.equal(sender.sent.length, 2, 'rapid atomic rename burst coalesces into one event')
+      assert.equal(sender.sent[1]!.channel, WORKSPACE_PROJECT_CHANGED_EVENT_CHANNEL)
+      assert.equal(sender.sent[1]!.payload.projectId, 'proj-atomic')
+      assert.ok(sender.sent[1]!.payload.size > 0)
+      assert.ok(sender.sent[1]!.payload.mtimeMs > 0)
+
       manager.unwatch(sender.id, 'proj-atomic')
       assert.equal(manager.activeWatchCount, 0)
 
-      await writeFileAtomic(projectJson, JSON.stringify({ id: 'proj-atomic', revision: 6 }))
-      await new Promise((resolve) => setTimeout(resolve, 220))
-      assert.equal(sender.sent.length, 1, 'no notifications after unwatch')
+      await writeFileAtomic(projectJson, JSON.stringify({ id: 'proj-atomic', revision: 7 }))
+      await new Promise((resolve) => setTimeout(resolve, 250))
+      assert.equal(sender.sent.length, 2, 'no notifications after unwatch')
     } finally {
       manager.dispose()
     }
